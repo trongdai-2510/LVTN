@@ -1,6 +1,7 @@
 'use client';
 
 import type { AuthState, LoginResponse, MeResponse } from './auth.types';
+import { executeRecaptcha } from '../../../../shared/recaptcha';
 
 const STORAGE_KEY = 'song-thanh-admin-auth';
 const API_BASE_URL =
@@ -9,8 +10,14 @@ const API_BASE_URL =
 type Listener = (state: AuthState) => void;
 
 export class AuthRequestError extends Error {
-  constructor(readonly status: number) {
-    super(status === 0
+  constructor(readonly status: number, readonly code?: string) {
+    super(code === 'RECAPTCHA_REJECTED'
+      ? 'Chưa thể xác minh đăng nhập. Vui lòng thử lại; tài khoản của bạn không bị khóa.'
+      : code === 'RECAPTCHA_UNAVAILABLE'
+        ? 'Dịch vụ xác minh đang bận. Vui lòng thử đăng nhập lại sau.'
+      : status === 429
+        ? 'Bạn đã thử quá nhiều lần. Vui lòng đợi một phút rồi thử lại.'
+      : status === 0
       ? 'Không thể kết nối hệ thống. Vui lòng kiểm tra mạng và thử lại.'
       : status === 401
         ? 'Email hoặc mật khẩu không đúng, hoặc phiên đăng nhập đã hết hạn.'
@@ -93,7 +100,9 @@ async function readEnvelope<T>(response: Response): Promise<T> {
     throw new AuthRequestError(response.status);
   }
   if (!response.ok || !payload || typeof payload !== 'object' || !('ok' in payload) || payload.ok !== true || !('data' in payload)) {
-    throw new AuthRequestError(response.status);
+    const error = payload && typeof payload === 'object' && 'error' in payload ? payload.error : null;
+    const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+    throw new AuthRequestError(response.status, code);
   }
   return payload.data as T;
 }
@@ -140,7 +149,8 @@ class AuthStore {
   }
 
   async login(email: string, password: string) {
-    const data = await postEnvelope<LoginResponse>('/auth/login', { email, password });
+    const recaptcha_token = await executeRecaptcha('admin_login');
+    const data = await postEnvelope<LoginResponse>('/auth/login', { email, password, recaptcha_token });
     this.setState({
       hydrated: true,
       accessToken: data.access_token,

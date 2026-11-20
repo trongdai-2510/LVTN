@@ -2,6 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Google branding and policy links are displayed inside the login form. */
+.grecaptcha-badge { visibility: hidden; }
+
 :root {
   --font-admin-sans: var(--font-be-vietnam-pro), "Be Vietnam Pro";
   --font-admin-display: var(--font-archivo), Archivo;

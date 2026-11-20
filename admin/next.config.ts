@@ -1,7 +1,11 @@
 import type { NextConfig } from 'next';
+import { resolve } from 'node:path';
 
 const apiBaseUrl = process.env.API_BASE_URL ?? 'http://localhost:4000';
 const isProduction = process.env.NODE_ENV === 'production';
+if (process.env.NEXT_PUBLIC_RECAPTCHA_ENABLED === 'true' && !process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim()) {
+  throw new Error('NEXT_PUBLIC_RECAPTCHA_SITE_KEY is required when reCAPTCHA is enabled.');
+}
 
 function configuredOrigin(rawUrl: string) {
   try {
@@ -31,7 +35,7 @@ function buildContentSecurityPolicy() {
     "form-action 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    `script-src 'self' 'unsafe-inline'${isProduction ? '' : " 'unsafe-eval'"}`,
+    `script-src 'self' 'unsafe-inline' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/${isProduction ? '' : " 'unsafe-eval'"}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: https:${localDevelopmentSources}${browserApiOrigin ? ` ${browserApiOrigin}` : ''}`,
     "font-src 'self' data:",
@@ -60,6 +64,8 @@ const nextConfig: NextConfig = {
   compress: true,
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   output: 'standalone',
+  // Both apps import the dependency-free reCAPTCHA client from ../shared.
+  turbopack: { root: resolve(process.cwd(), '..') },
   basePath: '/admin',
   images: {
     formats: ['image/avif', 'image/webp'],

@@ -1,6 +1,8 @@
 'use client';
 
-import { FormEvent, useId, useState } from 'react';
+import { FormEvent, useId, useRef, useState } from 'react';
+import { prepareRecaptcha } from '../../../../shared/recaptcha';
+import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 import { Eye, EyeOff, Loader2 } from '@/components/icons';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -18,12 +20,15 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const submitLock = useRef(false);
   const emailId = useId();
   const passwordId = useId();
   const errorId = useId();
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
     setLoading(true);
     setError('');
     try {
@@ -35,12 +40,13 @@ export function LoginForm() {
       setError(reason);
       showToast({ tone: 'error', title: 'Không đăng nhập được', description: reason });
     } finally {
+      submitLock.current = false;
       setLoading(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} onFocusCapture={prepareRecaptcha} aria-busy={loading} className="space-y-5">
       <div>
         <label className="mb-2 block text-sm font-medium text-[var(--login-ink)]" htmlFor={emailId}>
           Email
@@ -86,11 +92,12 @@ export function LoginForm() {
           </button>
         </div>
       </div>
-      {error ? <span id={errorId} className="sr-only">{error}</span> : null}
+      {error ? <p id={errorId} role="alert" className="text-sm text-red-700">{error}</p> : null}
       <Button className="!mt-7 h-12 w-full rounded-md bg-[var(--login-brand)] text-base font-semibold hover:bg-[#003c92] focus:ring-[var(--login-brand)]" type="submit" disabled={loading}>
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         Đăng nhập
       </Button>
+      <RecaptchaNotice />
       <p className="border-t border-[var(--login-border)] pt-5 text-sm leading-6 text-[var(--login-muted)]">
         Nếu không vào được, liên hệ quản trị viên hệ thống.
       </p>

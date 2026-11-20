@@ -1,4 +1,5 @@
 import { publicFetcher } from './public-fetcher';
+import { executeRecaptcha } from '../../../../shared/recaptcha';
 import type {
   PublicQuoteRequestPayload,
   PublicQuoteRequestResponse
@@ -7,8 +8,9 @@ import type {
 export async function createPublicQuoteRequest(
   payload: PublicQuoteRequestPayload
 ): Promise<PublicQuoteRequestResponse> {
+  const recaptcha_token = await executeRecaptcha('quotation_submit');
   return publicFetcher<PublicQuoteRequestResponse>('/public/quote-requests', {
     method: 'POST',
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, recaptcha_token })
   });
 }

@@ -1,5 +1,8 @@
 'use client';
 
+import { prepareRecaptcha } from '../../../../shared/recaptcha';
+import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
+
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
 import { ErrorState } from '@/components/states/ErrorState';
@@ -316,7 +319,7 @@ export function QuoteRequestForm() {
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit} ref={formRef}>
+    <form noValidate onSubmit={handleSubmit} onFocusCapture={prepareRecaptcha} aria-busy={isSubmitting} ref={formRef}>
       {errorMessage ? (
         <div className="px-5 pt-5 sm:px-7">
           <ErrorState
@@ -536,6 +539,7 @@ export function QuoteRequestForm() {
               </FormField>
             </div>
           </details>
+          <RecaptchaNotice />
         </section>
       </div>
 

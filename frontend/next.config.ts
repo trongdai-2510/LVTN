@@ -1,10 +1,14 @@
 import type { NextConfig } from 'next';
+import { resolve } from 'node:path';
 
 const apiBaseUrl =
   process.env.API_BASE_URL ??
   process.env.NEXT_PUBLIC_API_BASE_URL ??
   'http://localhost:4000';
 const isProduction = process.env.NODE_ENV === 'production';
+if (process.env.NEXT_PUBLIC_RECAPTCHA_ENABLED === 'true' && !process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim()) {
+  throw new Error('NEXT_PUBLIC_RECAPTCHA_SITE_KEY is required when reCAPTCHA is enabled.');
+}
 const isLocalApiRuntime = (() => {
   try {
     return ['localhost', '127.0.0.1'].includes(new URL(apiBaseUrl).hostname);
@@ -37,7 +41,7 @@ function buildContentSecurityPolicy(frameAncestors = "'none'") {
     "form-action 'self'",
     `frame-ancestors ${frameAncestors}`,
     "object-src 'none'",
-    `script-src 'self' 'unsafe-inline'${isProduction ? '' : " 'unsafe-eval'"}`,
+    `script-src 'self' 'unsafe-inline' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/${isProduction ? '' : " 'unsafe-eval'"}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: https:${localDevelopmentSources}`,
     "font-src 'self' data:",
@@ -103,6 +107,7 @@ const nextConfig: NextConfig = {
   // Cho phép chạy dev server thứ 2 với build dir riêng (tránh đụng .next của dev chính).
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   output: 'standalone',
+  turbopack: { root: resolve(process.cwd(), '..') },
   images: {
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 86400,

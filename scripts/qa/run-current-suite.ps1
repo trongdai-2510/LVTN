@@ -102,6 +102,15 @@ function Stop-ProcessTree {
   & taskkill.exe /PID $Process.Id /T /F *> $null
 }
 
+function Get-NextStandaloneDirectory {
+  param([string]$ApplicationDirectory)
+  $standaloneRoot = Join-Path $ApplicationDirectory '.next\standalone'
+  # Shared source makes Next preserve the app directory below the trace root.
+  $nestedApp = Join-Path $standaloneRoot (Split-Path $ApplicationDirectory -Leaf)
+  if (Test-Path -LiteralPath (Join-Path $nestedApp 'server.js')) { return $nestedApp }
+  return $standaloneRoot
+}
+
 function Copy-NextStandaloneRuntimeAssets {
   param(
     [string]$ApplicationDirectory,
@@ -113,7 +122,7 @@ function Copy-NextStandaloneRuntimeAssets {
   # Without this, the standalone server returns HTML but misses CSS and
   # JavaScript chunks, creating false responsive/layout failures.
   $sourceStaticDirectory = Join-Path $ApplicationDirectory '.next\static'
-  $standaloneDirectory = Join-Path $ApplicationDirectory '.next\standalone'
+  $standaloneDirectory = Get-NextStandaloneDirectory $ApplicationDirectory
   $standaloneNextDirectory = Join-Path $standaloneDirectory '.next'
 
   foreach ($requiredPath in @($sourceStaticDirectory, $standaloneDirectory)) {
@@ -415,7 +424,7 @@ try {
     $env:PORT = '3001'
     $adminProcess = Start-Process `
       -FilePath 'node.exe' `
-      -ArgumentList @('.next/standalone/server.js') `
+      -ArgumentList @('"{0}"' -f (Join-Path (Get-NextStandaloneDirectory $adminDirectory) 'server.js')) `
       -WorkingDirectory $adminDirectory `
       -WindowStyle Hidden `
       -RedirectStandardOutput (Join-Path $runtimeDirectory 'admin.out.log') `
@@ -425,7 +434,7 @@ try {
     $env:PORT = '3000'
     $frontendProcess = Start-Process `
       -FilePath 'node.exe' `
-      -ArgumentList @('.next/standalone/server.js') `
+      -ArgumentList @('"{0}"' -f (Join-Path (Get-NextStandaloneDirectory $frontendDirectory) 'server.js')) `
       -WorkingDirectory $frontendDirectory `
       -WindowStyle Hidden `
       -RedirectStandardOutput (Join-Path $runtimeDirectory 'frontend.out.log') `

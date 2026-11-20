@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { prepareRecaptcha } from '../../../../shared/recaptcha';
+import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
 import { createPublicContactRequest } from '@/lib/api/public-contact-requests';
@@ -160,6 +162,8 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
       className="w-full self-start border border-borderBlue border-t-4 border-t-primary bg-white p-6 shadow-soft sm:p-8 lg:p-10"
       noValidate
       onSubmit={handleSubmit}
+      onFocusCapture={prepareRecaptcha}
+      aria-busy={isSubmitting}
       ref={formRef}
     >
       <h2 className="font-display text-3xl font-semibold leading-tight text-secondary sm:text-4xl">Gửi yêu cầu</h2>
@@ -275,6 +279,7 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
                 : 'border-slate-300 bg-white focus:border-primary'
             ].join(' ')}
             name="message"
+            maxLength={5_000}
             onChange={handleChange}
             placeholder="Tôi muốn nhận tư vấn cho..."
             value={values.message}
@@ -284,6 +289,7 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
         <Button className="h-12 w-full sm:min-w-48 sm:w-auto" disabled={isSubmitting} type="submit">
           {isSubmitting ? 'Đang gửi...' : 'Gửi yêu cầu'}
         </Button>
+        <RecaptchaNotice />
       </div>
     </form>
   );

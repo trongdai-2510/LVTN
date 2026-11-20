@@ -4,6 +4,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Google branding and policy links are displayed inside protected forms. */
+.grecaptcha-badge { visibility: hidden; }
+
 @layer base {
   * {
     @apply border-border;

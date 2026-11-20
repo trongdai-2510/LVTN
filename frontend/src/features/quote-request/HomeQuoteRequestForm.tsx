@@ -1,5 +1,8 @@
 'use client';
 
+import { prepareRecaptcha } from '../../../../shared/recaptcha';
+import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
+
 import {
   useMemo,
   useRef,
@@ -146,6 +149,8 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
       className="space-y-4"
       noValidate
       onSubmit={handleSubmit}
+      onFocusCapture={prepareRecaptcha}
+      aria-busy={isSubmitting}
       ref={formRef}
     >
       {successMessage ? (
@@ -263,6 +268,7 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
       >
         {isSubmitting ? 'Đang gửi...' : 'Gửi yêu cầu ngay'}
       </Button>
+      <RecaptchaNotice />
     </form>
   );
 }
