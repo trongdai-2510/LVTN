@@ -52,6 +52,8 @@ Cần Node.js và npm, PostgreSQL đang chạy, và ba cổng local trống: API
 
 Hoặc dùng `scripts\dev\start-api-admin.bat` cho API + admin + AI cục bộ, rồi chạy frontend ở terminal khác. Nếu mở terminal riêng, chạy thêm `powershell -ExecutionPolicy Bypass -File api/scripts/startLocalAi.ps1` từ gốc repository để dùng trợ lý ảnh/PDF. AI cần model `qwen3-vl:2b-instruct` cài sẵn trên máy chạy API. Kiểm tra `http://localhost:4000/health`, `http://localhost:3001/admin/login` và `http://localhost:3000`.
 
+Liên hệ, báo giá và đăng nhập được bảo vệ bằng Google reCAPTCHA Classic v3. Cấu hình khóa riêng cho API và hai Next app theo [hướng dẫn reCAPTCHA](docs/recaptcha.md), gồm domain, môi trường, kiểm thử và kết quả xác minh thật. Secret chỉ đặt ở `api/.env`; site key đặt ở `frontend/.env.local` và `admin/.env.local`. Không đưa các file local này vào Git.
+
 ## Kiểm tra trước khi bàn giao
 
 Chạy `npm.cmd run typecheck` trong cả `frontend/`, `admin/`, `api/`; API có `npm.cmd run test:unit`; frontend và admin có `npm.cmd run build`. Các bài Playwright nằm ở `admin/tests/e2e/`. Cấu hình `admin/tests/readonly.config.ts` không chạy teardown của bộ E2E mặc định, nhưng trang công khai có thể ghi nhận lượt xem; dùng dữ liệu kiểm thử khi cần môi trường hoàn toàn không thay đổi.
