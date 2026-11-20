@@ -100,6 +100,17 @@ export class ApiErrorFilter implements ExceptionFilter {
       };
     }
 
+    // Express rejects oversized/malformed JSON before Nest guards. Keep those
+    // client errors as 413/400 and never expose or log the submitted body.
+    if (exception && typeof exception === 'object' && 'type' in exception && 'status' in exception) {
+      if (exception.type === 'entity.too.large' && exception.status === 413) {
+        return { statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Dữ liệu gửi lên vượt quá kích thước cho phép.', details: null };
+      }
+      if (exception.type === 'entity.parse.failed' && exception.status === 400) {
+        return { statusCode: 400, code: ErrorCodes.BAD_REQUEST, message: 'Dữ liệu JSON không hợp lệ.', details: null };
+      }
+    }
+
     const databaseError = this.normalizeDatabaseError(exception);
     if (databaseError) {
       return databaseError;

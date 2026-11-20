@@ -49,6 +49,7 @@ import {
 import { toPublicFileSummary, type PublicFileRecord } from "./public-file";
 import { buildPublicPriceSummaryMap, type PublicPriceRow } from './publicPrice';
 import { publicPriceAmountAtRequest } from './publicQuotePrice';
+import { preventDuplicatePublicSubmission } from './publicSubmission';
 import type { PublicFileSummary, PublicHighlightSpec, PublicProductPriceSummary } from "./public.types";
 const PROJECT_GALLERY_TABLE = "project_gallery";
 const FILE_USAGE_TABLE = "file_usage";
@@ -3017,6 +3018,8 @@ export class PublicRepository {
     user_agent: string | null;
   }): Promise<CreatedContactRow> {
     return this.knexService.db.transaction(async (trx) => {
+      const { ip_address: _ip, user_agent: _agent, ...fields } = input;
+      await preventDuplicatePublicSubmission(trx, 'contact_request', fields);
       const customerId = await this.resolveCustomerProfileId(trx, {
         full_name: input.full_name,
         phone: input.phone,
@@ -3085,6 +3088,8 @@ export class PublicRepository {
     product_variant_id: string;
   }> {
     return this.knexService.db.transaction(async (trx) => {
+      const { ip_address: _ip, user_agent: _agent, items, ...fields } = input;
+      await preventDuplicatePublicSubmission(trx, 'quote_request', fields, items);
       const productGroupIds = Array.from(
         new Set(input.items.map((item) => item.product_group_id))
       ).sort();

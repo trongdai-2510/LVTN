@@ -293,11 +293,13 @@ export class CreatePublicContactRequestDto {
   @Transform(({ value }) => trimRequiredString(value))
   @IsString()
   @IsNotEmpty()
+  @MaxLength(5_000)
   message!: string;
 
   @IsOptional()
   @Transform(({ value }) => trimOptionalString(value))
   @IsString()
+  @MaxLength(2048)
   source_page?: string;
 }
 

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { Recaptcha, RecaptchaGuard } from '../../common/recaptcha/recaptcha.guard';
 
 import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
@@ -15,6 +16,8 @@ export class AuthController {
 
   // Chống brute-force/credential-stuffing: tối đa 5 lần đăng nhập / phút / IP.
   @Post('login')
+  @Recaptcha('admin_login')
+  @UseGuards(RecaptchaGuard)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);

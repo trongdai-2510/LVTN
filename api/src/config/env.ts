@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 
 import { config as loadDotEnv } from 'dotenv';
+import { parseRecaptchaConfig, type RecaptchaConfig } from '../common/recaptcha/recaptcha.config';
 
 type NodeEnv = 'development' | 'test' | 'production';
 
@@ -11,6 +12,7 @@ export interface EnvConfig {
   nodeEnv: NodeEnv;
   corsOrigins: string[];
   trustedProxies: string[];
+  recaptcha: RecaptchaConfig;
   database: {
     host: string;
     port: number;
@@ -152,6 +154,7 @@ export function getEnv(): EnvConfig {
     nodeEnv: parseNodeEnv(process.env.NODE_ENV),
     corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
     trustedProxies: parseTrustedProxies(process.env.TRUSTED_PROXY_CIDRS),
+    recaptcha: parseRecaptchaConfig(process.env),
     database: {
       host: process.env.DATABASE_HOST ?? '127.0.0.1',
       port: parseInteger(process.env.DATABASE_PORT, 5432),

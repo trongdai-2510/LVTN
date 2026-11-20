@@ -9,8 +9,10 @@ import {
   Query,
   Req,
   Res,
+  UseGuards,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
+import { Recaptcha, RecaptchaGuard } from '../../common/recaptcha/recaptcha.guard';
 import type { Request, Response } from "express";
 
 import {
@@ -216,6 +218,8 @@ export class PublicController {
 
   // Form công khai không cần auth → siết để chống spam/flood DB.
   @Post("contact-requests")
+  @Recaptcha('contact_submit')
+  @UseGuards(RecaptchaGuard)
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   createPublicContactRequest(
@@ -229,6 +233,8 @@ export class PublicController {
   }
 
   @Post("quote-requests")
+  @Recaptcha('quotation_submit')
+  @UseGuards(RecaptchaGuard)
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   createPublicQuoteRequest(
