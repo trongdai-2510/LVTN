@@ -4490,7 +4490,7 @@ ALTER TABLE ONLY public.product_group_daily_view
 
 
 -- Knex bootstrap ledger for this schema-only snapshot. Restore into an empty database.
--- The snapshot contains all 48 migrations listed below; future migrations remain pending.
+-- The snapshot contains all 52 migrations listed below; future migrations remain pending.
 INSERT INTO public.knex_migrations (id, name, batch, migration_time) VALUES
   (1, '202604250001_create_admin_auth_tables.js', 1, NOW()),
   (2, '202604270001_add_file_metadata_purpose.js', 1, NOW()),
@@ -4539,7 +4539,11 @@ INSERT INTO public.knex_migrations (id, name, batch, migration_time) VALUES
   (45, '202610010001_oneUserRole.js', 1, NOW()),
   (46, '202610090001_bannerPosition.js', 1, NOW()),
   (47, '202610090002_quotePriceSnapshot.js', 1, NOW()),
-  (48, '202610090003_importSheet.js', 1, NOW());
-SELECT pg_catalog.setval('public.knex_migrations_id_seq', 48, true);
+  (48, '202610090003_importSheet.js', 1, NOW()),
+  (49, '202611020001_tagAppearance.js', 1, NOW()),
+  (50, '202611020002_expandTagAppearance.js', 1, NOW()),
+  (51, '202611030001_uniqueDisplayOrder.js', 1, NOW()),
+  (52, '202611040001_variantGroupIntegrity.js', 1, NOW());
+SELECT pg_catalog.setval('public.knex_migrations_id_seq', 52, true);
 INSERT INTO public.knex_migrations_lock ("index", is_locked) VALUES (1, 0);
 SELECT pg_catalog.setval('public.knex_migrations_lock_index_seq', 1, true);
