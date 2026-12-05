@@ -10,7 +10,7 @@ import {comparisonRows,type ComparisonColumn,type ComparisonEvidence} from './co
 
 type Reference={scope:'variant'|'group';id:string};
 const invalid=()=>new AppError({code:'VALIDATION_ERROR',message:'Chọn tối đa ba mã hoặc nhóm hợp lệ, không chọn trùng.',statusCode:400});
-export function comparisonReferences(input:unknown):Reference[]{
+function comparisonReferences(input:unknown):Reference[]{
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>key!=='items'))throw invalid();
   const items=(input as {items:unknown}).items;
   if(!Array.isArray(items)||items.length>3)throw invalid();

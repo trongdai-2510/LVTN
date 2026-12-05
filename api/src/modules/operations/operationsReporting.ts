@@ -10,7 +10,7 @@ export function operationsReportFilter(input:unknown){
   if(row.source&&!workSources.includes(row.source as WorkSource)||row.deleted_scope&&!['active','deleted','all'].includes(String(row.deleted_scope))||row.assignee_page&&(!/^[1-9]\d{0,5}$/.test(String(row.assignee_page))))throw invalid();
   return{source:row.source?row.source as WorkSource:undefined,deleted_scope:(row.deleted_scope||'active')as 'active'|'deleted'|'all',assignee_page:Number(row.assignee_page||1)};
 }
-export function currentWorkDeadline(trx:Knex.Transaction,alias='w'){
+function currentWorkDeadline(trx:Knex.Transaction,alias='w'){
   return trx('operations_deadline as d').join('operations_sla_rule as r','r.id','d.rule_id').where('r.enabled',true).whereRaw('d.rule_version=r.version').whereRaw('d.source_module=?? and d.source_record_id=?? and d.source_version=??',[`${alias}.source_module`,`${alias}.source_record_id`,`${alias}.source_version`]).whereIn('d.state',['pending','overdue']).min('d.due_at');
 }
 export function workStateSql(trx:Knex.Transaction,alias='w'){

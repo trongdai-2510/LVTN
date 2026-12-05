@@ -21,7 +21,7 @@ function same(a:unknown,b:unknown):boolean{
   const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)])):value;
   return JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 }
-export function importFieldKey(pendingId:string,property:string,sourceHeader:string|null=null){return createHash('sha256').update(JSON.stringify([pendingId,property,sourceHeader])).digest('hex');}
+function importFieldKey(pendingId:string,property:string,sourceHeader:string|null=null){return createHash('sha256').update(JSON.stringify([pendingId,property,sourceHeader])).digest('hex');}
 export function makeImportField(input:Omit<ImportField,'key'|'state'|'reason'|'command'|'after'>&{property:string;command:ImportFieldCommand|null;blank?:boolean;locked_reason?:string}):ImportField{
   const blank=input.blank||input.incoming===null||typeof input.incoming==='string'&&!input.incoming.trim();
   const desired=input.command?(input.command.kind==='attribute'?input.command.attribute_value:input.command.value):input.incoming;

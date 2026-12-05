@@ -164,9 +164,7 @@ export class PublicService {
     query: PublicProductCategoryListQueryDto,
   ): Promise<PublicCategoryListResponse> {
     if (query.parent_id) {
-      const parentExists = await this.publicRepository.publicCategoryExists(
-        query.parent_id,
-      );
+      const parentExists = await this.publicRepository.publicCategoriesExist([query.parent_id]);
       if (!parentExists) {
         throw this.notFound(
           "Referenced product category filter was not found.",
@@ -218,13 +216,7 @@ export class PublicService {
 
     if (normalizedCategoryFilter) {
       const categoryIds = normalizedCategoryFilter.split(",");
-      const existenceChecks = await Promise.all(
-        categoryIds.map((categoryId) =>
-          this.publicRepository.publicCategoryExists(categoryId),
-        ),
-      );
-
-      if (existenceChecks.some((exists) => !exists)) {
+      if (!await this.publicRepository.publicCategoriesExist(categoryIds)) {
         throw this.notFound(
           "Referenced product category filter was not found.",
         );
@@ -318,11 +310,8 @@ export class PublicService {
       result.items.map((item) => item.thumbnail_file_id),
     );
     this.traceProductListTiming("file-map", traceStartedAt);
-    const [variantCountMap, modelCodeSummaryMap, publicPriceSummaryMap, documentCountMap, highlightSpecMap, tagMap] =
+    const [modelCodeSummaryMap, publicPriceSummaryMap, documentCountMap, highlightSpecMap, tagMap] =
       await Promise.all([
-        this.publicRepository.publicVariantCountMap(
-          result.items.map((item) => item.id),
-        ),
         this.publicRepository.publicModelCodeSummaryMap(
           result.items.map((item) => item.id),
         ),
@@ -372,7 +361,8 @@ export class PublicService {
           thumbnail_file: item.thumbnail_file_id
             ? (fileMap.get(item.thumbnail_file_id) ?? null)
             : null,
-          variant_count: variantCountMap.get(item.id) ?? 0,
+          // Tổng hợp giá đã đếm đúng tập model công khai, không cần truy vấn đếm lại.
+          variant_count: publicPriceSummaryMap.get(item.id)?.variant_count ?? 0,
           model_code_summary: modelCodeSummaryMap.get(item.id) ?? null,
           public_price_summary: publicPriceSummaryMap.get(item.id) ?? {
             display_mode: 'contact_for_quote' as const,
@@ -623,15 +613,15 @@ export class PublicService {
     }
 
     const [
-      thumbnailFileMap,
-      brandLogoFileMap,
+      fileMap,
       images,
       variants,
       sharedSpecGroups,
       technicalDocuments,
     ] = await Promise.all([
-      this.publicRepository.activeFileMap([productGroup.thumbnail_file_id]),
-      this.publicRepository.activeFileMap([productGroup.brand_logo_file_id]),
+      this.publicRepository.activeFileMap([
+        productGroup.thumbnail_file_id, productGroup.brand_logo_file_id,
+      ]),
       this.publicRepository.listPublicProductImages(productGroup.id),
       this.publicRepository.listPublicVariants(productGroup.id),
       this.buildSharedSpecGroups(productGroup.id),
@@ -673,7 +663,7 @@ export class PublicService {
         detailed_description: productGroup.detailed_description,
         thumbnail_file_id: productGroup.thumbnail_file_id,
         thumbnail_file: productGroup.thumbnail_file_id
-          ? (thumbnailFileMap.get(productGroup.thumbnail_file_id) ?? null)
+          ? (fileMap.get(productGroup.thumbnail_file_id) ?? null)
           : null,
         review_status: productGroup.review_status,
         publish_status: productGroup.publish_status,
@@ -687,7 +677,7 @@ export class PublicService {
             slug: productGroup.brand_slug,
             logo_file_id: productGroup.brand_logo_file_id,
             logo_file: productGroup.brand_logo_file_id
-              ? (brandLogoFileMap.get(productGroup.brand_logo_file_id) ?? null)
+              ? (fileMap.get(productGroup.brand_logo_file_id) ?? null)
               : null,
           }
         : null,
@@ -964,11 +954,8 @@ export class PublicService {
       ...pinnedProducts.map((product) => product.thumbnail_file_id),
     ];
     const fileMap = await this.publicRepository.activeFileMap(fileIds);
-    const [variantCountMap, modelCodeSummaryMap, publicPriceSummaryMap, documentCountMap, highlightSpecMap] =
+    const [modelCodeSummaryMap, publicPriceSummaryMap, documentCountMap, highlightSpecMap] =
       await Promise.all([
-        this.publicRepository.publicVariantCountMap(
-          pinnedProducts.map((item) => item.id),
-        ),
         this.publicRepository.publicModelCodeSummaryMap(
           pinnedProducts.map((item) => item.id),
         ),
@@ -1055,7 +1042,6 @@ export class PublicService {
       pinned_products: this.attachListProductFiles(
         pinnedProducts,
         fileMap,
-        variantCountMap,
         modelCodeSummaryMap,
         publicPriceSummaryMap,
         documentCountMap,
@@ -1544,7 +1530,6 @@ export class PublicService {
       >
     >,
     fileMap: Map<string, PublicFileSummary>,
-    variantCountMap: Map<string, number>,
     modelCodeSummaryMap: Map<string, { count: number; codes: Array<{ id: string; code: string }> }>,
     publicPriceSummaryMap: Map<string, PublicProductGroupListItem["public_price_summary"]>,
     documentCountMap: Map<string, number>,
@@ -1558,7 +1543,7 @@ export class PublicService {
       thumbnail_file: item.thumbnail_file_id
         ? (fileMap.get(item.thumbnail_file_id) ?? null)
         : null,
-      variant_count: variantCountMap.get(item.id) ?? 0,
+      variant_count: publicPriceSummaryMap.get(item.id)?.variant_count ?? 0,
       model_code_summary: modelCodeSummaryMap.get(item.id) ?? null,
       public_price_summary: publicPriceSummaryMap.get(item.id) ?? {
         display_mode: 'contact_for_quote',

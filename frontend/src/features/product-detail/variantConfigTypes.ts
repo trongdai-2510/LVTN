@@ -20,14 +20,7 @@ export const MIN_SIGNATURE_RATIO = 0.3;
 
 export const GENERIC_SPEC_LABEL = 'thong so';
 
-export const POWER_LABELS = ['cong suat', 'cong suat w', 'power', 'watt', 'wattage'];
-
-export const POWER_LABEL_BLOCKLIST = [
-  'he so cong suat',
-  'power factor',
-  'pf',
-  'cos phi'
-];
+const POWER_LABELS = ['cong suat', 'cong suat w', 'power', 'watt', 'wattage'];
 
 export const CURRENT_LABELS = [
   'cong suat tai', 'dong tai',

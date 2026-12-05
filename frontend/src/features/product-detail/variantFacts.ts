@@ -6,7 +6,6 @@ import {
   type VariantFact,
   hasText,
   collapseWhitespace,
-  POWER_LABEL_BLOCKLIST,
   GENERIC_SPEC_LABEL,
   COLOR_KEYWORDS,
   ATTRIBUTE_OPTION_TEXT_LIMIT,
@@ -133,10 +132,6 @@ export function matchesAliases(normalizedLabel: string, aliases: string[]): bool
 
 export function findFactsByAliases(facts: VariantFact[], aliases: string[]): VariantFact[] {
   return facts.filter((fact) => matchesAliases(fact.normalizedLabel, aliases));
-}
-
-export function isBlockedPowerLabel(normalizedLabel: string): boolean {
-  return POWER_LABEL_BLOCKLIST.some((label) => normalizedLabel.includes(label));
 }
 
 export function findGenericFact(
@@ -488,19 +483,6 @@ export function toAttributeValue(
     kind,
     valueKey: toValueKey(displayValue)
   };
-}
-
-export function extractPowerHintFromText(value: string): DerivedAttributeValue | null {
-  const match = collapseWhitespace(value).match(/\b(\d+(?:[.,]\d+)?)\s*(k?w)\b/i);
-
-  if (!match) {
-    return null;
-  }
-
-  return toAttributeValue(
-    normalizePowerDisplay(`${match[1]}${match[2]}`),
-    'power'
-  );
 }
 
 export function extractCurrentHintFromText(value: string): DerivedAttributeValue | null {

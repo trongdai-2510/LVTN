@@ -73,3 +73,11 @@ test('conflicting source wattages remain unresolved instead of using the first s
   const facts = [...powerFacts('Công suất', '100W'), ...powerFacts('Rated power', '200W')];
   assert.equal(buildDerivedValues(facts, { id: 'v', model_code: 'LED-100W', variant_name: 'Đèn 100W', spec_groups: [] }, { categoryName: 'Đèn LED' }).power, null);
 });
+
+test('a labelled current wins over generic facts; invalid labelled values still allow the generic fallback', () => {
+  const model = { id: 'v', model_code: 'ST-16', variant_name: 'Model kiểm tra', spec_groups: [] };
+  const generic = powerFacts('Thông số', '10A');
+  const labelled = powerFacts('Dòng tải', '16A');
+  assert.equal(buildDerivedValues([...generic, ...labelled], model, {}).current?.displayValue, '16A');
+  assert.equal(buildDerivedValues([...powerFacts('Dòng tải', 'Chưa có'), ...generic], model, {}).current?.displayValue, '10A');
+});

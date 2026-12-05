@@ -157,21 +157,14 @@ function pickFirstMatchingValue(
     allowGeneric?: boolean;
   }
 ): DerivedAttributeValue | null {
-  const matchingFact = [
-    ...findFactsByAliases(facts, aliases),
-    ...(options?.allowGeneric
-      ? (() => {
-          const genericFact = findGenericFact(facts, (value) => mapper(value) !== null);
-          return genericFact ? [genericFact] : [];
-        })()
-      : [])
-  ].find((fact) => mapper(fact.value) !== null);
-
-  if (!matchingFact) {
-    return null;
+  for (const fact of findFactsByAliases(facts, aliases)) {
+    const value = mapper(fact.value);
+    if (value !== null) return toAttributeValue(value, kind);
   }
 
-  return toAttributeValue(mapper(matchingFact.value), kind);
+  if (!options?.allowGeneric) return null;
+  const genericFact = findGenericFact(facts, (value) => mapper(value) !== null);
+  return genericFact ? toAttributeValue(mapper(genericFact.value), kind) : null;
 }
 
 function extractPowerValue(facts: VariantFact[]): DerivedAttributeValue | null {

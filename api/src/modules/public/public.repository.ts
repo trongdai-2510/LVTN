@@ -670,17 +670,19 @@ export class PublicRepository {
       .orderBy(`${categoryAlias}.name`, "asc");
     return rows as PublicCategoryRow[];
   }
-  async publicCategoryExists(categoryId: string): Promise<boolean> {
+  async publicCategoriesExist(categoryIds: string[]): Promise<boolean> {
+    const ids = [...new Set(categoryIds.map(id => id.toLowerCase()))];
+    if (ids.length === 0) return true;
     const categoryAlias = "category_record";
     const parentAlias = "parent_record";
-    const row = await this.knexService
+    const rows = await this.knexService
       .db({ [categoryAlias]: PRODUCT_CATEGORY_TABLE })
       .leftJoin(
         { [parentAlias]: PRODUCT_CATEGORY_TABLE },
         `${parentAlias}.id`,
         `${categoryAlias}.parent_id`,
       )
-      .where(`${categoryAlias}.id`, categoryId)
+      .whereIn(`${categoryAlias}.id`, ids)
       .whereNull(`${categoryAlias}.deleted_at`)
       .where(`${categoryAlias}.status`, "active")
       .andWhere((builder) => {
@@ -694,8 +696,8 @@ export class PublicRepository {
               .where(`${parentAlias}.status`, "active");
           });
       })
-      .first(`${categoryAlias}.id`);
-    return Boolean(row);
+      .select(`${categoryAlias}.id`);
+    return rows.length === ids.length;
   }
   async publicBrandExists(brandId: string): Promise<boolean> {
     const row = await this.knexService
@@ -1569,9 +1571,13 @@ export class PublicRepository {
     const map = new Map<string, Array<{ id: string; name: string; slug: string; icon_key: string | null; tone_key: string | null }>>();
     if (!productIds.length) return map;
     const rows = await this.knexService.db('product_group_tag as link').join('tag as t', 't.id', 'link.tag_id')
-      .whereIn('link.product_group_id', productIds).whereNull('link.deleted_at').whereNull('t.deleted_at')
+      .whereIn('link.product_group_id', [...new Set(productIds)]).whereNull('link.deleted_at').whereNull('t.deleted_at')
       .where('t.status', 'active').select('link.product_group_id', 't.id', 't.name', 't.slug', 't.icon_key', 't.tone_key').orderBy('t.name');
-    for (const row of rows) map.set(row.product_group_id, [...(map.get(row.product_group_id) ?? []), { id: row.id, name: row.name, slug: row.slug, icon_key: row.icon_key, tone_key: row.tone_key }]);
+    for (const row of rows) {
+      const tags = map.get(row.product_group_id) ?? [];
+      tags.push({ id: row.id, name: row.name, slug: row.slug, icon_key: row.icon_key, tone_key: row.tone_key });
+      map.set(row.product_group_id, tags);
+    }
     return map;
   }
   async listPublicProductGroupSpecFacetRows(params: {
@@ -2308,22 +2314,6 @@ export class PublicRepository {
       news,
       pages,
     };
-  }
-  async publicVariantCountMap(
-    productGroupIds: string[],
-  ): Promise<Map<string, number>> {
-    return this.countMapWithFilters(
-      PRODUCT_VARIANT_TABLE,
-      "product_group_id",
-      productGroupIds,
-      (query) => {
-        query.whereNull("deleted_at").where({
-          status: "active",
-          review_status: "approved",
-          publish_status: "published",
-        });
-      },
-    );
   }
   async publicModelCodeSummaryMap(
     productGroupIds: string[],
@@ -4068,27 +4058,6 @@ export class PublicRepository {
       .countDistinct({ total: column })
       .first()) as { total?: string | number } | undefined;
     return Number(row?.total ?? 0);
-  }
-  private async countMapWithFilters(
-    tableName: string,
-    columnName: string,
-    ids: string[],
-    applyFilters: (query: Knex.QueryBuilder) => void,
-  ): Promise<Map<string, number>> {
-    if (ids.length === 0) return new Map();
-    const query = this.knexService
-      .db(tableName)
-      .select(columnName)
-      .whereIn(columnName, ids);
-    applyFilters(query);
-    const rows = (await query
-      .groupBy(columnName)
-      .count({ total: columnName })) as Array<
-      Record<string, string | number | null>
-    >;
-    return new Map(
-      rows.map((row) => [String(row[columnName]), Number(row.total ?? 0)]),
-    );
   }
   private resolveCustomerProfile(trx: Knex.Transaction, input: {full_name:string;phone:string|null;email:string|null;company_name:string|null}): Promise<CustomerResolution> {
     return resolveCustomerIdentity(trx,input);

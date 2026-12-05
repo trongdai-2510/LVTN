@@ -84,11 +84,11 @@ function isSectionStart(header: string) {
 function csvText(table: ExportTable) {
   if (table.rows.length === 0) return '';
   const headers = Object.keys(table.rows[0]);
-  const rows = [headers, ...table.rows.map((row) => headers.map((header) => row[header]))];
-
-  return rows
-    .map((row) => row.map(csvCell).join(','))
-    .join('\r\n');
+  const lines = [headers.map(csvCell).join(',')];
+  for (const row of table.rows) {
+    lines.push(headers.map((header) => csvCell(row[header])).join(','));
+  }
+  return lines.join('\r\n');
 }
 
 function csvCell(value: ExportCell) {
@@ -191,32 +191,40 @@ export async function buildExportWorkbook(input: DownloadExportFileInput) {
     const priceFont = { name: 'Aptos', size: 10, bold: true, color: { argb: COLORS.green } };
     const stripeFill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: COLORS.stripe } };
     const codeFill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: COLORS.code } };
+    // Định dạng phụ thuộc vào cột, không cần tính lại cho từng ô trong workbook lớn.
+    const columnFormats = headers.map((header, index) => ({
+      wrapText: /Mô tả|Ghi chú|Thông số kỹ thuật|Tài liệu kỹ thuật|^Tên |Tên biến thể|Nhóm sản phẩm/.test(header),
+      width: worksheet.getColumn(index + 1).width ?? 16,
+      font: header === 'Mã sản phẩm' ? codeFont : header === 'Số tiền' ? priceFont : bodyFont,
+      numberFormat: header === 'Số tiền' ? '#,##0 "₫"' : /^Số /.test(header) ? '#,##0' : '#,##0.##',
+      isCode: header === 'Mã sản phẩm',
+      sectionStart: isSectionStart(header)
+    }));
     table.rows.forEach((row, rowIndex) => {
       const values = headers.map((header) => normalizeCell(row[header]));
       const dataRow = worksheet.addRow(values);
-      dataRow.height = Math.min(400, Math.max(25, ...headers.map((header, columnIndex) => {
-        if (!/Mô tả|Ghi chú|Thông số kỹ thuật|Tài liệu kỹ thuật|^Tên |Tên biến thể|Nhóm sản phẩm/.test(header)) return 25;
-        const width = worksheet.getColumn(columnIndex + 1).width ?? 16;
-        const lines = String(values[columnIndex]).split('\n').reduce(
+      dataRow.height = Math.min(400, Math.max(25, ...values.map((value, columnIndex) => {
+        const { wrapText, width } = columnFormats[columnIndex];
+        if (!wrapText) return 25;
+        const lines = String(value).split('\n').reduce(
           (count, line) => count + Math.max(1, Math.ceil(line.length / Math.max(1, width - 3))), 0
         );
         return lines > 1 ? lines * 15 + 10 : 25;
       })));
       dataRow.eachCell({ includeEmpty: true }, (cell, columnIndex) => {
-        const header = headers[columnIndex - 1];
-        const isLongText = /Mô tả|Ghi chú|Thông số kỹ thuật|Tài liệu kỹ thuật|^Tên |Tên biến thể|Nhóm sản phẩm/.test(header);
+        const format = columnFormats[columnIndex - 1];
         const isNumber = typeof cell.value === 'number';
-        cell.font = header === 'Mã sản phẩm' ? codeFont : header === 'Số tiền' ? priceFont : bodyFont;
+        cell.font = format.font;
         cell.alignment = {
           vertical: dataRow.height > 30 ? 'top' : 'middle',
           horizontal: isNumber ? 'right' : 'left',
-          wrapText: isLongText,
+          wrapText: format.wrapText,
           indent: isNumber ? 0 : 1
         };
-        if (isNumber) cell.numFmt = header === 'Số tiền' ? '#,##0 "₫"' : /^Số /.test(header) ? '#,##0' : '#,##0.##';
-        if (header === 'Mã sản phẩm' && cell.value) cell.fill = codeFill;
+        if (isNumber) cell.numFmt = format.numberFormat;
+        if (format.isCode && cell.value) cell.fill = codeFill;
         else if (rowIndex % 2 === 1) cell.fill = stripeFill;
-        if (isSectionStart(header)) {
+        if (format.sectionStart) {
           cell.border = { left: { style: 'thin', color: { argb: COLORS.divider } } };
         }
       });

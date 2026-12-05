@@ -5,8 +5,8 @@ import type {RequestSource} from '../request-work/requestWorkPolicy';
 export type IdentityReason='ambiguous_identifiers'|'conflicting_identifiers'|'insufficient_identifiers';
 export interface CustomerResolution {customer_id:string|null;review:{reason:IdentityReason;candidate_ids:string[];truncated:boolean}|null}
 export interface PublicIdentity {full_name:string;phone:string|null;email:string|null;company_name:string|null}
-export function identityPhone(value:string|null){return value?.replace(/[^0-9+]+/g,'').trim()||null;}
-export function identityEmail(value:string|null){return value?.trim().toLowerCase()||null;}
+function identityPhone(value:string|null){return value?.replace(/[^0-9+]+/g,'').trim()||null;}
+function identityEmail(value:string|null){return value?.trim().toLowerCase()||null;}
 export async function resolveCustomerIdentity(trx:Knex.Transaction,input:PublicIdentity):Promise<CustomerResolution>{
   const name=input.full_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('vi-VN'),phone=identityPhone(input.phone),email=identityEmail(input.email);
   if(!phone&&!email)return{customer_id:null,review:{reason:'insufficient_identifiers',candidate_ids:[],truncated:false}};

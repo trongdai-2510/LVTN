@@ -14,7 +14,7 @@ function name(value:unknown):string{if(typeof value!=='string'||!value.trim()||v
 function bool(value:unknown,fallback=false):boolean{if(value===undefined)return fallback;if(typeof value!=='boolean')return bad('Trạng thái quy tắc phải là boolean.');return value;}
 function integer(value:unknown,min:number,max:number):number{if(!Number.isInteger(value)||Number(value)<min||Number(value)>max)return bad('Thời lượng hoặc chu kỳ nhắc không hợp lệ.');return Number(value);}
 function priority(value:unknown){const result=value??'info';if(!priorities.includes(String(result)))return bad('Mức ưu tiên không hợp lệ.');return result as 'info'|'action_required'|'critical';}
-export function accountIds(value:unknown):string[]{if(value===undefined)return[];if(!Array.isArray(value)||value.length>50||value.some(id=>typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))return bad('Danh sách người nhận phải chứa tối đa 50 account ID hợp lệ.');return[...new Set(value.map(id=>String(id).toLowerCase()))].sort();}
+function accountIds(value:unknown):string[]{if(value===undefined)return[];if(!Array.isArray(value)||value.length>50||value.some(id=>typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))return bad('Danh sách người nhận phải chứa tối đa 50 account ID hợp lệ.');return[...new Set(value.map(id=>String(id).toLowerCase()))].sort();}
 export function normalizeNotificationRule(value:unknown){
   const row=object(value,['name','source_module','event_types','strategy','recipient_ids','priority','active']);
   const module=source(row.source_module),active=bool(row.active),recipients=accountIds(row.recipient_ids);

@@ -75,10 +75,38 @@ export class ProductSelectionService{
           const sources=evidence(facts),item:Omit<ResultItem,'thumbnail_file'>={...row,category_profile_override:categoryOverride,status:evaluated.status,criteria:evaluated.criteria,missing_answers:evaluated.missing_answers,verified_conditions:evaluated.verified_conditions,source_complete:complete,evidence:sources.slice(0,20),evidence_total:sources.length};items.push(item);counts[item.status]++;
         }
       }
-      // Shared group values are display evidence only. They cannot certify a
-      // model which does not exist, and are never transferred to a sibling.
-      const shared=items.filter(item=>!item.product_variant_id);
-      if(shared.length){const sources=await trx.select('*').from(trx('product_spec as s').join('spec_group as sg','sg.id','s.spec_group_id').whereIn('sg.product_group_id',shared.map(item=>item.product_group_id)).whereNull('sg.deleted_at').whereNull('s.deleted_at').select('s.id','sg.product_group_id','s.spec_name as label',trx.raw('left(s.spec_value,4001) as value'),trx.raw('row_number() over(partition by sg.product_group_id order by s.sort_order,s.id) as position'),trx.raw('count(*) over(partition by sg.product_group_id) as total')).as('sources')).where('position','<=',20).orderBy('position');for(const item of shared){const own=sources.filter(source=>source.product_group_id===item.product_group_id);item.evidence=own.filter(source=>!privateField(source.label)).map(source=>({id:source.id,kind:'product_spec',label:source.label,value:source.value,status:'candidate'}));item.evidence_total=Number(own[0]?.total??0);item.source_complete=item.evidence_total<=20&&own.every(source=>(source.value??'').length<=4000);}}
+      // Thông số nhóm chỉ để hiển thị; không xác minh hoặc thay thế model.
+      const shared = items.filter(item => !item.product_variant_id);
+      if (shared.length) {
+        const sources = await trx.select('*').from(
+          trx('product_spec as s')
+            .join('spec_group as sg', 'sg.id', 's.spec_group_id')
+            .whereIn('sg.product_group_id', shared.map(item => item.product_group_id))
+            .whereNull('sg.deleted_at').whereNull('s.deleted_at')
+            .select('s.id', 'sg.product_group_id', 's.spec_name as label',
+              trx.raw('left(s.spec_value,4001) as value'),
+              trx.raw('row_number() over(partition by sg.product_group_id order by s.sort_order,s.id) as position'),
+              trx.raw('count(*) over(partition by sg.product_group_id) as total'))
+            .as('sources')
+        ).where('position', '<=', 20).orderBy('position');
+
+        // Gom một lần để mỗi nhóm không phải quét lại toàn bộ nguồn.
+        const sourcesByGroup = new Map<string, typeof sources>();
+        for (const source of sources) {
+          const groupSources = sourcesByGroup.get(source.product_group_id) ?? [];
+          groupSources.push(source);
+          sourcesByGroup.set(source.product_group_id, groupSources);
+        }
+        for (const item of shared) {
+          const own = sourcesByGroup.get(item.product_group_id) ?? [];
+          item.evidence = own.filter(source => !privateField(source.label)).map(source => ({
+            id: source.id, kind: 'product_spec', label: source.label,
+            value: source.value, status: 'candidate'
+          }));
+          item.evidence_total = Number(own[0]?.total ?? 0);
+          item.source_complete = item.evidence_total <= 20 && own.every(source => (source.value ?? '').length <= 4000);
+        }
+      }
       if(!guided)counts.unknown=candidates.total;
       const order:Record<State,number>={pass:0,unknown:1,fail:2};if(guided)items.sort((a,b)=>order[a.status]-order[b.status]||b.verified_conditions-a.verified_conditions||a.product_group_id.localeCompare(b.product_group_id)||(a.product_variant_id??'').localeCompare(b.product_variant_id??''));
       for(const item of items)for(const criterion of item.criteria)criterion.question_key=question_keys[criterion.key];
