@@ -1,65 +1,109 @@
-# Web Song Thanh
+# Web Song Thành
 
-Website giới thiệu sản phẩm, thương hiệu, dịch vụ và dự án của Song Thanh, kèm giao diện quản trị nội dung và API riêng. Đây là repository phục vụ LVTN; hành vi đang chạy và kiểm thử hiện tại là cơ sở để đối chiếu, không dùng tài liệu cũ đã bị xóa làm đặc tả.
+Source website và CMS của Song Thành: website công khai, trang quản trị và API dùng chung PostgreSQL. Mã nguồn giữ riêng trạng thái duyệt nội bộ và trạng thái công khai; không coi báo giá hoặc yêu cầu đã xử lý là đơn bán hàng.
 
-Bắt đầu từ [AUDIT.md](AUDIT.md) để xem đánh giá hiện trạng, mức độ chứng cứ và việc cần làm, rồi [PROJECT.md](PROJECT.md) để đọc bản đồ hệ thống ở mốc ghi cũ. Đây là tài liệu hiện trạng, chưa phải đặc tả nghiệp vụ được duyệt. Tài liệu trong `docs/` và `tasks/` chỉ là bản thảo hoặc biên bản theo thời điểm ghi; luôn đối chiếu lại code và runtime hiện tại.
+## Cấu trúc và vị trí chức năng
 
-## Mã nguồn nằm ở đâu?
+| Thư mục | Trách nhiệm |
+| --- | --- |
+| frontend/src/app | Route website công khai |
+| frontend/src/features | Catalog, chi tiết model, so sánh, hỗ trợ lựa chọn, form liên hệ/báo giá, nội dung và animation |
+| admin/src/app | Route CMS, không chứa nghiệp vụ chính |
+| admin/src/features | Các màn hình theo phân hệ: product-domain, import-workspace, contact, customer, website-content, dashboard, operations |
+| admin/src/components | Form, bảng, modal, bố cục và thành phần dùng chung |
+| api/src/modules | Controller/DTO tiếp nhận request, service xử lý nghiệp vụ, repository truy vấn dữ liệu |
+| api/src/common | Xác thực, kiểm tra quyền, audit, validation và xử lý lỗi |
+| api/src/modules/public | Dữ liệu công khai: lọc danh mục, ghép thông tin model/giá/ảnh và menu |
+| admin/src/lib/exportFile.ts | Xuất Excel/CSV, định dạng workbook và bảo vệ chuỗi công thức |
+| frontend/src/features/product-detail | Chọn biến thể từ thuộc tính đã lưu; không suy diễn thông số từ mã hãng |
+| api/migrations, api/seeds | Lịch sử schema và seed; không thay thế bản sao lưu dữ liệu |
+| shared | Quy tắc thuần dùng chung giữa các ứng dụng |
+| scripts/dev | Lệnh khởi động local |
 
-| Thư mục | Vai trò | Điểm bắt đầu |
-| --- | --- | --- |
-| `frontend/` | Website công khai, Next.js | `frontend/src/app/` (route), `frontend/src/features/` (giao diện/nghiệp vụ) |
-| `admin/` | Website quản trị, Next.js | `admin/src/app/`, `admin/src/features/` |
-| `api/` | API hiện hành, NestJS + Knex | `api/src/modules/`, `api/src/main.ts` |
-| `database/` | Dữ liệu/schema hỗ trợ; migration chạy từ API | `api/migrations/`, `api/seeds/` |
-| `scripts/dev/` | Lệnh tiện ích chạy local | `scripts/dev/README.md` |
-| `scripts/qa/` | Kiểm thử tích hợp và kiểm tra dữ liệu | `scripts/qa/run-current-suite.ps1` |
+**Đường đi nghiệp vụ:** chỉnh sửa sản phẩm tại admin/src/features/product-domain; import theo từng trường tại import-workspace; yêu cầu và hồ sơ khách tại contact/customer; thông báo, Công việc và SLA tại operations; báo cáo tại dashboard. API tương ứng nằm trong api/src/modules. Mỗi tài khoản giữ một active role; quyền được kiểm tra lại tại backend. Source thiếu dữ liệu kỹ thuật phải hiện chưa đủ thông tin, không suy đoán model hoặc tự đánh dấu đã xác minh.
 
-Các thư mục `.next/`, `dist/`, `node_modules/`, báo cáo Playwright và `tmp/` là đầu ra sinh tự động, không phải mã nguồn.
+AI/trợ lý AI đang được phát triển riêng, không nằm trong đợt refactor bàn giao này. Giữ nguyên các module nia, mediaIntake, mediaAssistant, dữ liệu, dependency, test và cấu hình liên quan; hướng dẫn kết nối hiện có được giữ nguyên phía dưới.
 
-### Tìm code trong các module lớn
+## Cài đặt
 
-| Luồng | File bắt đầu | Phần liên quan |
-| --- | --- | --- |
-| Danh sách và chi tiết sản phẩm trong admin | `admin/src/features/product-domain/ProductDomainPages.tsx` | `ProductBusinessListPage.tsx`, `ProductBusinessDetailPage.tsx`, `ProductGroupWorkspace.tsx`; phần hiển thị và xử lý riêng nằm cùng thư mục |
-| Menu, trang nội dung và kho tệp | `admin/src/features/website-content/WebsiteContentPages.tsx` | `MenuWorkspacePage.tsx`, `MenuDetailWorkspacePage.tsx`, `WebsiteContentListPage.tsx`, `WebsiteContentDetailPage.tsx`, `FileManagerPage.tsx` |
-| Không gian import | `admin/src/features/import-workspace/ImportWorkspacePage.tsx`, `ImportDetailPage.tsx` | `ImportExportPanel.tsx`, `ImportDetailPanels.tsx`, `ImportReadinessPanels.tsx` và các file helper cùng thư mục |
-| Chỉnh sửa trang thương hiệu, trang nội dung, banner | `BrandPageManager.tsx`, `PageContentEditor.tsx`, `BannerDetailPage.tsx` trong `admin/src/features/website-content/` | Các component và helper có tên cùng tiền tố trong từng thư mục |
-| Bộ chọn biến thể website | `frontend/src/features/product-detail/variant-config.ts` | `variantFacts.ts`, `variantCodeHints.ts`, `variantDerivedValues.ts`, `variantGroups.ts` |
-| API công khai | `api/src/modules/public/public.service.ts` | `publicFacetHelpers.ts`, `publicContentHelpers.ts`; truy vấn nằm ở `public.repository.ts` |
+Đã dùng Node.js 24 và npm; PostgreSQL phải sẵn sàng. Cài dependency theo từng lockfile, không cài chung ở thư mục gốc:
 
-## Chạy trên Windows
+~~~powershell
+cd D:\WebSongThanh\api
+npm.cmd ci
+cd D:\WebSongThanh\admin
+npm.cmd ci
+cd D:\WebSongThanh\frontend
+npm.cmd ci
+~~~
 
-Cần Node.js và npm, PostgreSQL đang chạy, và ba cổng local trống: API `4000`, website `3000`, admin `3001`. Phiên bản Node.js đang dùng để kiểm tra repository là 24.11.0.
+- Sao chép **api/.env.example** thành **api/.env**; nhập DATABASE_*, JWT secrets, tài khoản quản trị và đường dẫn storage của môi trường.
+- Tạo frontend/.env.local và admin/.env.local theo .env.example tương ứng; API local mặc định ở cổng 4000.
+- Cấu hình reCAPTCHA theo [docs/recaptcha.md](docs/recaptcha.md). Secret chỉ ở backend; không đưa .env hoặc khóa thật vào source bàn giao.
+- Với **DB mới**, xem [api/README.md](api/README.md), khôi phục schema nền, chạy seed:admin rồi migrate:latest. Với DB đang có dữ liệu: sao lưu và kiểm tra migration trước; không chạy seed/import/backfill để thử hệ thống.
+- File media/database thực được lưu và sao lưu riêng, không nằm trong gói source. Giữ nguyên storage đang vận hành; có thể trỏ API_STORAGE_ROOT đến kho hiện có. Không xóa dữ liệu để cài lại source.
 
-1. Tạo database PostgreSQL và người dùng tương ứng. Sao chép `.env.example` thành `api/.env`, sau đó điền `DATABASE_*`, JWT secrets và tài khoản quản trị của riêng môi trường. Không đưa `api/.env` vào Git. API đọc file này từ thư mục `api/`.
-2. Cài dependency riêng cho từng ứng dụng:
+## Chạy và vận hành
 
-   ```powershell
-   cd D:\WebSongThanh\api; npm.cmd ci
-   cd D:\WebSongThanh\admin; npm.cmd ci
-   cd D:\WebSongThanh\frontend; npm.cmd ci
-   ```
+Mở ba terminal, mỗi terminal chạy một ứng dụng:
 
-3. Với **database mới**, chạy migration rồi seed theo hướng dẫn tại [API README](api/README.md). Với database đang có dữ liệu, kiểm tra migration trước khi chạy; không chạy seed/import/backfill tùy tiện.
-4. Mở ba terminal riêng:
+~~~powershell
+cd D:\WebSongThanh\api
+npm.cmd run dev
+~~~
+~~~powershell
+cd D:\WebSongThanh\admin
+npm.cmd run dev
+~~~
+~~~powershell
+cd D:\WebSongThanh\frontend
+npm.cmd run dev
+~~~
 
-   ```powershell
-   cd D:\WebSongThanh\api; npm.cmd run dev
-   cd D:\WebSongThanh\admin; npm.cmd run dev
-   cd D:\WebSongThanh\frontend; npm.cmd run dev
-   ```
+Website: http://localhost:3000. CMS: http://localhost:3001/admin/login. API: http://localhost:4000/health. Không tạo tài khoản/mật khẩu mặc định mới trên DB hiện hữu; dùng tài khoản được cấp.
 
-Hoặc dùng `scripts\dev\start-api-admin.bat` cho API + admin, rồi chạy frontend ở terminal khác. Launcher ép `AI_PROVIDER=mock`, `AI_LIVE_REQUESTS_ENABLED=false`; không cần mô hình cục bộ. NIA nằm tại `/admin/nia`; upload và ghép tên file không tự gọi AI. Kiểm tra `http://localhost:4000/health`, `http://localhost:3001/admin/login` và `http://localhost:3000`. Kiểm thử NIA trên DB riêng bằng `node scripts/qa/run-nia-suite.mjs`; xem bằng chứng và hướng dẫn bật AI thật sau này trong `docs/implementation-progress.md`.
+Để chạy bản build, chạy npm.cmd run build rồi npm.cmd start trong từng ứng dụng. Cấu hình biến môi trường trước khi build Next.js vì các biến NEXT_PUBLIC_* được đóng vào bundle. Không cần chạy migration hoặc seed mỗi lần khởi động. Launcher scripts/dev/start-api-admin.bat giữ cơ chế mock AI hiện có.
 
-Liên hệ, báo giá và đăng nhập được bảo vệ bằng Google reCAPTCHA Classic v3. Cấu hình khóa riêng cho API và hai Next app theo [hướng dẫn reCAPTCHA](docs/recaptcha.md), gồm domain, môi trường, kiểm thử và kết quả xác minh thật. Secret chỉ đặt ở `api/.env`; site key đặt ở `frontend/.env.local` và `admin/.env.local`. Không đưa các file local này vào Git.
+## Kiểm thử và bàn giao
 
-## Kiểm tra trước khi bàn giao
+Bản làm việc chính là **project hiện tại, D:/WebSongThanh**. Các thay đổi source được thực hiện trực tiếp tại đây. Bộ kiểm thử tái sử dụng nằm trong `api/tests/`, `admin/tests/`, `frontend/tests/`; harness kiểm thử nằm trong `scripts/qa/`.
 
-Chạy `npm.cmd run typecheck` trong cả `frontend/`, `admin/`, `api/`; API có `npm.cmd run test:unit`; frontend và admin có `npm.cmd run build`. Các bài Playwright nằm ở `admin/tests/e2e/`. Cấu hình `admin/tests/readonly.config.ts` không chạy teardown của bộ E2E mặc định, nhưng trang công khai có thể ghi nhận lượt xem; dùng dữ liệu kiểm thử khi cần môi trường hoàn toàn không thay đổi.
+Để kiểm thử lại, dùng các lệnh hiện có ngay trong project và chuẩn bị dữ liệu thử trên database QA biệt lập. Harness `scripts/qa/run-nia-suite.mjs` ép mock/false, bỏ khóa AI khỏi tiến trình kiểm thử và chặn HTTP ra ngoài ở tiến trình API. Không chạy test có ghi dữ liệu trên DB thật. Dữ liệu và file thử phải được chuẩn bị đầy đủ trước khi chạy. Lượt xác nhận ngày 06/12/2026 đạt 691 unit test backend, 26 unit test CMS, 63 test website và 115/115 E2E; toàn bộ dùng mock, không gọi API AI thật. Log, screenshot, report và bản build QA phát sinh đã được dọn sau kiểm thử.
 
-`scripts/qa/` vẫn được nhiều lệnh smoke, kiểm tra hợp đồng API và `admin/scripts/qa-admin.mjs` sử dụng. Trước khi chạy toàn bộ `run-current-suite.ps1`, đọc từng bước vì một số bài kiểm thử cần database riêng và có thể tạo dữ liệu.
+Knip: npm.cmd run dead-code trong từng ứng dụng. Không dùng kết quả Knip làm lệnh xóa tự động: một số type phải được export để TypeScript phát declaration; OCR và các thành phần AI chưa dùng vẫn cần giữ. Không dùng npm audit fix --force vì có thể đổi phiên bản lớn hoặc phá luồng xuất Excel.
 
-## Ghi chú nội dung
+Các bộ frontend unit, PostgreSQL integration và Playwright kiểm tra dữ liệu, phân quyền, conflict, rollback, import, trạng thái duyệt/công bố, responsive và accessibility. Log, screenshot, cache, node_modules, .next, dist, file .env thật, DB dump và QA/debug tạm không phải source bàn giao và không được đưa vào Git. Giữ nguyên các thành phần AI đang phát triển riêng theo phạm vi đã thống nhất.
 
-Route `/san-pham` hiện trả 404 khi bản ghi “Trang nội dung” tương ứng không công khai. Các route con như `/san-pham/danh-sach` và dữ liệu sản phẩm có điều kiện hiển thị riêng. Quy trình duyệt nội bộ và trạng thái hiển thị công khai là hai trạng thái riêng.
+## Quy ước bảo trì
+
+- Route/controller mỏng; giữ kiểm tra input, quyền, transaction và phiên bản tại đúng lớp hiện có.
+- Dùng component và helper sẵn có; không nhân thêm abstraction cho một chỗ dùng.
+- Giữ mã model hãng nguyên bản. SKU nội bộ không dùng làm mã hiển thị cho khách.
+- Chỉ comment tiếng Việt khi cần giải thích ràng buộc nghiệp vụ; tránh comment lặp lại điều code đã thể hiện.
+- Migration đã chạy không sửa/xóa. Sao lưu DB và storage trước khi thay schema hoặc xử lý dữ liệu hàng loạt.
+
+## Kết nối AI qua APIVN (backend)
+
+Adapter Responses hiện có dùng `fetch`, không thêm SDK hoặc Provider Manager. Theo [tài liệu gọi API APIVN](https://apivn.vn/tai-lieu/goi-api/), Base URL OpenAI-compatible là `https://apivn.vn/v1` và có endpoint `/v1/responses`. [Danh sách model](https://apivn.vn/tai-lieu/mo-hinh/) công bố ID `gemini-3.8-flash`. Tài liệu chưa xác nhận riêng mọi khả năng strict function calling, JSON Schema và continuation của model này qua Responses; mock chỉ xác minh hợp đồng phía project, chưa chứng minh khả năng phục vụ thật của APIVN.
+
+Chỉ nhập cấu hình trong **`api/.env`** (file đã được Git bỏ qua):
+
+```dotenv
+AI_PROVIDER=mock
+AI_LIVE_REQUESTS_ENABLED=false
+OPENAI_BASE_URL=https://apivn.vn/v1
+OPENAI_MODEL=gemini-3.8-flash
+OPENAI_API_KEY=
+```
+
+Điền khóa APIVN vào `OPENAI_API_KEY`, thay khóa OpenAI cũ nếu đang có. Tên `OPENAI_*` và `AI_PROVIDER=openai` được giữ để tái sử dụng adapter tương thích, không có nghĩa request đi tới OpenAI. Không đặt khóa trong `.env.example`, biến `NEXT_PUBLIC_*`, frontend, log hoặc tài liệu. Base URL chỉ nhận HTTPS kết thúc bằng `/v1`, không chứa user/password, query hoặc fragment; redirect bị chặn. Không có gọi `/models`, preflight, fallback sang endpoint/provider khác hoặc retry tự động ở adapter. Lỗi upstream dừng công việc, không tự gửi lại; vòng gọi tool hợp lệ vẫn giữ giới hạn hiện có.
+
+**Chưa bật live:** kể cả có khóa, `mock`/`false` vẫn không gửi request AI thật. Khi anh chủ động cho phép trả phí sau này, đổi cả `AI_PROVIDER=openai` và `AI_LIVE_REQUESTS_ENABLED=true`, rồi dừng/chạy lại **backend** trong terminal đang quản lý API:
+
+```powershell
+cd D:\WebSongThanh\api
+npm.cmd run build
+npm.cmd start
+```
+
+Nếu chạy chế độ phát triển, dùng `npm.cmd run dev` thay hai lệnh build/start. Không cần đổi hoặc khởi động lại frontend/Admin. Launcher `scripts/dev/start-api-admin.bat` luôn ép mock/false nên không dùng launcher đó để bật live. Adapter không tự kiểm tra kết nối khi khởi động; hàng chờ media giữ cơ chế xử lý tác vụ đã được yêu cầu trước đó, vì vậy chỉ mở live khi anh đã cho phép xử lý các tác vụ đó. Không chạy script thử kết nối bằng khóa thật.
