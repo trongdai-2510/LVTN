@@ -1,4 +1,6 @@
 ﻿// API emits CommonJS without esModuleInterop; sharp's require export is callable.
+import { AppError } from '../../common/errors/app-error';
+import { ErrorCodes } from '../../common/errors/error-codes';
 const sharp: typeof import('sharp').default = require('sharp');
 
 /**
@@ -38,8 +40,8 @@ export function isProcessableImage(extension: string): boolean {
  * 2. Resize về tối đa MAX_IMAGE_DIMENSION px ở cạnh dài nhất (chỉ khi cần)
  * 3. Convert sang WebP với quality WEBP_QUALITY
  *
- * Nếu ảnh không processable (SVG, PDF, ...) hoặc có lỗi, trả về null.
- * Caller sẽ dùng buffer gốc trong trường hợp đó.
+ * Non-raster formats return null. Invalid raster content is rejected before
+ * persistence; falling back to the original bytes would bypass validation.
  */
 export async function processImageBuffer(
   buffer: Buffer,
@@ -50,8 +52,12 @@ export async function processImageBuffer(
   }
 
   try {
-    const image = sharp(buffer);
+    const image = sharp(buffer, { limitInputPixels: 25_000_000, failOn: 'error' });
     const metadata = await image.metadata();
+    const expectedFormat = ['.jpg', '.jpeg'].includes(extension.toLowerCase()) ? 'jpeg' : extension.toLowerCase().slice(1);
+    if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+      throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Nội dung ảnh không phù hợp với định dạng file đã chọn.', statusCode: 400, details: { field: 'file' } });
+    }
 
     // Chỉ resize nếu ảnh lớn hơn MAX_IMAGE_DIMENSION
     const needsResize =
@@ -77,8 +83,8 @@ export async function processImageBuffer(
       extension: '.webp',
       mimeType: 'image/webp'
     };
-  } catch {
-    // Nếu có lỗi (ảnh hỏng, memory, ...), trả null để dùng ảnh gốc
-    return null;
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Không đọc được ảnh hoặc ảnh vượt giới hạn 25 triệu điểm ảnh. Hãy chọn ảnh JPG, PNG hoặc WebP hợp lệ.', statusCode: 400, details: { field: 'file' } });
   }
 }

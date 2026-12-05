@@ -170,7 +170,7 @@ function formatImportBlockerGroup(group: string) {
     case 'duplicate_external_code':
       return 'Cần kiểm tra mã định danh từ file';
     case 'duplicate_identifier':
-      return 'Mã sản phẩm hoặc SKU bị trùng';
+      return 'Mã model hoặc mã liên kết bị trùng';
     case 'mapping':
       return 'Liên kết áp dụng chưa hợp lệ';
     case 'missing_data':
@@ -359,7 +359,7 @@ export function formatImportBlockerFieldLabel(field: string | undefined) {
     case 'model_code':
       return 'Mã sản phẩm';
     case 'sku':
-      return 'SKU';
+      return 'Mã liên kết cũ';
     case 'category':
     case 'category_id':
       return 'Danh mục sản phẩm';
@@ -527,9 +527,9 @@ export function getImportBlockerPresentation(blocker: ImportBlocker) {
   if (code.includes('DUPLICATE') && code.includes('SKU')) {
     return {
       message: code.includes('_OFFICIAL')
-        ? 'SKU đã trùng với dữ liệu chính thức.'
-        : 'SKU bị trùng trong lô nhập.',
-      hint: 'Chỉnh SKU hoặc gộp/cập nhật bản ghi hiện có nếu phù hợp.'
+        ? 'Mã liên kết cũ đã trùng với dữ liệu chính thức.'
+        : 'Mã liên kết cũ bị trùng trong lô nhập.',
+      hint: 'Đối chiếu mã model và bản ghi đã có trước khi chọn cập nhật hoặc giải quyết xung đột.'
     };
   }
 
@@ -688,7 +688,7 @@ export function EmbeddedImageNotice({ count }: { count: number }) {
   return (
     <div className="flex flex-col gap-1 rounded-sm border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:gap-2" role="status">
       <strong>{count} ảnh nhúng trong Excel chưa được nhập.</strong>
-      <span>Luồng hiện tại chỉ nhập dữ liệu cột; ảnh cần gắn trong hồ sơ sản phẩm sau khi đối chiếu mã/SKU.</span>
+      <span>Luồng hiện tại chỉ nhập dữ liệu cột; ảnh cần gắn trong hồ sơ sản phẩm sau khi đối chiếu mã model.</span>
     </div>
   );
 }

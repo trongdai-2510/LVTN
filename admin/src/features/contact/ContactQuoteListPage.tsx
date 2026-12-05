@@ -70,6 +70,9 @@ export function ContactQuoteListPage({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeQuery = searchParams.get('q') ?? '';
+  const routeCustomer = searchParams.get('customer_id') ?? '';
+  const routeDeletedScope = searchParams.get('deleted_scope');
+  const selectedDeletedScope = routeDeletedScope === 'deleted' || routeDeletedScope === 'all' ? routeDeletedScope : 'active';
   const routeAssigneeValue = searchParams.get('assigned_to') ?? '';
   const routeAssignee = Number.isSafeInteger(Number(routeAssigneeValue)) && Number(routeAssigneeValue) > 0 ? routeAssigneeValue : '';
   const routeStatus = searchParams.get('status') ?? 'all';
@@ -82,7 +85,7 @@ export function ContactQuoteListPage({
   const [createdFrom, setCreatedFrom] = useState('');
   const [createdTo, setCreatedTo] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState(routeAssignee);
-  const [deletedScope, setDeletedScope] = useState<'active' | 'deleted'>('active');
+  const [deletedScope, setDeletedScope] = useState<'active' | 'deleted' | 'all'>(selectedDeletedScope);
   const [page, setPage] = useState(1);
   const [actionId, setActionId] = useState('');
   const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<PermanentDeleteTarget | null>(null);
@@ -103,6 +106,25 @@ export function ContactQuoteListPage({
     setAssigneeFilter(routeAssignee);
     setPage(1);
   }, [routeAssignee]);
+
+  useEffect(() => { setPage(1); }, [routeCustomer]);
+  useEffect(() => { setDeletedScope(selectedDeletedScope); setPage(1); }, [selectedDeletedScope]);
+
+  function changeDeletedScope(value: 'active' | 'deleted' | 'all') {
+    setDeletedScope(value);
+    setPage(1);
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === 'active') params.delete('deleted_scope');
+    else params.set('deleted_scope', value);
+    router.replace(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+  }
+
+  function clearCustomerFilter() {
+    setPage(1);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('customer_id');
+    router.replace(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+  }
 
   function changeStatusTab(key: StatusTab['key']) {
     setActiveTab(key);
@@ -140,6 +162,9 @@ export function ContactQuoteListPage({
         if (createdFrom) params.set('created_from', createdFrom);
         if (createdTo) params.set('created_to', createdTo);
         if (assigneeFilter) params.set('assigned_to', assigneeFilter);
+        // Pass invalid values through to backend validation; never silently
+        // broaden a customer-scoped URL into the global request list.
+        if (routeCustomer) params.set('customer_id', routeCustomer);
         params.set('deleted_scope', deletedScope);
         const result = await apiClient.get<unknown>(`${endpoint}?${params.toString()}`);
         if (active) setData(result);
@@ -153,23 +178,20 @@ export function ContactQuoteListPage({
     return () => {
       active = false;
     };
-  }, [assigneeFilter, createdFrom, createdTo, currentStatus, deletedScope, endpoint, page, query]);
+  }, [assigneeFilter, createdFrom, createdTo, currentStatus, deletedScope, endpoint, page, query, routeCustomer]);
 
-  const lifecyclePermission = type === 'contact'
-    ? (deletedScope === 'active' ? PERMISSIONS.contactArchive : PERMISSIONS.contactRestore)
-    : (deletedScope === 'active' ? PERMISSIONS.quoteArchive : PERMISSIONS.quoteRestore);
-  const canChangeLifecycle = auth.permissions.includes(lifecyclePermission);
+  const canArchive = auth.permissions.includes(type === 'contact' ? PERMISSIONS.contactArchive : PERMISSIONS.quoteArchive);
+  const canRestore = auth.permissions.includes(type === 'contact' ? PERMISSIONS.contactRestore : PERMISSIONS.quoteRestore);
   const permanentDeletePermission = type === 'contact'
     ? PERMISSIONS.contactArchive
     : PERMISSIONS.quoteArchive;
   const canPermanentlyDelete =
-    deletedScope === 'deleted' &&
     auth.roles.includes('super_admin') &&
     auth.permissions.includes(permanentDeletePermission);
 
-  async function applyLifecycle(id: string) {
-    if (!canChangeLifecycle || actionId) return;
-    const action = deletedScope === 'active' ? 'archive' : 'restore';
+  async function applyLifecycle(id: string, archived: boolean) {
+    if (!(archived ? canRestore : canArchive) || actionId) return;
+    const action = archived ? 'restore' : 'archive';
     const confirmed = window.confirm(
       action === 'archive'
         ? 'Lưu trữ mục này? Bạn vẫn có thể khôi phục sau.'
@@ -234,7 +256,7 @@ export function ContactQuoteListPage({
     return Array.isArray(opts) ? (opts as Array<{ id: number; label: string }>) : [];
   }, [data]);
 
-  const hasSecondaryFilters = Boolean(query.trim() || createdFrom || createdTo || assigneeFilter);
+  const hasSecondaryFilters = Boolean(query.trim() || createdFrom || createdTo || assigneeFilter || routeCustomer);
 
   function clearFilters() {
     setQuery('');
@@ -245,6 +267,7 @@ export function ContactQuoteListPage({
     const params = new URLSearchParams(searchParams.toString());
     params.delete('q');
     params.delete('assigned_to');
+    params.delete('customer_id');
     const queryString = params.toString();
     router.replace(`${pathname}${queryString ? `?${queryString}` : ''}`, { scroll: false });
   }
@@ -274,6 +297,12 @@ export function ContactQuoteListPage({
         </div>
         <p className="mt-1 max-w-3xl text-sm text-[#444653]">{text.subtitle}</p>
       </div>
+
+      {routeCustomer && <div className="flex flex-wrap items-center gap-3 rounded-sm border border-border bg-panel p-3 text-sm" role="region" aria-label="Bộ lọc hồ sơ khách hàng">
+        <span>Đang xem yêu cầu của hồ sơ khách hàng đã chọn.</span>
+        {auth.permissions.includes(PERMISSIONS.customerRead) && <Link className="font-medium text-primary hover:underline" href={`/customers/${encodeURIComponent(routeCustomer)}`}>Mở hồ sơ khách hàng</Link>}
+        <Button type="button" variant="secondary" onClick={clearCustomerFilter}>Bỏ lọc khách hàng</Button>
+      </div>}
 
       <Card className="flex min-h-[420px] flex-col overflow-hidden border-[#c4c5d5]">
         {/* Status tabs — pill style */}
@@ -310,7 +339,7 @@ export function ContactQuoteListPage({
         <div className="border-b border-border bg-panel px-4 py-3">
           <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between">
             <div className="flex min-w-0 flex-1 flex-wrap items-end gap-2.5">
-              <div className="relative min-w-[280px] flex-[1_1_320px]">
+              <div className="relative min-w-0 flex-[1_1_320px]">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   className="pl-9"
@@ -349,13 +378,11 @@ export function ContactQuoteListPage({
                 </span>
                 <Select
                   value={deletedScope}
-                  onChange={(event) => {
-                    setDeletedScope(event.target.value as 'active' | 'deleted');
-                    setPage(1);
-                  }}
+                  onChange={(event) => changeDeletedScope(event.target.value as 'active' | 'deleted' | 'all')}
                 >
                   <option value="active">Đang hoạt động</option>
                   <option value="deleted">Đã lưu trữ</option>
+                  <option value="all">Hoạt động và lưu trữ</option>
                 </Select>
               </label>
               <FilterDateInput
@@ -429,9 +456,9 @@ export function ContactQuoteListPage({
                     detailPath={detailPath}
                     archived={Boolean(item.deleted_at)}
                     actionBusy={actionId === id}
-                    canChangeLifecycle={canChangeLifecycle}
-                    onLifecycle={() => void applyLifecycle(id)}
-                    canPermanentlyDelete={canPermanentlyDelete}
+                    canChangeLifecycle={item.deleted_at ? canRestore : canArchive}
+                    onLifecycle={() => void applyLifecycle(id, Boolean(item.deleted_at))}
+                    canPermanentlyDelete={Boolean(item.deleted_at) && canPermanentlyDelete}
                     onPermanentDelete={() => setPermanentDeleteTarget({ id, name })}
                   />
                 );
@@ -521,8 +548,8 @@ function InboxRow({
   const contact = [phone, email].filter(Boolean).join(' · ');
 
   return (
-    <div className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:border-slate-400 ${rowBg}`}>
-      <Link href={`${detailPath}/${id}`} className="flex min-w-0 flex-1 items-center gap-3">
+    <div className={`flex flex-col items-stretch gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:border-slate-400 sm:flex-row sm:items-center ${rowBg}`}>
+      <Link href={`${detailPath}/${id}`} className="grid min-w-0 flex-1 grid-cols-[30px_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-center">
       {/* Avatar */}
       <div
         aria-hidden="true"
@@ -534,12 +561,13 @@ function InboxRow({
 
       {/* Info */}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[13px] font-medium text-text">{name}</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="min-w-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]">{name}</span>
           <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>
+          {archived && <Badge tone="archived">Đã lưu trữ</Badge>}
         </div>
         {contact && (
-          <div className="mt-0.5 text-[11px] text-muted-foreground">{contact}</div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{contact}</div>
         )}
         {preview !== '—' && (
           <div className="mt-0.5 max-w-[380px] truncate text-[11px] text-muted-foreground">
@@ -549,7 +577,7 @@ function InboxRow({
       </div>
 
       {/* Meta */}
-      <div className="ml-auto shrink-0 text-right">
+      <div className="col-start-2 min-w-0 text-left sm:ml-auto sm:shrink-0 sm:text-right">
         <div className="text-[11px] text-muted-foreground">{formatDate(createdAt)}</div>
         <div className="mt-0.5 text-[11px] font-medium text-slate-700">
           Phụ trách: {assignee ?? 'Chưa giao'}
@@ -557,7 +585,7 @@ function InboxRow({
       </div>
       </Link>
       {canChangeLifecycle || canPermanentlyDelete ? (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {canChangeLifecycle ? (
             <Button
               type="button"

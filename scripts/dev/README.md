@@ -1,12 +1,12 @@
 ﻿# Local Dev Scripts
 
-Start API + Admin + local AI for the media assistant (when Ollama is installed):
+Start API + Admin with mock AI and live requests locked:
 
 ```bat
 scripts\dev\start-api-admin.bat
 ```
 
-The launcher starts Ollama only if `127.0.0.1:11434` is not already listening. The model must already be installed as `qwen3-vl:2b-instruct`; the assistant reads project files locally. If starting API and Admin in separate terminals, run `powershell -ExecutionPolicy Bypass -File api/scripts/startLocalAi.ps1` from the repository root as well.
+The launcher sets `AI_PROVIDER=mock` and `AI_LIVE_REQUESTS_ENABLED=false` for its child processes. No local model is required. Upload and filename matching run without AI; explicit image analysis uses mock results and extractable PDF text is processed locally. NIA is available at `/admin/nia` with `ai.use` and the relevant business permissions. Do not enable live AI during QA. Future opt-in configuration is described in `docs/implementation-progress.md`.
 
 After schema changes:
 

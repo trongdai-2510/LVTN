@@ -128,7 +128,7 @@ export function evaluateProductReadiness(
   if (optionalCountValue(dependencies.active_specs) === 0) {
     issues.push(
       issue('product_technical_spec_missing', 'blocking', 'publication', 'variant', 'variants',
-        'Thiếu thông số kỹ thuật', 'Cần ít nhất một thông số kỹ thuật chung hoặc của biến thể/SKU.',
+        'Thiếu thông số kỹ thuật', 'Cần ít nhất một thông số kỹ thuật chung hoặc của biến thể.',
         'Thêm thông số biến thể')
     );
   }

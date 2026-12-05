@@ -5,11 +5,17 @@ import { RequirePermissions } from '../../common/permissions/permission.decorato
 import { PermissionGuard } from '../../common/permissions/permission.guard';
 import { DashboardAnalyticsQueryDto } from './dashboard.dto';
 import { DashboardService } from './dashboard.service';
+import {CurrentUser} from '../../common/auth/current-user.decorator';
+import type {CurrentUser as Actor} from '../../common/auth/auth.types';
 
 @Controller('song-thanh/dashboard')
 @UseGuards(AuthGuard, PermissionGuard)
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
+  @Get('requests-report')
+  requestReport(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.dashboardService.requestReport(actor.id,query);}
+  @Get('products-report')
+  productReport(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.dashboardService.productReport(actor.id,query);}
 
   @Get('analytics')
   @RequirePermissions('product_group.read')

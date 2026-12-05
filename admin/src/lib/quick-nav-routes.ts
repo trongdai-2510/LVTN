@@ -121,7 +121,7 @@ export const quickNavRoutes: QuickNavRoute[] = [
     permission: PERMISSIONS.tagRead
   },
   {
-    label: 'Biến thể / SKU',
+    label: 'Biến thể',
     href: '/product-variants',
     group: 'Sản phẩm',
     keywords: ['variant', 'sku', 'bien the', 'model'],

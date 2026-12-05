@@ -28,29 +28,29 @@ export class QuoteController {
   @Put(':id/status')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('quote.update_status')
-  updateStatus(@Param('id') id: string, @Body() body: QuoteStatusDto) {
-    return this.quoteService.updateStatus(id, body);
+  updateStatus(@Param('id') id: string, @Body() body: QuoteStatusDto, @CurrentUser() user: CurrentUserContext) {
+    return this.quoteService.updateStatus(id, body, user);
   }
 
   @Put(':id/assignee')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('quote.assign')
-  updateAssignee(@Param('id') id: string, @Body() body: QuoteAssigneeDto) {
-    return this.quoteService.updateAssignee(id, body);
+  updateAssignee(@Param('id') id: string, @Body() body: QuoteAssigneeDto, @CurrentUser() user: CurrentUserContext) {
+    return this.quoteService.updateAssignee(id, body, user);
   }
 
   @Post(':id/archive')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('quote.archive')
-  archiveQuote(@Param('id') id: string) {
-    return this.quoteService.archiveQuote(id);
+  archiveQuote(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.quoteService.archiveQuote(id, user);
   }
 
   @Post(':id/restore')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('quote.restore')
-  restoreQuote(@Param('id') id: string) {
-    return this.quoteService.restoreQuote(id);
+  restoreQuote(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.quoteService.restoreQuote(id, user);
   }
 
   @Delete(':id/permanent')

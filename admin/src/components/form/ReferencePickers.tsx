@@ -9,7 +9,7 @@ import {
   type ReferenceOptionView,
   type ReferenceVisualKind
 } from '@/components/form/ReferenceChooser';
-import { Button } from '@/components/ui/Button';
+import { Button, type ButtonVariant } from '@/components/ui/Button';
 import { ErrorMessagePanel } from '@/components/ui/ErrorMessagePanel';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
@@ -243,6 +243,8 @@ export function RelationActionPicker({
   readOnly,
   buttonLabel,
   loadingLabel,
+  actionLabel,
+  variant = 'primary',
   inputId,
   describedBy,
   invalid = false,
@@ -255,6 +257,8 @@ export function RelationActionPicker({
   readOnly?: boolean;
   buttonLabel?: string;
   loadingLabel?: string;
+  actionLabel?: string;
+  variant?: ButtonVariant;
   inputId?: string;
   describedBy?: string;
   invalid?: boolean;
@@ -286,6 +290,7 @@ export function RelationActionPicker({
         type="button"
         size="sm"
         id={inputId}
+        variant={variant}
         data-field={dataField}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
@@ -306,7 +311,7 @@ export function RelationActionPicker({
         description={config.description}
         searchLabel={config.searchLabel}
         searchPlaceholder={config.searchPlaceholder}
-        actionLabel={kind === 'productGroup' ? 'Gắn' : 'Chọn'}
+        actionLabel={actionLabel ?? (kind === 'productGroup' ? 'Gắn' : 'Chọn')}
         unavailableItems={unavailableItems}
         endpoint={config.endpoint}
         emptyText={config.empty}

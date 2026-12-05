@@ -36,6 +36,11 @@ import { ServiceModule } from './modules/service/service.module';
 import { TechnicalDocumentModule } from './modules/technical-document/technical-document.module';
 import { WebsiteSettingsModule } from './modules/website-settings/website-settings.module';
 import { AuditTrailInterceptor } from './common/audit/audit-trail.interceptor';
+import { NiaModule } from './modules/nia/nia.module';
+import { TechnicalSpecModule } from './modules/technical-specs/technicalSpec.module';
+import { RequestWorkModule } from './modules/request-work/requestWork.module';
+import { OperationsModule } from './modules/operations/operations.module';
+import { ProductSelectionModule } from './modules/product-selection/productSelection.module';
 
 @Module({
   imports: [
@@ -75,7 +80,12 @@ import { AuditTrailInterceptor } from './common/audit/audit-trail.interceptor';
     AuditLogModule,
     HomePageModule,
     ImportWorkspaceModule,
-    MediaIntakeModule
+    MediaIntakeModule,
+    NiaModule,
+    TechnicalSpecModule,
+    RequestWorkModule,
+    OperationsModule,
+    ProductSelectionModule
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

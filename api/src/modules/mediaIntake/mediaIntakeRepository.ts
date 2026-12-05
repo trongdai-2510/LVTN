@@ -3,13 +3,17 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppError } from '../../common/errors/app-error';
 import { syncManagedFileUsage } from '../../common/files/file-usage-sync';
 import { KnexService } from '../../db/knex.service';
+import { NiaPolicy, requirePermissions } from '../nia/nia.policy';
 import type { MediaProductCandidate } from '../file/mediaMatch';
-import { ProductGroupRepository } from '../product-group/product-group.repository';
-import { PRODUCT_IMAGE_GALLERY_MAX_IMAGES } from '../product-group/product-group.types';
-import { lockUsableProductGroupForChildMutation } from '../product-group/productGroupTransactionGuard';
 import { TechnicalDocumentRepository } from '../technical-document/technical-document.repository';
 import { normalizeMediaDecision, type MediaDecision } from './mediaIntakeDecision';
 import { normalizeMediaSourcePath } from './mediaIntakeGuardrails';
+import {mediaActor,lockMediaProducts,prepareMediaConfirmation,applyConfirmedImage,mediaSourceConflict,type MediaConfirmation,type MediaAppliedResult} from './mediaProductChanges';
+import {productChildFingerprint} from '../product-group/productChildRevisionPolicy';
+import {mediaHasIssues,reconcileMediaState} from './mediaOperations';
+import {appendBusinessEvent} from '../operations/operationsEvents';
+import {authorizeEffectiveActor} from '../../common/permissions/effective-access';
+import type {CurrentUser as CurrentMediaActor} from '../../common/auth/auth.types';
 
 export interface MediaBatchRow {
   id: string;
@@ -72,15 +76,18 @@ export type AddMediaItemResult =
 export class MediaIntakeRepository {
   constructor(
     private readonly knexService: KnexService,
-    private readonly products: ProductGroupRepository,
     private readonly documents: TechnicalDocumentRepository
   ) {}
 
   async createBatch(input: { batchName: string | null; importBatchId: string | null; actorId: number }): Promise<MediaBatchRow> {
-    const [row] = await this.knexService.db<MediaBatchRow>('media_intake_batch')
-      .insert({ batch_name: input.batchName, import_batch_id: input.importBatchId, created_by: input.actorId })
-      .returning('*');
-    return row;
+    return this.knexService.db.transaction(async trx=>{
+      const user=await trx('admin_user').where({logic_user_id:input.actorId}).first('id');
+      if(!user)throw new AppError({code:'AUTH_FORBIDDEN',message:'Tài khoản không còn đủ quyền tạo đợt media.',statusCode:403});
+      const actor=await authorizeEffectiveActor(trx,user.id, ['product_group.read','product_variant.read','file.read','file.create',...(input.importBatchId?['import.read']:[])]);
+      if(input.importBatchId&&!await trx('import_batch').where({id:input.importBatchId}).whereNull('deleted_at').forShare().first('id'))throw new AppError({code:'NOT_FOUND',message:'Không còn lô Excel liên kết.',statusCode:404});
+      const [row]=await trx<MediaBatchRow>('media_intake_batch').insert({batch_name:input.batchName,import_batch_id:input.importBatchId,created_by:input.actorId}).returning('*');
+      await appendBusinessEvent(trx,'media',row.id,'created',actor.id,{total_files:0});return row;
+    });
   }
 
   async listBatches(): Promise<Array<MediaBatchRow & { item_count: number }>> {
@@ -122,6 +129,9 @@ export class MediaIntakeRepository {
     });
     const groupIds = [...new Set(targets.map((target) => target.product_group_id).filter((id): id is string => Boolean(id)))];
     const variantIds = [...new Set(targets.map((target) => target.product_variant_id).filter((id): id is string => Boolean(id)))];
+    const revisionIds=[...new Set(items.flatMap(item=>Array.isArray(item.applied_result)?item.applied_result.map(result=>(result as MediaAppliedResult).revision_id).filter((id):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id)):[]))];
+    const revisions=revisionIds.length?await this.knexService.db('product_group_revision').whereIn('id',revisionIds).select('id','product_group_id','status'):[];
+    const revisionStatus=new Map(revisions.map(revision=>[`${revision.product_group_id}:${revision.id}`,revision.status]));
     const [groups, variants] = await Promise.all([
       groupIds.length ? this.knexService.db('product_group').whereIn('id', groupIds).select('id', 'name') : Promise.resolve([]),
       variantIds.length ? this.knexService.db('product_variant').whereIn('id', variantIds).select('id', 'variant_name') : Promise.resolve([])
@@ -137,7 +147,13 @@ export class MediaIntakeRepository {
         const variantName = target.product_variant_id ? variantNames.get(target.product_variant_id) : null;
         labels[`${target.product_group_id}:${target.product_variant_id ?? ''}`] = variantName ? `${groupName} — ${variantName}` : groupName;
       }
-      return { ...item, target_labels: labels };
+      const results=Array.isArray(item.applied_result)?item.applied_result.map(raw=>{
+        const result=raw as MediaAppliedResult;
+        if(!result.revision_id)return result;
+        const status=revisionStatus.get(`${result.product_group_id}:${result.revision_id}`);
+        return{...result,review_status:status==='published'||status==='rejected'||status==='pending_review'?status:'unavailable'};
+      }):item.applied_result;
+      return { ...item,applied_result:results, target_labels: labels };
     });
   }
 
@@ -275,110 +291,99 @@ export class MediaIntakeRepository {
       hasThumbnail: Boolean(row.thumbnail_file_id), documentCount: counts.get(row.id as string) ?? 0 }));
   }
 
-  async saveAnalysis(itemId: string, candidates: unknown[], status: 'suggested' | 'unmatched'): Promise<boolean> {
-    const updated = await this.knexService.db('media_intake_item')
-      .where({ id: itemId })
-      .whereIn('status', ['pending', 'suggested', 'unmatched'])
-      .whereNull('local_analysis')
-      .update({ candidates: JSON.stringify(candidates), status, analyzed_at: this.knexService.db.fn.now(), updated_at: this.knexService.db.fn.now() });
-    return updated > 0;
-  }
-
-  async saveLocalAnalysis(itemId: string, analysis: unknown, candidates: unknown[], status: 'suggested' | 'unmatched'): Promise<boolean> {
-    const updated = await this.knexService.db('media_intake_item')
-      .where({ id: itemId }).whereIn('status', ['pending', 'suggested', 'unmatched'])
-      .update({ local_analysis: JSON.stringify(analysis), candidates: JSON.stringify(candidates), status,
-        analyzed_at: this.knexService.db.fn.now(), updated_at: this.knexService.db.fn.now() });
-    return updated > 0;
-  }
-
-  async confirmItem(input: { batchId: string; itemId: string; decision: MediaDecision; actorId: number }): Promise<void> {
-    await this.knexService.db.transaction(async (trx) => {
-      const batch = await trx('media_intake_batch').where({ id: input.batchId }).whereNull('deleted_at').forUpdate().first('status');
-      if (!batch || !['open', 'partially_applied'].includes(batch.status)) throw mediaConflict('Đợt media đã đóng.');
-      const item = await trx('media_intake_item as item')
-        .join('file_metadata as file', 'file.id', 'item.file_id')
-        .where({ 'item.id': input.itemId, 'item.batch_id': input.batchId })
-        .forUpdate().first('item.status', 'item.file_id', 'file.mime_type', 'file.deleted_at as file_deleted_at');
-      if (!item || item.status === 'applied') throw mediaConflict('File này đã được áp dụng.');
-      if (item.file_deleted_at) throw mediaConflict('File nguồn đã bị lưu trữ.');
-      const decision = normalizeMediaDecision(input.decision, item.mime_type);
-      if (decision.mode === 'attach') {
-        for (const attachment of decision.attachments) {
-          const group = await trx('product_group').where({ id: attachment.product_group_id }).whereNull('deleted_at')
-            .first('id', 'status', 'thumbnail_file_id');
-          if (!group || group.status !== 'active') throw mediaConflict('Sản phẩm đích không còn hoạt động.');
-          if (attachment.product_variant_id) {
-            const variant = await trx('product_variant').where({ id: attachment.product_variant_id }).whereNull('deleted_at')
-              .first('product_group_id', 'status');
-            if (!variant || variant.status !== 'active' || variant.product_group_id !== attachment.product_group_id) {
-              throw mediaConflict('Biến thể không thuộc sản phẩm đích hoặc không còn hoạt động.');
-            }
-          }
-          if (attachment.kind === 'image' && attachment.set_thumbnail && group.thumbnail_file_id && group.thumbnail_file_id !== item.file_id) {
-            throw mediaConflict('Sản phẩm đã có ảnh đại diện khác. Hãy xem lại trước khi thay thế.');
-          }
-          if (attachment.kind === 'image') {
-            const existingImage = await trx('product_image').where({ product_group_id: group.id, file_id: item.file_id })
-              .whereNull('deleted_at').first('product_variant_id');
-            if (existingImage && existingImage.product_variant_id !== attachment.product_variant_id) {
-              throw mediaConflict('Ảnh này đã nằm trong gallery với biến thể khác.');
-            }
-            if (!existingImage) {
-              const count = await trx('product_image').where({ product_group_id: group.id }).whereNull('deleted_at').count('id as total').first();
-              if (Number(count?.total ?? 0) >= PRODUCT_IMAGE_GALLERY_MAX_IMAGES) {
-                throw mediaConflict('Gallery sản phẩm đã đạt giới hạn ảnh.');
-              }
-            }
-          }
-        }
-      }
-      await trx('media_intake_item').where({ id: input.itemId }).update({
-        decision: JSON.stringify(decision), status: decision.mode === 'skip' ? 'skipped' : 'confirmed',
-        confirmed_by: input.actorId, confirmed_at: trx.fn.now(), error_message: null, updated_at: trx.fn.now()
-      });
-      await trx('media_intake_batch').where({ id: input.batchId }).update({ updated_at: trx.fn.now() });
+  async saveAnalysis(itemId: string, candidates: unknown[], status: 'suggested' | 'unmatched',actorId?:string): Promise<boolean> {
+    return this.knexService.db.transaction(async trx=>{
+      const actor=actorId?await mediaActor(trx,actorId):null;
+      const reference=await trx('media_intake_item').where({id:itemId}).first('batch_id');if(!reference)return false;
+      const batch=await trx('media_intake_batch').where({id:reference.batch_id}).whereNull('deleted_at').forUpdate().first('status','import_batch_id');if(!batch||!['open','partially_applied'].includes(batch.status))return false;
+      if(batch.import_batch_id&&actor&&!actor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không còn quyền đọc lô Excel liên kết.',statusCode:403});
+      const beforeIssue=await mediaHasIssues(trx,reference.batch_id);
+      const updated=await trx('media_intake_item').where({id:itemId}).whereIn('status',['pending','suggested','unmatched']).whereNull('local_analysis').update({candidates:JSON.stringify(candidates),status,analyzed_at:trx.fn.now(),updated_at:trx.fn.now()});
+      if(updated)await reconcileMediaState(trx,reference.batch_id,actorId??null,{beforeIssue});return updated>0;
     });
   }
 
-  async applyItem(input: { batchId: string; itemId: string; reopenReview: boolean }): Promise<'applied' | 'already_applied'> {
+  async saveLocalAnalysis(itemId: string, analysis: unknown, candidates: unknown[], status: 'suggested' | 'unmatched', jobId?: string, jobLease?: string): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      let analysisActorId: string | null = null;
+      let analysisActor:CurrentMediaActor|null=null;
+      if (jobId) {
+        if (!jobLease) return false;
+        const job = await trx('media_ai_job').where({ id: jobId, item_id: itemId, lease: jobLease }).forUpdate().first('status', 'actor_id');
+        if (!job || job.status !== 'running') return false;
+        const actor = await new NiaPolicy({ db: trx } as unknown as KnexService).actor(job.actor_id, trx);
+        requirePermissions(actor, ['ai.use', 'product_group.read', 'product_variant.read', 'file.read']);
+        analysisActorId = actor.id;
+        analysisActor=actor;
+      }
+      const reference = await trx('media_intake_item').where({ id: itemId }).first('batch_id');
+      if (!reference) return false;
+      const batch = await trx('media_intake_batch').where({ id: reference.batch_id }).whereNull('deleted_at').forUpdate().first('status','import_batch_id');
+      if (!batch || !['open', 'partially_applied'].includes(batch.status)) return false;
+      if(batch.import_batch_id&&analysisActor&&!analysisActor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không còn quyền đọc lô Excel liên kết.',statusCode:403});
+      const beforeIssue=await mediaHasIssues(trx,reference.batch_id);
+      const item = await trx('media_intake_item').where({ id: itemId }).forUpdate().first('status', 'local_analysis');
+      if (!item || !['pending', 'suggested', 'unmatched'].includes(item.status)) return false;
+      const updated = await trx('media_intake_item').where({ id: itemId }).update({ local_analysis: JSON.stringify(analysis), candidates: JSON.stringify(candidates), status, analyzed_at: trx.fn.now(), updated_at: trx.fn.now() });
+      if (updated) await trx('media_analysis_revision').insert({ item_id: itemId, job_id: jobId ?? null, actor_id: analysisActorId, analysis: JSON.stringify(analysis), provenance: analysis && typeof analysis === 'object' && 'model' in analysis ? String(analysis.model).slice(0, 80) : 'unknown' });
+      if(updated)await reconcileMediaState(trx,reference.batch_id,analysisActorId,{beforeIssue});
+      return updated > 0;
+    });
+  }
+
+  async confirmItem(input: { batchId: string; itemId: string; decision: MediaDecision; actorId: number;adminActorId:string }): Promise<void> {
+    await this.knexService.db.transaction(async (trx) => {
+      const actor=await mediaActor(trx,input.adminActorId,input.decision);
+      if(Number(actor.logic_user_id)!==input.actorId)mediaSourceConflict('Tham chiếu người xác nhận không còn hợp lệ.');
+      const batch = await trx('media_intake_batch').where({ id: input.batchId }).whereNull('deleted_at').forUpdate().first('status','import_batch_id');
+      if (!batch || !['open', 'partially_applied'].includes(batch.status)) throw mediaConflict('Đợt media đã đóng.');
+      if(batch.import_batch_id&&!actor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không còn quyền đọc lô Excel liên kết.',statusCode:403});
+      const beforeIssue=await mediaHasIssues(trx,input.batchId);
+      const item = await trx('media_intake_item').where({id:input.itemId,batch_id:input.batchId}).forUpdate().first('status','file_id');
+      if (!item || item.status === 'applied') throw mediaConflict('File này đã được áp dụng.');
+      const file=await trx('file_metadata').where({id:item.file_id}).first('mime_type','deleted_at');
+      if(!file||file.deleted_at)throw mediaConflict('File nguồn đã bị lưu trữ.');
+      const decision=normalizeMediaDecision(input.decision,file.mime_type);
+      const confirmation=await prepareMediaConfirmation(trx,decision,item.file_id,actor.id);
+      await trx('media_intake_item').where({ id: input.itemId }).update({
+        decision: JSON.stringify({...decision,confirmation}), status: decision.mode === 'skip' ? 'skipped' : 'confirmed',
+        confirmed_by: input.actorId, confirmed_at: trx.fn.now(), error_message: null, updated_at: trx.fn.now()
+      });
+      await trx('media_intake_batch').where({ id: input.batchId }).update({ updated_at: trx.fn.now() });
+      await trx('audit_log').insert({entity_type:'media_intake_item',entity_id:input.itemId,actor_id:actor.id,action:'update',new_value:JSON.stringify({status:decision.mode==='skip'?'skipped':'confirmed',decision}),changed_fields:['decision','confirmation']});
+      await reconcileMediaState(trx,input.batchId,actor.id,{beforeIssue});
+    });
+  }
+
+  async applyItem(input: { batchId: string; itemId: string;adminActorId:string }): Promise<'applied' | 'pending_review' | 'already_applied'> {
+    return this.knexService.db.transaction(async (trx) => {
+      await mediaActor(trx,input.adminActorId);
+      const batch=await trx('media_intake_batch').where({id:input.batchId}).whereNull('deleted_at').forUpdate().first('status','import_batch_id');
+      if(!batch)throw mediaConflict('Không còn đợt media.');
       const item = await trx('media_intake_item')
         .where({ id: input.itemId, batch_id: input.batchId }).forUpdate().first() as MediaItemRow | undefined;
       if (!item) throw mediaConflict('File không thuộc đợt media.');
       if (item.status === 'applied') return 'already_applied';
+      if(!['open','partially_applied'].includes(batch.status))throw mediaConflict('Đợt media đã đóng.');
+      const beforeIssue=await mediaHasIssues(trx,input.batchId);
       if (item.status !== 'confirmed') throw mediaConflict('File chưa được admin xác nhận.');
       const file = await trx('file_metadata').where({ id: item.file_id }).first('original_filename', 'mime_type', 'deleted_at');
       if (!file || file.deleted_at) throw mediaConflict('File nguồn đã bị lưu trữ.');
       const decision = normalizeMediaDecision(item.decision, file.mime_type);
       if (decision.mode !== 'attach') throw mediaConflict('Quyết định gán file không hợp lệ.');
-      const result: Array<{ kind: string; product_group_id: string; product_variant_id: string | null; record_id: string; added: boolean }> = [];
+      const actor=await mediaActor(trx,input.adminActorId,decision);
+      if(batch.import_batch_id){
+        if(!actor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không còn quyền đọc lô Excel liên kết.',statusCode:403});
+        const imported=await trx('import_batch').where({id:batch.import_batch_id}).whereNull('deleted_at').forShare().first('status');
+        if(imported?.status!=='applied')throw mediaConflict('Lô Excel liên kết chưa được áp dụng.');
+      }
+      const context=await lockMediaProducts(trx,decision,item.file_id);
+      const confirmation=(item.decision as {confirmation?:MediaConfirmation})?.confirmation;
+      if(!confirmation||confirmation.version!==1||confirmation.file_fingerprint!==productChildFingerprint(context.file)||!Array.isArray(confirmation.image_previews))throw mediaConflict('File chưa có bản xác nhận nguồn hiện tại. Hãy xác nhận lại trước khi áp dụng.');
+      const result:MediaAppliedResult[]=[];
       for (const attachment of decision.attachments) {
         if (attachment.kind === 'image') {
-          const image = await this.products.appendProductImage({
-            productGroupId: attachment.product_group_id, productVariantId: attachment.product_variant_id,
-            fileId: item.file_id, altText: null, reopenReview: input.reopenReview, transaction: trx
-          });
-          if (attachment.set_thumbnail) {
-            const group = await lockUsableProductGroupForChildMutation(trx, attachment.product_group_id);
-            const current = await trx('product_group').where({ id: group.id }).first('thumbnail_file_id');
-            if (current.thumbnail_file_id && current.thumbnail_file_id !== item.file_id) {
-              throw mediaConflict('Ảnh đại diện đã đổi sau bước xác nhận.');
-            }
-            if (!current.thumbnail_file_id) {
-              await trx('product_group').where({ id: group.id }).update({
-                thumbnail_file_id: item.file_id,
-                ...(input.reopenReview && group.review_status === 'approved' && group.publish_status === 'published'
-                  ? { review_status: 'pending_review', publish_status: 'unpublished' } : {}),
-                updated_at: trx.fn.now()
-              });
-              await syncManagedFileUsage(trx, {
-                fileUsageTable: 'file_usage', fileMetadataTable: 'file_metadata', entityType: 'product_group',
-                entityId: group.id, fieldName: 'thumbnail_file_id', previousFileId: null, nextFileId: item.file_id
-              });
-            }
-          }
-          result.push({ kind: 'image', product_group_id: attachment.product_group_id, product_variant_id: attachment.product_variant_id, record_id: image.id, added: image.added });
+          result.push(await applyConfirmedImage(trx,actor,attachment,item.file_id,confirmation,context.sources.get(attachment.product_group_id)!));
         } else {
           const existing = await trx('technical_document').where({
             product_group_id: attachment.product_group_id, product_variant_id: attachment.product_variant_id, file_id: item.file_id
@@ -399,23 +404,31 @@ export class MediaIntakeRepository {
         status: 'applied', applied_result: JSON.stringify(result), applied_at: trx.fn.now(),
         error_message: null, updated_at: trx.fn.now()
       });
-      return 'applied';
+      await trx('audit_log').insert({entity_type:'media_intake_item',entity_id:item.id,actor_id:actor.id,action:'update',new_value:JSON.stringify({status:'applied',results:result}),changed_fields:['status','applied_result']});
+      await reconcileMediaState(trx,input.batchId,actor.id,{beforeIssue});
+      return result.some(row=>row.review_status==='pending_review')?'pending_review':'applied';
     });
   }
 
-  async recordApplyError(itemId: string, message: string): Promise<void> {
-    await this.knexService.db('media_intake_item').where({ id: itemId, status: 'confirmed' })
-      .update({ error_message: message.slice(0, 500), updated_at: this.knexService.db.fn.now() });
+  async recordApplyError(itemId: string, message: string,actorId?:string): Promise<void> {
+    await this.knexService.db.transaction(async trx=>{
+      const actor=actorId?await mediaActor(trx,actorId):null;
+      const reference=await trx('media_intake_item').where({id:itemId}).first('batch_id');if(!reference)return;
+      const batch=await trx('media_intake_batch').where({id:reference.batch_id}).forUpdate().first('status','import_batch_id');if(!batch||batch.status==='archived')return;
+      if(batch.import_batch_id&&actor&&!actor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không còn quyền đọc lô Excel liên kết.',statusCode:403});
+      const beforeIssue=await mediaHasIssues(trx,reference.batch_id);
+      const updated=await trx('media_intake_item').where({id:itemId,status:'confirmed'}).update({error_message:message.slice(0,500),updated_at:trx.fn.now()});
+      if(updated)await reconcileMediaState(trx,reference.batch_id,actorId??null,{beforeIssue});
+    });
   }
 
-  async refreshBatchStatus(batchId: string): Promise<void> {
+  async refreshBatchStatus(batchId: string,actorId?:string): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
-      const batch = await trx('media_intake_batch').where({ id: batchId }).forUpdate().first('status');
+      const actor=actorId?await mediaActor(trx,actorId):null;
+      const batch = await trx('media_intake_batch').where({ id: batchId }).forUpdate().first('status','import_batch_id');
       if (!batch || batch.status === 'archived') return;
-      const rows = await trx('media_intake_item').where({ batch_id: batchId }).select('status');
-      const processed = rows.filter((row) => row.status === 'applied' || row.status === 'skipped').length;
-      const status = rows.length > 0 && processed === rows.length ? 'applied' : processed > 0 ? 'partially_applied' : 'open';
-      await trx('media_intake_batch').where({ id: batchId }).update({ status, updated_at: trx.fn.now() });
+      if(batch.import_batch_id&&actor&&!actor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không còn quyền đọc lô Excel liên kết.',statusCode:403});
+      await reconcileMediaState(trx,batchId,actorId??null,{summary:true});
     });
   }
 }

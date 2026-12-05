@@ -1,3 +1,4 @@
+import { requestKey } from '../request-work/requestWorkPolicy';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppError } from '../../common/errors/app-error';
@@ -45,6 +46,7 @@ export class ContactService {
     const createdTo = localDateToUtcBoundary(createdToInput, 'end');
     assertDateRange(createdFrom, createdTo);
     const filters = {
+      customer_id: query.customer_id === undefined ? null : assertUuid('customer_id', query.customer_id),
       q: normalizeOptionalSearch(query.q),
       status: normalizeStatusFilter(query.status),
       assigned_to: normalizeOptionalAssignee(query.assigned_to),
@@ -63,6 +65,7 @@ export class ContactService {
       assignee_options: await this.contactRepository.listAssigneeFilterOptions(),
       pagination: createPaginationMeta({ page: pagination.page, pageSize: pagination.pageSize, total: result.total }),
       filters: {
+        customer_id: filters.customer_id,
         q: filters.q,
         status: filters.status,
         assigned_to: filters.assigned_to,
@@ -80,18 +83,18 @@ export class ContactService {
     return this.buildDetail(contact);
   }
 
-  async updateStatus(contactId: string, input: ContactStatusDto) {
+  async updateStatus(contactId: string, input: ContactStatusDto, currentUser: CurrentUser | null) {
     const id = assertUuid('contact_id', contactId);
     const status = normalizeMutationStatus(input.status);
-    const outcome = await this.contactRepository.updateStatus(id, status);
+    const outcome = await this.contactRepository.updateStatus(id, status, { actor_id: this.requireActor(currentUser), expected_version: input.expected_version });
     this.assertActiveMutationOutcome(outcome);
     return this.getContactDetail(id);
   }
 
-  async updateAssignee(contactId: string, input: ContactAssigneeDto) {
+  async updateAssignee(contactId: string, input: ContactAssigneeDto, currentUser: CurrentUser | null) {
     const id = assertUuid('contact_id', contactId);
     const assignedTo = normalizeNullableAssignee(input.assigned_to);
-    const outcome = await this.contactRepository.updateAssignee(id, assignedTo);
+    const outcome = await this.contactRepository.updateAssignee(id, assignedTo, { actor_id: this.requireActor(currentUser), expected_version: input.expected_version });
     if (outcome === 'assignee_not_found') {
       throw this.notFound('Assignee was not found.');
     }
@@ -113,23 +116,24 @@ export class ContactService {
     const outcome = await this.contactRepository.createInternalNote(
       id,
       noteText,
-      logicUserId
+      logicUserId,
+      { actor_id: this.requireActor(currentUser), request_key: requestKey(input.request_key) }
     );
     this.assertActiveMutationOutcome(outcome.status);
     return this.getContactDetail(id);
   }
 
-  async archiveContact(contactId: string) {
+  async archiveContact(contactId: string, currentUser: CurrentUser | null) {
     const id = assertUuid('contact_id', contactId);
-    const outcome = await this.contactRepository.archive(id);
+    const outcome = await this.contactRepository.archive(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Contact request was not found.');
     if (outcome === 'archived') throw this.conflict('Contact request is already archived.');
     return this.getContactDetail(id);
   }
 
-  async restoreContact(contactId: string) {
+  async restoreContact(contactId: string, currentUser: CurrentUser | null) {
     const id = assertUuid('contact_id', contactId);
-    const outcome = await this.contactRepository.restore(id);
+    const outcome = await this.contactRepository.restore(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Contact request was not found.');
     if (outcome === 'active') throw this.conflict('Contact request is not archived.');
     return this.getContactDetail(id);
@@ -138,7 +142,7 @@ export class ContactService {
   async permanentlyDeleteContact(contactId: string, currentUser: CurrentUser | null) {
     const id = assertUuid('contact_id', contactId);
     this.assertSuperAdmin(currentUser);
-    const outcome = await this.contactRepository.permanentlyDelete(id);
+    const outcome = await this.contactRepository.permanentlyDelete(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Contact request was not found.');
     if (outcome === 'active') {
       throw this.conflict('Phải lưu trữ liên hệ trước khi xóa vĩnh viễn.');
@@ -159,6 +163,11 @@ export class ContactService {
     if (outcome === 'archived') {
       throw this.conflict('Contact request is archived and cannot be processed.');
     }
+  }
+
+  private requireActor(user: CurrentUser | null): string {
+    if (!user) throw new AppError({ code: 'AUTH_UNAUTHORIZED', message: 'Authentication is required.', statusCode: 401 });
+    return user.id;
   }
 
   private notFound(message: string): AppError {

@@ -9,10 +9,14 @@ import { MediaIntakeController } from './mediaIntakeController';
 import { MediaIntakeRepository } from './mediaIntakeRepository';
 import { MediaIntakeService } from './mediaIntakeService';
 import { LocalMediaAnalysis } from './localMediaAnalysis';
+import { AiGateway } from '../nia/ai.provider';
+import { NiaPolicy } from '../nia/nia.policy';
+import { MediaAiQueue } from './mediaAiQueue';
 
 @Module({
   controllers: [MediaIntakeController],
-  providers: [MediaIntakeRepository, MediaIntakeService, LocalMediaAnalysis, FileRepository, FileService,
-    LogicUserReferenceRepository, ProductGroupRepository, TechnicalDocumentRepository]
+  providers: [MediaIntakeRepository, MediaIntakeService, LocalMediaAnalysis, AiGateway, NiaPolicy, MediaAiQueue, FileRepository, FileService,
+    LogicUserReferenceRepository, ProductGroupRepository, TechnicalDocumentRepository],
+  exports: [MediaIntakeService]
 })
 export class MediaIntakeModule {}

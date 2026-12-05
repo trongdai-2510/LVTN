@@ -27,14 +27,16 @@ export function Checkbox({
     >
       <input
         type="checkbox"
-        className="peer sr-only"
+        className="peer absolute inset-0 z-10 h-full w-full cursor-[inherit] opacity-0"
         checked={checked}
         disabled={disabled}
+        ref={(input) => { if (input) input.indeterminate = indeterminate; }}
         {...props}
       />
       <span
+        aria-hidden="true"
         className={cn(
-          'flex h-5 w-5 items-center justify-center rounded-[4px] border border-border bg-panel text-white transition-colors peer-focus-visible:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-blue-100',
+          'pointer-events-none flex h-5 w-5 items-center justify-center rounded-[4px] border border-border bg-panel text-white transition-colors peer-focus-visible:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-blue-100',
           isChecked || indeterminate ? 'border-primary bg-primary' : ''
         )}
       >

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
+import { ComparisonAction } from '@/features/product-comparison/ComparisonAction';
 import { formatPublicPrice } from '@/features/product-groups/ProductPrice';
 import { resolvePublicFileSource } from '@/lib/public-file';
 import type { PublicFileSummary } from '@/types/contracts/public-site-shell';
@@ -260,6 +261,7 @@ export function ProductDetailOverview({
           <span aria-live="polite" className="sr-only" role="status">
             {isSaved ? 'Sản phẩm đã có trong danh sách yêu cầu' : ''}
           </span>
+          <ComparisonAction group={product_group} variant={selectedVariant}/>
         </div>
 
       </div>

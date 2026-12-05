@@ -12,6 +12,7 @@ import { catchError, mergeMap } from 'rxjs/operators';
 import type { CurrentUser } from '../auth/auth.types';
 import { KnexService } from '../../db/knex.service';
 import type { AuditLogAction } from '../../modules/audit-log/audit-log.types';
+import {TRANSACTIONAL_AUDIT_KEY} from './transactional-audit.decorator';
 
 type RequestWithUser = Request & { user?: CurrentUser };
 
@@ -96,6 +97,7 @@ export class AuditTrailInterceptor implements NestInterceptor {
   constructor(private readonly knexService: KnexService) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if(Reflect.getMetadata(TRANSACTIONAL_AUDIT_KEY,context.getHandler())||Reflect.getMetadata(TRANSACTIONAL_AUDIT_KEY,context.getClass()))return next.handle();
     const request = context.switchToHttp().getRequest<RequestWithUser>();
     const method = request.method.toUpperCase();
     const user = request.user;

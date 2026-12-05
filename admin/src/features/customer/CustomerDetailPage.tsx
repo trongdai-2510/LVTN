@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -32,7 +33,8 @@ import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { authStore } from '@/features/auth/auth.store';
 import type { AuthState } from '@/features/auth/auth.types';
-import { apiClient } from '@/lib/api-client';
+import {useAuthState} from '@/features/auth/useAuthState';
+import { apiClient, ApiClientError } from '@/lib/api-client';
 import { formatDate, formatValue } from '@/lib/formatters';
 import { PERMISSIONS } from '@/lib/permissions';
 
@@ -40,7 +42,12 @@ type DetailMode = 'create' | 'view' | 'edit';
 type CustomerDetailPanel = 'timeline' | 'contacts' | 'quotes';
 type CustomerRecord = Record<string, unknown>;
 
-export function CustomerDetailPage({
+export function CustomerDetailPage(props:Parameters<typeof CustomerDetailContent>[0]){
+  const auth=useAuthState();
+  return <CustomerDetailContent key={`${props.endpoint}:${props.id??''}:${auth.user?.id??''}:${[...auth.permissions].sort().join(',')}`} {...props}/>;
+}
+
+function CustomerDetailContent({
   endpoint,
   id,
   initialMode
@@ -53,6 +60,7 @@ export function CustomerDetailPage({
   const router = useRouter();
   const [authState, setAuthState] = useState<AuthState>(() => authStore.getState());
   const [data, setData] = useState<unknown>(null);
+  const [loadedScope, setLoadedScope] = useState('');
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -60,6 +68,9 @@ export function CustomerDetailPage({
   const [activePanel, setActivePanel] = useState<CustomerDetailPanel>('timeline');
   const [saving, setSaving] = useState(false);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
+  const writing=useRef(false);
+  const [sourceConflict,setSourceConflict]=useState(false);
+  const [refreshedDraft,setRefreshedDraft]=useState(false);
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false);
   const [form, setForm] = useState({
     full_name: '',
@@ -67,6 +78,8 @@ export function CustomerDetailPage({
     email: '',
     company_name: ''
   });
+  const accessKey = `${authState.user?.id ?? ''}:${[...authState.permissions].sort().join(',')}`;
+  const dataScope = `${id ?? ''}|${accessKey}`;
 
   useEffect(() => {
     setAuthState(authStore.hydrate());
@@ -95,10 +108,12 @@ export function CustomerDetailPage({
         }
 
         setData(result);
+        setLoadedScope(dataScope);
         hydrateForm(extractCustomer(result), setForm);
       } catch (err) {
         if (active) {
           setError(err instanceof Error ? err.message : 'Không tải được hồ sơ khách hàng.');
+          setLoadedScope(dataScope);
         }
       } finally {
         if (active) {
@@ -111,20 +126,25 @@ export function CustomerDetailPage({
     return () => {
       active = false;
     };
-  }, [endpoint, id]);
+  }, [endpoint, id, dataScope]);
 
   const permissions = authState.permissions;
   const canCreate = permissions.includes(PERMISSIONS.customerCreate);
   const canUpdate = permissions.includes(PERMISSIONS.customerUpdate);
   const canArchive = permissions.includes(PERMISSIONS.customerArchive);
   const canRestore = permissions.includes(PERMISSIONS.customerRestore);
+  const canReadContacts = permissions.includes('contact.read');
+  const canReadQuotes = permissions.includes('quote.read');
   const isSuperAdmin = authState.roles.includes('super_admin');
 
   const customer = useMemo(() => extractCustomer(data), [data]);
   const summary = useMemo(() => extractObject(data, 'summary'), [data]);
-  const interactions = useMemo(() => extractArray(data, 'interactions'), [data]);
-  const contacts = useMemo(() => extractArray(data, 'contacts'), [data]);
-  const quotes = useMemo(() => extractArray(data, 'quotes'), [data]);
+  const contactCount = Number(summary.contact_count ?? 0);
+  const quoteCount = Number(summary.quote_count ?? 0);
+  const interactions = useMemo(() => extractArray(data, 'interactions').filter(item => item.interaction_type === 'contact' ? canReadContacts : canReadQuotes), [data,canReadContacts,canReadQuotes]);
+  const contacts = useMemo(() => canReadContacts ? extractArray(data, 'contacts') : [], [data,canReadContacts]);
+  const quotes = useMemo(() => canReadQuotes ? extractArray(data, 'quotes') : [], [data,canReadQuotes]);
+  const workHistory = useMemo(() => extractArray(data, 'work_history').filter(item => (item.source_module === 'contact' ? canReadContacts : canReadQuotes) && (item.type !== 'interaction_recorded' || permissions.includes(`${item.source_module}_interaction.read`))), [data,canReadContacts,canReadQuotes,permissions]);
   const archived = Boolean(customer.deleted_at);
   const effectiveMode =
     initialMode === 'create'
@@ -133,8 +153,27 @@ export function CustomerDetailPage({
         ? 'view'
         : mode;
   const readOnly = effectiveMode === 'view';
+  const writeFingerprint=data&&typeof data==='object'?String((data as {customer_edit_fingerprint?:unknown}).customer_edit_fingerprint??''):'';
+  const mutationBusy=saving||lifecycleLoading;
+
+  function mutationFailure(err:unknown,context:'save'|'action'){
+    if(err instanceof ApiClientError&&err.code==='CUSTOMER_SOURCE_CHANGED')setSourceConflict(true);
+    setActionError(formatAdminError(err,context).message);
+  }
+
+  async function refreshSource(){
+    if(!id||writing.current)return;
+    writing.current=true;setLifecycleLoading(true);
+    try{
+      const result=await apiClient.get<unknown>(`${endpoint}/${encodeURIComponent(id)}`);
+      setData(result);setActionError('');setSourceConflict(false);setRefreshedDraft(true);
+    }catch(err){mutationFailure(err,'action');}
+    finally{writing.current=false;setLifecycleLoading(false);}
+  }
 
   async function save() {
+    if(writing.current||sourceConflict)return;
+    writing.current=true;
     setSaving(true);
     setActionError('');
 
@@ -154,11 +193,12 @@ export function CustomerDetailPage({
       const result =
         effectiveMode === 'create'
           ? await apiClient.post(endpoint, payload)
-          : await apiClient.put(`${endpoint}/${encodeURIComponent(customerId)}`, payload);
+          : await apiClient.put(`${endpoint}/${encodeURIComponent(customerId)}`, {...payload,expected_fingerprint:writeFingerprint});
 
       setData(result);
       const nextCustomer = extractCustomer(result);
       hydrateForm(nextCustomer, setForm);
+      setRefreshedDraft(false);
       showToast({ tone: 'success', title: effectiveMode === 'create' ? 'Đã tạo khách hàng.' : 'Đã lưu khách hàng.' });
 
       if (effectiveMode === 'create') {
@@ -170,52 +210,56 @@ export function CustomerDetailPage({
         setMode('view');
       }
     } catch (err) {
-      setActionError(formatAdminError(err, 'save').message);
+      mutationFailure(err,'save');
     } finally {
+      writing.current=false;
       setSaving(false);
     }
   }
 
   async function applyLifecycleAction(kind: 'archive' | 'restore') {
-    if (!id) {
+    if (!id||writing.current||sourceConflict) {
       return;
     }
 
-    setLifecycleLoading(true);
+    writing.current=true;setLifecycleLoading(true);
     setActionError('');
 
     try {
-      const result = await apiClient.post(`${endpoint}/${encodeURIComponent(id)}/${kind}`);
+      const result = await apiClient.post(`${endpoint}/${encodeURIComponent(id)}/${kind}`,{expected_fingerprint:writeFingerprint});
       setData(result);
       const nextCustomer = extractCustomer(result);
       hydrateForm(nextCustomer, setForm);
       setMode('view');
       showToast({ tone: 'success', title: kind === 'archive' ? 'Đã lưu trữ khách hàng.' : 'Đã khôi phục khách hàng.' });
     } catch (err) {
-      setActionError(formatAdminError(err, 'action').message);
+      mutationFailure(err,'action');
     } finally {
+      writing.current=false;
       setLifecycleLoading(false);
     }
   }
 
   async function permanentlyDeleteCustomer() {
-    if (!id) return;
+    if (!id||writing.current||sourceConflict) return;
+    writing.current=true;
     setLifecycleLoading(true);
     setActionError('');
     try {
-      await apiClient.delete(`${endpoint}/${encodeURIComponent(id)}/permanent`);
+      await apiClient.delete(`${endpoint}/${encodeURIComponent(id)}/permanent?expected_fingerprint=${encodeURIComponent(writeFingerprint)}`);
       setPermanentDeleteOpen(false);
       showToast({ tone: 'success', title: 'Đã xóa vĩnh viễn khách hàng.' });
       router.replace('/customers?deleted_scope=deleted');
     } catch (err) {
       setPermanentDeleteOpen(false);
-      setActionError(formatAdminError(err, 'action').message);
+      mutationFailure(err,'action');
     } finally {
+      writing.current=false;
       setLifecycleLoading(false);
     }
   }
 
-  if (loading) {
+  if (loading || (id && loadedScope !== dataScope)) {
     return <CustomerDetailSkeleton />;
   }
 
@@ -238,8 +282,8 @@ export function CustomerDetailPage({
     count: number;
   }> = [
     { key: 'timeline', label: 'Lịch sử', count: interactions.length },
-    { key: 'contacts', label: 'Liên hệ', count: contacts.length },
-    { key: 'quotes', label: 'Báo giá', count: quotes.length }
+    ...(canReadContacts ? [{ key: 'contacts' as const, label: 'Liên hệ', count: contactCount }] : []),
+    ...(canReadQuotes ? [{ key: 'quotes' as const, label: 'Báo giá', count: quoteCount }] : [])
   ];
 
   return (
@@ -263,7 +307,7 @@ export function CustomerDetailPage({
 
         <div className="flex flex-wrap gap-2">
           {effectiveMode === 'view' && id && canUpdate && !archived ? (
-            <Button type="button" variant="secondary" onClick={() => setMode('edit')}>
+            <Button type="button" variant="secondary" disabled={mutationBusy} onClick={() => setMode('edit')}>
               Sửa thông tin
             </Button>
           ) : null}
@@ -272,6 +316,7 @@ export function CustomerDetailPage({
               <Button
                 type="button"
                 variant="secondary"
+                disabled={mutationBusy}
                 onClick={() => {
                   hydrateForm(customer, setForm);
                   setMode('view');
@@ -279,7 +324,7 @@ export function CustomerDetailPage({
               >
                 Hủy
               </Button>
-              <Button type="button" disabled={saving} onClick={save}>
+              <Button type="button" disabled={mutationBusy||sourceConflict} onClick={save}>
                 {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
               </Button>
             </>
@@ -289,7 +334,7 @@ export function CustomerDetailPage({
               <LinkButton href="/customers" variant="secondary">
                 Quay lại danh sách
               </LinkButton>
-              <Button type="button" disabled={saving} onClick={save}>
+              <Button type="button" disabled={mutationBusy||sourceConflict} onClick={save}>
                 <Plus className="h-4 w-4" />
                 {saving ? 'Đang tạo...' : 'Tạo khách hàng'}
               </Button>
@@ -311,6 +356,8 @@ export function CustomerDetailPage({
       {actionError ? (
         <ErrorMessagePanel compact context="action" error={actionError} />
       ) : null}
+      {sourceConflict&&<div role="alert" className="space-y-2 rounded-md border border-warning p-3 text-sm"><p>Hồ sơ đã thay đổi. Nội dung đang nhập được giữ lại; hãy tải phiên bản mới để đối chiếu trước khi thử lại.</p><Button type="button" variant="secondary" disabled={mutationBusy} onClick={()=>void refreshSource()}>Tải phiên bản mới, giữ bản nhập</Button></div>}
+      {refreshedDraft&&effectiveMode==='edit'&&<section aria-label="Đối chiếu hồ sơ khách hàng" className="space-y-2 rounded-md border border-border p-3 text-sm"><p>Đã tải phiên bản mới. Kiểm tra từng trường; lưu lại sẽ dùng nội dung đang nhập bên dưới.</p>{(['full_name','phone','email','company_name']as const).map(key=><div key={key} className="break-words"><strong>{({full_name:'Họ và tên',phone:'Số điện thoại',email:'Email',company_name:'Công ty'})[key]}</strong><p>Hiện tại: {String(customer[key]??'Chưa có')}</p><p>Đang nhập: {form[key]||'Chưa có'}</p></div>)}</section>}
 
       {effectiveMode !== 'create' ? (
         <Card className="overflow-hidden">
@@ -325,16 +372,16 @@ export function CustomerDetailPage({
                   </Badge>
                 }
               />
-              <SummaryMetric
+              {canReadContacts && <SummaryMetric
                 icon={<MessageSquare className="h-4 w-4" />}
                 label="Liên hệ"
                 value={`${Number(summary.contact_count ?? 0)} bản ghi`}
-              />
-              <SummaryMetric
+              />}
+              {canReadQuotes && <SummaryMetric
                 icon={<FileText className="h-4 w-4" />}
                 label="Báo giá"
                 value={`${Number(summary.quote_count ?? 0)} yêu cầu`}
-              />
+              />}
               <SummaryMetric
                 icon={<Clock className="h-4 w-4" />}
                 label="Gần nhất"
@@ -348,7 +395,7 @@ export function CustomerDetailPage({
                   <Button
                     type="button"
                     variant="ghost"
-                    disabled={lifecycleLoading}
+                    disabled={mutationBusy||sourceConflict}
                     onClick={() => applyLifecycleAction('archive')}
                   >
                     {lifecycleLoading ? 'Đang lưu...' : 'Lưu trữ'}
@@ -358,7 +405,7 @@ export function CustomerDetailPage({
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={lifecycleLoading}
+                    disabled={mutationBusy||sourceConflict}
                     onClick={() => applyLifecycleAction('restore')}
                   >
                     {lifecycleLoading ? 'Đang lưu...' : 'Khôi phục'}
@@ -369,7 +416,7 @@ export function CustomerDetailPage({
                     type="button"
                     variant="ghost"
                     className="text-red-700 hover:bg-red-50"
-                    disabled={lifecycleLoading}
+                    disabled={mutationBusy||sourceConflict}
                     onClick={() => setPermanentDeleteOpen(true)}
                   >
                     Xóa vĩnh viễn
@@ -388,35 +435,35 @@ export function CustomerDetailPage({
           description="Đây là hồ sơ tổng hợp, không ghi đè dữ liệu gốc của Liên hệ hoặc Yêu cầu báo giá."
         />
         <div className="grid gap-4 p-4 md:grid-cols-2">
-          <Field label="Họ và tên" readOnly={readOnly} required>
+          <Field label="Họ và tên" readOnly={readOnly||mutationBusy} required>
             <Input
               value={form.full_name}
               maxLength={128}
-              readOnly={readOnly}
+              readOnly={readOnly||mutationBusy}
               onChange={(event) => setForm((current) => ({ ...current, full_name: event.target.value }))}
             />
           </Field>
-          <Field label="Công ty" readOnly={readOnly}>
+          <Field label="Công ty" readOnly={readOnly||mutationBusy}>
             <Input
               value={form.company_name}
               maxLength={255}
-              readOnly={readOnly}
+              readOnly={readOnly||mutationBusy}
               onChange={(event) => setForm((current) => ({ ...current, company_name: event.target.value }))}
             />
           </Field>
-          <Field label="Số điện thoại" readOnly={readOnly}>
+          <Field label="Số điện thoại" readOnly={readOnly||mutationBusy}>
             <Input
               value={form.phone}
               maxLength={32}
-              readOnly={readOnly}
+              readOnly={readOnly||mutationBusy}
               onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
             />
           </Field>
-          <Field label="Email" readOnly={readOnly}>
+          <Field label="Email" readOnly={readOnly||mutationBusy}>
             <Input
               value={form.email}
               maxLength={128}
-              readOnly={readOnly}
+              readOnly={readOnly||mutationBusy}
               onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
             />
           </Field>
@@ -439,6 +486,15 @@ export function CustomerDetailPage({
 
           {activePanel === 'timeline' ? (
             <div className="max-h-[560px] divide-y divide-border overflow-auto">
+              {(canReadContacts || canReadQuotes) && <div className="space-y-2 px-4 py-3 text-sm text-muted-foreground">
+                <p>Đây là lịch sử gần đây. Mở từng danh sách để xem đầy đủ yêu cầu, kể cả bản đã lưu trữ.</p>
+                <div className="flex flex-wrap gap-4">
+                  {canReadContacts && <Link className="font-medium text-primary hover:underline" href={`/contacts?customer_id=${encodeURIComponent(id ?? '')}&deleted_scope=all`}>Xem toàn bộ liên hệ</Link>}
+                  {canReadQuotes && <Link className="font-medium text-primary hover:underline" href={`/quotes?customer_id=${encodeURIComponent(id ?? '')}&deleted_scope=all`}>Xem toàn bộ báo giá</Link>}
+                </div>
+              </div>}
+              {workHistory.length > 0 ? <ol aria-label="Lịch sử xử lý khách hàng" className="divide-y divide-border">{workHistory.map(item => <li key={String(item.id)} className="px-4 py-3 text-sm"><Link className="font-medium text-primary hover:underline" href={`/${item.source_module === 'contact' ? 'contacts' : 'quotes'}/${encodeURIComponent(String(item.source_record_id))}`}>{({created:'Tiếp nhận yêu cầu',status_changed:'Đổi trạng thái',assignee_changed:'Đổi người phụ trách',internal_note_added:'Thêm ghi chú nội bộ',interaction_recorded:'Ghi nhận tương tác',archived:'Lưu trữ',restored:'Khôi phục'} as Record<string,string>)[String(item.type)] || 'Cập nhật yêu cầu'} · {item.source_module === 'contact' ? 'Liên hệ' : 'Báo giá'}</Link><p className="mt-1 text-xs text-muted-foreground">{formatDate(item.occurred_at)} · {String(item.actor_name || 'Khách gửi yêu cầu')}</p></li>)}</ol> : <p className="px-4 py-3 text-sm text-muted-foreground">Chưa có dữ liệu lịch sử xử lý chi tiết.</p>}
+              {interactions.length > 0 && <h3 className="px-4 py-3 text-sm font-semibold">Các yêu cầu đã tiếp nhận</h3>}
               {interactions.length === 0 ? (
                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                   Hồ sơ này chưa có tương tác nào được liên kết.
@@ -451,8 +507,9 @@ export function CustomerDetailPage({
             </div>
           ) : null}
 
-          {activePanel === 'contacts' ? (
+          {activePanel === 'contacts' && canReadContacts ? (
             <div className="max-h-[520px] divide-y divide-border overflow-auto">
+              <RelatedListNotice count={contacts.length} total={contactCount} href={`/contacts?customer_id=${encodeURIComponent(id ?? '')}&deleted_scope=all`} label="Xem toàn bộ liên hệ" />
               {contacts.length === 0 ? (
                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                   Chưa có liên hệ nào.
@@ -473,8 +530,9 @@ export function CustomerDetailPage({
             </div>
           ) : null}
 
-          {activePanel === 'quotes' ? (
+          {activePanel === 'quotes' && canReadQuotes ? (
             <div className="max-h-[520px] divide-y divide-border overflow-auto">
+              <RelatedListNotice count={quotes.length} total={quoteCount} href={`/quotes?customer_id=${encodeURIComponent(id ?? '')}&deleted_scope=all`} label="Xem toàn bộ báo giá" />
               {quotes.length === 0 ? (
                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                   Chưa có yêu cầu báo giá nào.
@@ -524,6 +582,13 @@ function CustomerDetailSkeleton() {
       <Skeleton className="h-[360px] w-full" />
     </section>
   );
+}
+
+function RelatedListNotice({count,total,href,label}:{count:number;total:number;href:string;label:string}) {
+  return <div className="space-y-2 px-4 py-3 text-sm">
+    <p className="text-muted-foreground">{count < total ? `Đang hiển thị ${count} trong tổng số ${total} yêu cầu.` : `Có ${total} yêu cầu, gồm cả bản đã lưu trữ.`}</p>
+    <Link className="font-medium text-primary hover:underline" href={href}>{label}</Link>
+  </div>;
 }
 
 function SummaryMetric({

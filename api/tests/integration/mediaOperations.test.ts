@@ -1,0 +1,88 @@
+import 'reflect-metadata';
+import {strict as assert} from 'node:assert';
+import {test} from 'node:test';
+import {randomUUID} from 'node:crypto';
+import knex,{type Knex} from 'knex';
+import {createDatabaseConfig} from '../../src/config/database';
+import type {KnexService} from '../../src/db/knex.service';
+import type {CurrentUser} from '../../src/common/auth/auth.types';
+import {AuthRepository} from '../../src/modules/auth/auth.repository';
+import {LogicUserReferenceRepository} from '../../src/common/users/logic-user-reference.repository';
+import {MediaIntakeRepository} from '../../src/modules/mediaIntake/mediaIntakeRepository';
+import {MediaIntakeService} from '../../src/modules/mediaIntake/mediaIntakeService';
+import type {LocalMediaAnalysis} from '../../src/modules/mediaIntake/localMediaAnalysis';
+import {TechnicalDocumentRepository} from '../../src/modules/technical-document/technical-document.repository';
+import {OperationsHistory} from '../../src/modules/operations/operationsHistory';
+import {OperationsInbox} from '../../src/modules/operations/operationsInbox';
+import {OperationsWorker} from '../../src/modules/operations/operationsWorker';
+import {OperationsWork} from '../../src/modules/operations/operationsWork';
+import {OperationsConfig} from '../../src/modules/operations/operationsConfig';
+import {OperationsStream} from '../../src/modules/operations/operationsStream';
+import * as jwt from 'jsonwebtoken';
+import {getEnv} from '../../src/config/env';
+
+test('media summaries are transactional, source scoped and independent of paid AI',async suite=>{
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  const db=knex(createDatabaseConfig());class Rollback extends Error{}
+  try{await assert.rejects(db.transaction(async trx=>{
+    const actorId=randomUUID(),other=randomUUID(),role=randomUUID(),codes=['product_group.read','product_group.update','product_variant.read','file.read','file.create','import.read','operations.manage_rules'];
+    await trx('admin_role').insert({id:role,code:`qa_media_events_${role}`,name:'QA custom media operator',status:'active'});
+    const grants=await trx('admin_permission').whereIn('code',codes).select('id','code');assert.equal(grants.length,codes.length);await trx('admin_role_permission').insert(grants.map(row=>({admin_role_id:role,admin_permission_id:row.id})));
+    await trx('admin_user').insert([actorId,other].map(id=>({id,email:`${id}@qa.invalid`,display_name:'QA media event actor',password_hash:'not-a-login',status:'active'})));await trx('admin_user_role').insert([actorId,other].map(id=>({admin_user_id:id,admin_role_id:role})));
+    const files=await trx('file_metadata').whereNull('deleted_at').where('mime_type','like','image/%').whereRaw("original_filename ~ '^[a-zA-Z0-9._-]+$'").orderBy('id').limit(2).select('id','original_filename');assert.equal(files.length,2);
+    const actor={...await trx('admin_user').where({id:actorId}).first('id','email','display_name','status'),...await new AuthRepository({db:trx}as unknown as KnexService).getUserAccess(actorId)}as CurrentUser;
+    let aiCalls=0;const ai=new Proxy({}, {get:()=>()=>{aiCalls++;throw new Error('No AI calls in media event tests');}})as LocalMediaAnalysis;
+    function context(scope:Knex.Transaction){const connection={db:scope}as unknown as KnexService,repository=new MediaIntakeRepository(connection,new TechnicalDocumentRepository(connection));return{scope,repository,service:new MediaIntakeService(repository,new LogicUserReferenceRepository(connection),ai),history:new OperationsHistory(connection),inbox:new OperationsInbox(connection),worker:new OperationsWorker(connection),work:new OperationsWork(connection),config:new OperationsConfig(connection)};}
+    const base=context(trx),batch=(await base.service.createBatch({batch_name:`QA private media ${randomUUID()}`},actor)).batch;
+    for(const [index,file]of files.entries())await base.service.addItem(batch.id,{file_id:file.id,source_path:`qa-unidentified-${randomUUID()}-${index}/${file.original_filename}`},actor);
+    const items=await base.repository.listItems(batch.id);
+    async function isolated(name:string,body:(value:ReturnType<typeof context>)=>Promise<void>){await suite.test(name,async()=>assert.rejects(trx.transaction(async scope=>{await body(context(scope));throw new Rollback();}),Rollback));}
+    async function unmatched(value:ReturnType<typeof context>){for(const item of items)await value.repository.saveAnalysis(item.id,[],'unmatched',actorId);await value.repository.refreshBatchStatus(batch.id,actorId);return(await value.scope('business_event').where({media_batch_id:batch.id,type:'media_attention'}).first())!;}
+    async function deliver(value:ReturnType<typeof context>,id:string){const jobs=await value.worker.claim(10,[id]);assert.equal(jobs.length,1);await value.worker.process(jobs[0]);await value.worker.process(jobs[0]);}
+    await isolated('unidentified files aggregate once, read state changes no source data and skipped completion is exact',async value=>{
+      const event=await unmatched(value);assert.equal((await value.scope('business_event').where({media_batch_id:batch.id,type:'media_attention'})).length,1);await value.repository.refreshBatchStatus(batch.id,actorId);assert.equal((await value.scope('business_event').where({media_batch_id:batch.id,type:'media_attention'})).length,1);
+      await deliver(value,event.id);const inbox=await value.inbox.list(actorId,{source:'media'});assert.equal(inbox.items.length,1);assert.equal(inbox.items[0].route,`/media?batch_id=${batch.id}`);const before=await value.scope('media_intake_batch').where({id:batch.id}).first();await value.inbox.update(actorId,inbox.items[0].id,{read:true});assert.deepEqual(await value.scope('media_intake_batch').where({id:batch.id}).first(),before);assert.ok((await value.work.list(actorId,{source:'media',view:'blocked'})).items.some(row=>row.source_record_id===batch.id));
+      for(const item of items)await value.service.confirmItem(batch.id,item.id,{mode:'skip',attachments:[]},actor);const completed=await value.scope('business_event').where({media_batch_id:batch.id,type:'media_completed'});assert.equal(completed.length,1);assert.equal(completed[0].payload.skipped_files,2);assert.equal(completed[0].payload.processed_files,0);await value.service.applyBatch(batch.id,actor);assert.equal((await value.scope('business_event').where({media_batch_id:batch.id,type:'media_completed'})).length,1);assert.equal((await value.scope('media_intake_batch').where({id:batch.id}).first()).status,'applied');assert.ok(!(await value.work.list(actorId,{source:'media',view:'blocked'})).items.some(row=>row.source_record_id===batch.id));
+    });
+    await isolated('each current media read permission is mandatory for saved notifications, work and history',async value=>{
+      const event=await unmatched(value);await deliver(value,event.id);
+      for(const code of ['file.read','product_variant.read','product_group.read']){
+        const permission=grants.find(row=>row.code===code)!;await value.scope('admin_role_permission').where({admin_role_id:role,admin_permission_id:permission.id}).delete();await assert.rejects(value.history.read(actorId,'media',batch.id),{code:'AUTH_FORBIDDEN'});assert.equal((await value.inbox.list(actorId,{source:'media'})).items.length,0);assert.equal((await value.inbox.list(actorId,{source:'media'})).unread_count,0);assert.equal((await value.work.list(actorId,{source:'media',view:'mine'})).items.length,0);await value.scope('admin_role_permission').insert({admin_role_id:role,admin_permission_id:permission.id});
+      }
+    });
+    await isolated('revocation during a cached media command cannot create error metadata, progress or diagnostic writes',async value=>{
+      const category=await value.scope('product_category').where({status:'active'}).whereNull('deleted_at').first('id');assert.ok(category);const group=randomUUID();await value.scope('product_group').insert({id:group,name:'QA guarded media',slug:`qa-guarded-media-${group}`,category_id:category.id,status:'active',review_status:'draft',publish_status:'unpublished'});
+      await value.service.confirmItem(batch.id,items[0].id,{mode:'attach',attachments:[{kind:'image',product_group_id:group,product_variant_id:null,set_thumbnail:false}]},actor);
+      const beforeItem=await value.scope('media_intake_item').where({id:items[0].id}).first(),beforeBatch=await value.scope('media_intake_batch').where({id:batch.id}).first(),beforeEvents=await value.scope('business_event').where({media_batch_id:batch.id}).count('* as total').first();
+      await value.scope('admin_role_permission').where({admin_role_id:role,admin_permission_id:grants.find(row=>row.code==='file.read')!.id}).delete();
+      await assert.rejects(value.service.applyBatch(batch.id,actor),{code:'AUTH_FORBIDDEN'});
+      await assert.rejects(value.repository.recordApplyError(items[0].id,'forged diagnostic',actorId),{code:'AUTH_FORBIDDEN'});
+      await assert.rejects(value.repository.refreshBatchStatus(batch.id,actorId),{code:'AUTH_FORBIDDEN'});
+      assert.deepEqual(await value.scope('media_intake_item').where({id:items[0].id}).first(),beforeItem);assert.deepEqual(await value.scope('media_intake_batch').where({id:batch.id}).first(),beforeBatch);assert.deepEqual(await value.scope('business_event').where({media_batch_id:batch.id}).count('* as total').first(),beforeEvents);
+    });
+    await isolated('read media notifications still refresh over SSE when the source completes without another notification',async value=>{
+      const event=await unmatched(value);await deliver(value,event.id);const saved=await value.inbox.list(actorId,{source:'media'});await value.inbox.update(actorId,saved.items[0].id,{read:true});const account=await value.scope('admin_user').where({id:actorId}).first('updated_at'),token=jwt.sign({sub:actorId,revision:new Date(account.updated_at).getTime()},getEnv().jwt.accessSecret,{expiresIn:60}),stream=new OperationsStream({db:value.scope}as unknown as KnexService),before=await stream.snapshot(actorId,token);assert.equal(before.unread_count,0);
+      for(const item of items)await value.service.confirmItem(batch.id,item.id,{mode:'skip',attachments:[]},actor);const after=await stream.snapshot(actorId,token);assert.equal(after.unread_count,0);assert.equal((await value.inbox.list(actorId,{source:'media'})).items.length,1);assert.notEqual(after.revision,before.revision,'A resolved source must refresh its saved read card without inventing a new unread message');
+    });
+    await isolated('only a configured dispatcher gains media responsibility, never every account with read permissions',async value=>{
+      const event=await unmatched(value);assert.equal((await value.work.list(other,{source:'media',view:'blocked'})).items.length,0);const rule=randomUUID();await value.scope('operations_notification_rule').insert({id:rule,code:`qa_media_dispatch_${rule}`,name:'QA explicit media owner',source_module:'media',event_types:'["media_attention"]',strategy:'dispatchers',recipient_ids:JSON.stringify([other]),priority:'action_required',active:true});await deliver(value,event.id);assert.equal((await value.inbox.list(other,{source:'media'})).items.length,1);assert.ok((await value.work.list(other,{source:'media',view:'blocked'})).items.some(row=>row.source_record_id===batch.id));await value.scope('operations_notification_rule').where({id:rule}).update({active:false});assert.equal((await value.work.list(other,{source:'media',view:'blocked'})).items.length,0);
+    });
+    await isolated('linked import permission is rechecked on history, inbox, work and operational failure diagnostics',async value=>{
+      const sourceFile=await value.scope('file_metadata').where({purpose:'import_file'}).whereNull('deleted_at').first('id');assert.ok(sourceFile);const imported=randomUUID();await value.scope('import_batch').insert({id:imported,source_file_id:sourceFile.id,source_file_name:'qa-private-source.xlsx',status:'applied',total_rows:0});const linked=(await value.service.createBatch({batch_name:'QA linked private media',import_batch_id:imported},actor)).batch;const added=await value.service.addItem(linked.id,{file_id:files[0].id},actor);assert.ok(added.item);await value.repository.saveAnalysis(added.item.id,[],'unmatched',actorId);const event=await value.scope('business_event').where({media_batch_id:linked.id,type:'media_attention'}).first();await deliver(value,event.id);await value.scope('event_outbox').where({event_id:event.id}).update({state:'failed'});const permission=grants.find(row=>row.code==='import.read')!;await value.scope('admin_role_permission').where({admin_role_id:role,admin_permission_id:permission.id}).delete();await assert.rejects(value.history.read(actorId,'media',linked.id),{code:'AUTH_FORBIDDEN'});assert.ok(!(await value.inbox.list(actorId,{source:'media'})).items.some(row=>row.source_record_id===linked.id));assert.ok(!(await value.work.list(actorId,{source:'media',view:'mine'})).items.some(row=>row.source_record_id===linked.id));assert.ok(!JSON.stringify(await value.config.failures(actorId,'media')).includes(linked.id));await assert.rejects(value.config.retry(actorId,event.id),{code:'AUTH_FORBIDDEN'});
+    });
+    await isolated('event references and payload cannot be rewired while genuine FK tombstones remain valid',async value=>{
+      const created=await value.scope('business_event').where({media_batch_id:batch.id,type:'created'}).first();const second=(await value.service.createBatch({batch_name:'QA second batch'},actor)).batch;
+      for(const patch of [{media_batch_id:second.id},{media_batch_id:null},{payload:'{"forged":true}'}])await assert.rejects(value.scope.transaction(fault=>fault('business_event').where({id:created.id}).update(patch)),/immutable|append-only|rewire|reference/i);
+      const removed=await value.scope('business_event').where({media_batch_id:second.id}).first();await value.scope('media_intake_batch').where({id:second.id}).delete();assert.equal((await value.scope('business_event').where({id:removed.id}).first()).media_batch_id,null);
+    });
+    await isolated('a final summary outbox failure rolls back its file and proposal; recovery and a fresh confirmation cycle remain exact',async value=>{
+      const category=await value.scope('product_category as c').join('product_category as p','p.id','c.parent_id').where({'c.status':'active','p.status':'active'}).whereNull('c.deleted_at').whereNull('p.deleted_at').first('c.id');assert.ok(category);const groups=[randomUUID(),randomUUID()];await value.scope('product_group').insert(groups.map(id=>({id,name:'QA media atomic source',slug:`qa-media-events-${id}`,category_id:category.id,status:'active',review_status:'approved',publish_status:'published'})));
+      for(const [index,item]of items.entries())await value.service.confirmItem(batch.id,item.id,{mode:'attach',attachments:[{kind:'image',product_group_id:groups[index],product_variant_id:null,set_thumbnail:false}]},actor);
+      const trigger=`qa_media_event_${randomUUID().replaceAll('-','')}`;await value.scope.raw(`create function pg_temp.${trigger}() returns trigger language plpgsql as $$ begin if exists(select 1 from business_event where id=NEW.event_id and source_record_id='${batch.id}'::uuid and type='media_completed') then raise exception 'QA_MEDIA_SUMMARY_OUTBOX'; end if; return NEW; end $$; create trigger ${trigger} before insert on event_outbox for each row execute function pg_temp.${trigger}()`);
+      const failed=await value.service.applyBatch(batch.id,actor);assert.equal(failed.pending_review,1);assert.equal(failed.errors.length,1);assert.equal(failed.batch.status,'partially_applied');assert.equal((await value.scope('product_group_revision').whereIn('product_group_id',groups)).length,1);assert.equal((await value.scope('product_image').whereIn('product_group_id',groups)).length,0);assert.equal((await value.scope('business_event').where({media_batch_id:batch.id,type:'media_completed'})).length,0);assert.equal((await value.scope('business_event').where({media_batch_id:batch.id,type:'media_attention'})).length,1);await value.scope.raw(`drop trigger ${trigger} on event_outbox`);
+      const pending=failed.items.find(item=>item.status==='confirmed')!;const decision=pending.decision as {attachments:Array<{product_group_id:string}>};await value.service.confirmItem(batch.id,pending.id,{mode:'attach',attachments:decision.attachments},actor);await value.scope('product_group').where({id:decision.attachments[0].product_group_id}).update({name:'QA changed after confirmation'});for(let attempt=0;attempt<2;attempt++)assert.equal((await value.service.applyBatch(batch.id,actor)).errors.length,1);assert.equal((await value.scope('business_event').where({media_batch_id:batch.id,type:'media_attention'})).length,2);
+      await value.service.confirmItem(batch.id,pending.id,{mode:'attach',attachments:decision.attachments},actor);const recovered=await value.service.applyBatch(batch.id,actor);assert.deepEqual(recovered.errors,[]);assert.equal(recovered.pending_review,1);assert.equal(recovered.batch.status,'applied');assert.equal((await value.scope('product_group_revision').whereIn('product_group_id',groups)).length,2);const completed=await value.scope('business_event').where({media_batch_id:batch.id,type:'media_completed'});assert.equal(completed.length,1);assert.equal(completed[0].payload.processed_files,2);assert.equal(completed[0].payload.pending_product_revisions,2);
+    });
+    assert.equal(aiCalls,0);throw new Rollback();
+  }),Rollback);}finally{await db.destroy();}
+});

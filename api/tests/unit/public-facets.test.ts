@@ -87,3 +87,17 @@ test('power factor is not mislabeled as wattage', () => {
     false
   );
 });
+
+test('public wattage facets require an exact technical label and explicit source unit', () => {
+  const groups = buildPublicSpecFacetGroups([
+    { product_group_id: 'bare', spec_name: 'Công suất', spec_value: '0,95' },
+    { product_group_id: 'generic', spec_name: 'Thông số', spec_value: '150W' },
+    { product_group_id: 'unknown', spec_name: 'Power efficiency', spec_value: '150W' },
+    { product_group_id: 'va', spec_name: 'Power', spec_value: '100VA' },
+    { product_group_id: 'label-unit', spec_name: 'Công suất (W)', spec_value: '25' },
+    { product_group_id: 'si', spec_name: 'Công suất', spec_value: '1kW' },
+    { product_group_id: 'precision', spec_name: 'Công suất', spec_value: '150.25W' }
+  ]);
+  const power = groups.find((group) => group.key === 'power');
+  assert.deepEqual(power?.options.map((option) => option.label).sort(), ['1000W', '150.25W', '25W']);
+});

@@ -20,6 +20,9 @@ import {
 } from './admin-user.dto';
 import { AdminUserRepository } from './admin-user.repository';
 import type { AdminUserRoleSummary } from './admin-user.types';
+import {authorizeAccessMutation} from '../../common/permissions/effective-access';
+import {accountAccessChange} from '../operations/accountSecurityPolicy';
+import {appendAccountSecurityEvent} from '../operations/operationsEvents';
 
 const PASSWORD_HASH_ROUNDS = 12;
 
@@ -131,6 +134,7 @@ export class AdminUserService {
     const userId = randomUUID();
 
     await this.knexService.db.transaction(async (trx) => {
+      assertSuperAdmin(await authorizeAccessMutation(trx,currentUser.id,[],roles.map(role=>role.id)));
       await this.assertLockedRolesUsable(trx, roles.map((role) => role.id));
       await this.adminUserRepository.createUser(trx, {
         id: userId,
@@ -189,6 +193,7 @@ export class AdminUserService {
     await this.knexService.db.transaction(async (trx) => {
       // The same role-row lock is used by assignment, status changes and archive.
       // It also serializes concurrent removals of the final active Super Admin.
+      assertSuperAdmin(await authorizeAccessMutation(trx,currentUser.id,[userId],[...currentRoles.map(role=>role.admin_role_id),...(nextRoleIds??[])]));
       await this.assertLockedRolesUsable(
         trx,
         [...new Set([...currentRoles.map((role) => role.admin_role_id), ...(nextRoleIds ?? [])])],
@@ -225,6 +230,8 @@ export class AdminUserService {
       if (existing.status !== nextStatus && nextStatus !== 'active') {
         await this.adminUserRepository.revokeAllRefreshSessions(userId, trx);
       }
+      const change=accountAccessChange({status:lockedUser.status,email:lockedUser.email,role_ids:currentRoles.map(role=>role.admin_role_id)},{status:nextStatus,email:email??lockedUser.email,role_ids:nextRoleIds??currentRoles.map(role=>role.admin_role_id)});
+      if(change)await appendAccountSecurityEvent(trx,userId,change.type,currentUser.id,change.payload);
     });
 
     return this.getUserDetail(userId, currentUser);
@@ -261,6 +268,7 @@ export class AdminUserService {
     const passwordHash = await bcrypt.hash(nextPassword, PASSWORD_HASH_ROUNDS);
 
     await this.knexService.db.transaction(async (trx) => {
+      assertSuperAdmin(await authorizeAccessMutation(trx,currentUser.id,[userId],currentRoles.map(role=>role.admin_role_id)));
       await this.assertLockedRolesUsable(trx, currentRoles.map((role) => role.admin_role_id), []);
       const lockedUser = await this.adminUserRepository.lockUser(trx, userId);
       if (!lockedUser) throw this.notFound('Tài khoản quản trị không tồn tại.');
@@ -269,6 +277,7 @@ export class AdminUserService {
         password_hash: passwordHash
       });
       await this.adminUserRepository.revokeAllRefreshSessions(userId, trx);
+      await appendAccountSecurityEvent(trx,userId,'account_password_reset',currentUser.id,{changed_fields:['password']});
     });
 
     return {

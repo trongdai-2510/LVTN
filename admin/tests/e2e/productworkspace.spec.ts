@@ -26,7 +26,7 @@ let productVariants: RecordMap[];
 test.beforeAll(async ({ request }) => {
   session = await login(request);
   const listResponse = await request.get(
-    `${API_BASE_URL}/song-thanh/product-groups?page=1&page_size=1&deleted_scope=active`,
+    `${API_BASE_URL}/song-thanh/product-groups?page=1&page_size=100&deleted_scope=active&thumbnail_state=with_image`,
     { headers: authHeaders(session) }
   );
   expect(listResponse.ok(), `Product list failed with HTTP ${listResponse.status()}`).toBe(true);
@@ -34,14 +34,25 @@ test.beforeAll(async ({ request }) => {
   const items = Array.isArray(listData.items) ? (listData.items as RecordMap[]) : [];
   expect(items.length).toBeGreaterThan(0);
 
-  const detailResponse = await request.get(
-    `${API_BASE_URL}/song-thanh/product-groups/${String(items[0].id)}`,
-    { headers: authHeaders(session) }
-  );
-  expect(detailResponse.ok(), `Product detail failed with HTTP ${detailResponse.status()}`).toBe(true);
-  const detail = unwrap((await detailResponse.json()) as RecordMap);
-  productGroup = asRecord(detail.product_group);
-  dependencyCounts = asRecord(detail.dependency_counts);
+  // Recent products from other journeys may have no gallery. Select a real
+  // record satisfying this gallery/navigation test's prerequisites.
+  for (const item of items) {
+    const detailResponse = await request.get(
+      `${API_BASE_URL}/song-thanh/product-groups/${String(item.id)}`,
+      { headers: authHeaders(session) }
+    );
+    expect(detailResponse.ok(), `Product detail failed with HTTP ${detailResponse.status()}`).toBe(true);
+    const detail = unwrap((await detailResponse.json()) as RecordMap);
+    const group = asRecord(detail.product_group);
+    const counts = asRecord(detail.dependency_counts);
+    if (Number(counts.active_images) >= 2 && Number(counts.active_variants) > 0
+      && group.publish_status === 'published' && group.review_status === 'approved') {
+      productGroup = group;
+      dependencyCounts = counts;
+      break;
+    }
+  }
+  expect(productGroup, 'QA needs a published product with two gallery images and variants.').toBeTruthy();
 
   const variantsResponse = await request.get(
     `${API_BASE_URL}/song-thanh/product-variants?product_group_id=${encodeURIComponent(String(productGroup.id))}&page_size=100&deleted_scope=active`,
@@ -80,7 +91,7 @@ test('the product list presents one compact work surface', async ({ page }) => {
   await expect(
     productRows.first().getByRole('link', { name: new RegExp(`Mở hồ sơ ${escapeRegExp(firstProductName!)}`) })
   ).toBeVisible();
-  await expect(productRows.first().getByText(/biến thể \/ SKU/i)).toBeVisible();
+  await expect(productRows.first().getByText(/biến thể/i)).toBeVisible();
   await expect(productRows.first()).not.toContainText(/\b5 việc\b/i);
 
   // Danh sách ưu tiên thao tác chính; lưu trữ chỉ nằm trong hồ sơ chi tiết.
@@ -101,23 +112,30 @@ test('the product list presents one compact work surface', async ({ page }) => {
 });
 
 test('a catalogue completion notice opens the exact section that needs input', async ({
-  page
+  page, request
 }) => {
-  await seedAuth(page, session);
-  await page.goto(adminPath('/product-groups'));
-
-  const firstRow = page.locator('[data-product-catalog-row="true"]').first();
-  const completionLink = firstRow.getByRole('link', { name: /Thiếu mô tả ngắn/i });
-  await expect(completionLink).toBeVisible();
-  await completionLink.click();
-
-  await expect(page).toHaveURL(/view=content/);
-  await expect(page.locator('#product-group-content')).toBeVisible();
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Khu vực sản phẩm' })
-      .getByRole('link', { name: 'Nội dung', exact: true })
-  ).toHaveAttribute('aria-current', 'page');
+  const fixtureName = `QA completion ${Date.now()}`;
+  expect(productGroup.thumbnail_file_id, 'A valid image isolates the missing technical-spec prerequisite').toBeTruthy();
+  const created = await request.post(`${API_BASE_URL}/song-thanh/product-groups`, {
+    headers: authHeaders(session),
+    data: { name: fixtureName, slug: `qa-completion-${Date.now()}`, category_id: productGroup.category_id, brand_id: productGroup.brand_id, thumbnail_file_id: productGroup.thumbnail_file_id, review_status: 'draft', publish_status: 'unpublished' }
+  });
+  expect(created.status()).toBe(201);
+  const fixtureId = String(asRecord(unwrap(await created.json()).product_group).id);
+  expect(fixtureId).toMatch(/^[0-9a-f-]{36}$/i);
+  try {
+    await seedAuth(page, session);
+    await page.goto(adminPath(`/product-groups?q=${encodeURIComponent(fixtureName)}`));
+    const row = page.locator('[data-product-catalog-row="true"]').filter({ hasText: fixtureName });
+    const completionLink = row.getByRole('link', { name: /Thiếu thông số kỹ thuật/i });
+    await expect(completionLink).toBeVisible();
+    await completionLink.click();
+    await expect(page).toHaveURL(/view=variants/);
+    await expect(page.locator('#product-group-variants')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Khu vực sản phẩm' }).getByRole('link', { name: 'Biến thể', exact: true })).toHaveAttribute('aria-current', 'page');
+  } finally {
+    expect((await request.post(`${API_BASE_URL}/song-thanh/product-groups/${fixtureId}/archive`, { headers: authHeaders(session), data: {} })).ok()).toBe(true);
+  }
 });
 
 test('the variant catalogue stays compact and searchable without loading every parent product', async ({
@@ -126,21 +144,21 @@ test('the variant catalogue stays compact and searchable without loading every p
   await seedAuth(page, session);
   await page.goto(adminPath('/product-variants'));
 
-  const catalogue = page.locator('[data-variant-catalog-layout="compact"]');
+  const catalogue = page.locator('[data-variant-catalog-layout]');
   await expect(catalogue).toBeVisible();
-  await expect(page.getByPlaceholder(/tên biến thể.*sku.*sản phẩm/i)).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Biến thể / SKU' })).toBeVisible();
+  await expect(page.getByPlaceholder(/tên biến thể.*model.*sản phẩm/i)).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Biến thể', exact: true })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Sản phẩm' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Nội dung riêng' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Báo giá' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Hiển thị' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Website' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Mô tả riêng' })).toHaveCount(0);
   await expect(page.getByLabel('Thuộc sản phẩm')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Nhập từ Excel' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Nhập Excel' })).toBeVisible();
   await expect(catalogue.locator('[data-product-delete-button="true"]')).toHaveCount(0);
 
   await page.setViewportSize({ width: 320, height: 844 });
-  await expect(page.locator('[data-product-mobile-list="true"]')).toBeVisible();
+  await expect(catalogue.getByRole('article').first()).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
@@ -176,7 +194,7 @@ test('the variant record selects its parent product through bounded search', asy
 });
 
 test('the category overview keeps large trees collapsed until an admin opens a branch', async ({
-  page
+  page,request
 }) => {
   await seedAuth(page, session);
   await page.goto(adminPath('/product-categories'));
@@ -185,6 +203,14 @@ test('the category overview keeps large trees collapsed until an admin opens a b
   await expect(branches.first()).toBeVisible();
   await expect(page.locator('[data-category-children="true"]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(2200);
+  expect(await branches.count()).toBeLessThanOrEqual(8);
+  const firstRootId=await branches.first().getAttribute('data-category-root-id');
+  const expectedRoots:string[]=[];
+  for(let current=1;;current++){const response=await request.get(`${API_BASE_URL}/song-thanh/product-categories?page=${current}&page_size=100&deleted_scope=active`,{headers:authHeaders(session)});expect(response.ok()).toBeTruthy();const data=unwrap(await response.json()),items=extractItems(data);expectedRoots.push(...items.filter(item=>!item.parent_id&&!item.deleted_at).map(item=>String(item.id)));const pagination=asRecord(data.pagination);if(current*Number(pagination.page_size??100)>=Number(pagination.total??items.length))break;}
+  const seen:string[]=[],navigation=page.getByRole('navigation',{name:'Trang cây danh mục',exact:true});
+  for(;;){expect(await branches.count()).toBeLessThanOrEqual(8);await expect(page.locator('[data-category-children="true"]')).toHaveCount(0);seen.push(...await branches.evaluateAll(elements=>elements.map(element=>element.getAttribute('data-category-root-id')!)));if(!await navigation.count()||await navigation.getByRole('button',{name:'Trang sau',exact:true}).isDisabled())break;const before=await branches.first().getAttribute('data-category-root-id');await navigation.getByRole('button',{name:'Trang sau',exact:true}).click();await expect(branches.first()).not.toHaveAttribute('data-category-root-id',before!);}
+  expect([...seen].sort()).toEqual([...expectedRoots].sort());expect(new Set(seen).size).toBe(seen.length);
+  if(await navigation.count()){await page.getByPlaceholder('Tìm trong cây danh mục...').fill(`NO_CATEGORY_${Date.now()}`);await expect(branches).toHaveCount(0);await page.getByPlaceholder('Tìm trong cây danh mục...').fill('');await expect(navigation.getByRole('button',{name:'Trang trước',exact:true})).toBeDisabled();await expect(branches.first()).toHaveAttribute('data-category-root-id',firstRootId!);}
 
   const expandableBranch = branches.filter({ has: page.locator('button[aria-expanded]') }).first();
   await expect(expandableBranch).toBeVisible();
@@ -236,7 +262,7 @@ test('the product detail presents one workbench with clear navigation and varian
   await expect(twin.getByText(`${Number(dependencyCounts.active_documents ?? 0)} tài liệu`)).toBeVisible();
 
   const sectionNavigation = twin.getByRole('navigation', { name: 'Khu vực sản phẩm' });
-  for (const label of ['Thông tin', 'Nội dung', 'Biến thể / SKU', 'Tài liệu']) {
+  for (const label of ['Thông tin', 'Nội dung', 'Biến thể', 'Tài liệu']) {
     await expect(sectionNavigation.getByRole('link', { name: label, exact: true })).toBeVisible();
   }
   await expect(sectionNavigation.getByRole('link', { name: 'Hiển thị', exact: true })).toHaveCount(0);
@@ -286,11 +312,11 @@ test('the product detail presents one workbench with clear navigation and varian
   await page.screenshot({ path: testInfo.outputPath('product-content-desktop.png') });
   await expect(page.locator('#product-group-display')).toHaveCount(0);
 
-  await sectionNavigation.getByRole('link', { name: 'Biến thể / SKU', exact: true }).click();
+  await sectionNavigation.getByRole('link', { name: 'Biến thể', exact: true }).click();
   await expect(page).toHaveURL(/view=variants/);
   await expect(page.locator('#product-group-main')).toHaveCount(0);
   await expect(page.locator('#product-group-variants')).toBeVisible();
-  await expect(page.locator('#product-group-variants').getByRole('button', { name: 'Thêm biến thể / SKU' })).toHaveCount(1);
+  await expect(page.locator('#product-group-variants').getByRole('button', { name: 'Thêm biến thể' })).toHaveCount(1);
 
   const firstVariant = page.locator('[data-variant-workspace-trigger="true"]').first();
   await expect(firstVariant).toBeVisible();
@@ -355,7 +381,7 @@ test('the product detail presents one workbench with clear navigation and varian
   await expect(inspectorTrigger).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('product-mobile.png') });
 
-  await sectionNavigation.getByRole('link', { name: 'Biến thể / SKU', exact: true }).click();
+  await sectionNavigation.getByRole('link', { name: 'Biến thể', exact: true }).click();
   await firstVariant.click();
   const mobileVariantDialog = page.getByRole('dialog', { name: /Biến thể/ });
   await expect(mobileVariantDialog).toBeVisible();

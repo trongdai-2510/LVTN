@@ -12,6 +12,10 @@ import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { DashboardRequests, type DashboardRequest } from '@/features/dashboard/DashboardRequests';
+import {DashboardRequestReport} from './DashboardRequestReport';
+import {DashboardPriority} from './DashboardPriority';
+import {DashboardOperationsReport} from './DashboardOperationsReport';
+import {DashboardProductReport} from './DashboardProductReport';
 import { extractItems, extractPagination } from '@/features/shared/extract';
 import { apiClient } from '@/lib/api-client';
 import { endpoints } from '@/lib/api-endpoints';
@@ -107,6 +111,7 @@ export default function DashboardPage() {
   const [operationsLoading, setOperationsLoading] = useState(true);
   const [operationsError, setOperationsError] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [priorityRefresh,setPriorityRefresh]=useState(0);
   const analyticsRun = useRef(0);
   const operationsRun = useRef(0);
   const mineRun = useRef(0);
@@ -266,7 +271,7 @@ export default function DashboardPage() {
               Cập nhật {formatTime(lastUpdated)}
             </span>
           ) : null}
-          <Button type="button" variant="secondary" onClick={() => void Promise.all([loadAnalytics(), loadOperations()])} disabled={loading}>
+          <Button type="button" variant="secondary" onClick={() => {setPriorityRefresh(value=>value+1);void Promise.all([loadAnalytics(), loadOperations()]);}} disabled={loading}>
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} weight="regular" />
             Làm mới
           </Button>
@@ -291,6 +296,10 @@ export default function DashboardPage() {
         </section>
       ) : null}
 
+      <DashboardPriority refreshKey={priorityRefresh}/>
+      <DashboardRequestReport/>
+      <DashboardOperationsReport/>
+      <DashboardProductReport/>
       {flags.products ? (
         <section className="space-y-3" aria-labelledby="dashboard-analytics-title" data-dashboard-analytics="true">
           <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 lg:flex-row lg:items-end lg:justify-between">
@@ -320,13 +329,10 @@ export default function DashboardPage() {
             </div>
             <div className="min-w-0 space-y-4">
               <TopProductsPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError} />
-              {workIsClear ? <WorkClear /> : null}
             </div>
           </div>
         </section>
       ) : null}
-
-      {!flags.products && workIsClear ? <WorkClear /> : null}
 
       {!workIsClear && (hasRequests || hasContentTasks) ? <div className={cn('grid items-start gap-4', hasRequests && hasContentTasks && 'xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.75fr)]')}>
         {hasRequests ? (
@@ -752,15 +758,6 @@ function OperationsBar({ operations, loading, flags }: { operations: OperationsS
         ))}
       </div>
     </section>
-  );
-}
-
-function WorkClear() {
-  return (
-    <div role="status" className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-4 text-sm text-slate-700 sm:px-5">
-      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-600" />
-      <span>Hiện không có công việc đang chờ xử lý.</span>
-    </div>
   );
 }
 

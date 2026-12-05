@@ -1,3 +1,4 @@
+import {assertServicePublishReadiness} from './service-publication';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
@@ -94,7 +95,7 @@ export class SongThanhServiceService {
     const mutation = await this.normalizeUpdateInput(id, input, currentUser?.roles.includes('super_admin') ?? false);
     const actorId =
       await this.logicUserReferenceRepository.requireLogicUserId(currentUser);
-    await this.serviceRepository.update(id, mutation, actorId);
+    await this.serviceRepository.update(id, mutation, actorId, input.expected_updated_at);
     return this.getServiceDetail(id);
   }
 
@@ -145,14 +146,14 @@ export class SongThanhServiceService {
     if (relation?.deleted_at) throw this.conflict('Association is archived. Use restore route instead of attach.');
     const actorId =
       await this.logicUserReferenceRepository.requireLogicUserId(currentUser);
-    await this.serviceRepository.attachProductGroup(id, groupId, actorId, !currentUser?.roles.includes('super_admin'));
+    await this.serviceRepository.attachProductGroup(id, groupId, actorId);
     return this.getServiceDetail(id);
   }
 
   async detachProductGroup(serviceId: string, productGroupId: string, currentUser: CurrentUserContext | null) {
     const id = assertUuid('service_id', serviceId);
     const groupId = assertUuid('product_group_id', productGroupId);
-    const detached = await this.serviceRepository.detachProductGroup(id, groupId, !currentUser?.roles.includes('super_admin'));
+    const detached = await this.serviceRepository.detachProductGroup(id, groupId, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!detached) throw this.notFound('Active service product group association was not found.');
     return this.getServiceDetail(id);
   }
@@ -165,7 +166,7 @@ export class SongThanhServiceService {
     const relation = await this.serviceRepository.findRelation(id, groupId);
     if (!relation) throw this.notFound('Deleted service product group association was not found.');
     if (!relation.deleted_at) throw this.conflict('Product group is already attached to service.');
-    const restored = await this.serviceRepository.restoreProductGroup(id, groupId, !currentUser?.roles.includes('super_admin'));
+    const restored = await this.serviceRepository.restoreProductGroup(id, groupId, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!restored) throw this.notFound('Deleted service product group association was not found.');
     return this.getServiceDetail(id);
   }
@@ -245,7 +246,7 @@ export class SongThanhServiceService {
     if (typeof input.seo_title !== 'undefined') mutation.seo_title = normalizeNullableText(input.seo_title, 255) ?? null;
     if (typeof input.seo_description !== 'undefined') mutation.seo_description = normalizeNullableText(input.seo_description, 512) ?? null;
     if (typeof input.seo_og_image_file_id !== 'undefined') mutation.seo_og_image_file_id = normalizeNullableUuid('seo_og_image_file_id', input.seo_og_image_file_id) ?? null;
-    if (isVisibilityOnlyUnpublish(input)) return mutation;
+    if (isVisibilityOnlyUnpublish(input, ['expected_updated_at'])) return mutation;
     reopenPublishedContentAfterMajorEdit(current, mutation, [
       'title',
       'slug',
@@ -265,10 +266,7 @@ export class SongThanhServiceService {
   }
 
   private async assertPublishReadiness(input: ServiceMutationInput): Promise<void> {
-    if (input.publish_status !== 'published') return;
-    if (input.review_status !== 'approved') throw this.conflict('Service must be approved before publish_status can be published.');
-    if (!input.description || input.description.trim() === '') throw this.conflict('Service cannot be published without description.');
-    if (!input.image_file_id) throw this.conflict('Service cannot be published without image_file_id.');
+    assertServicePublishReadiness(input);
   }
 
   private async assertReferencesUsable(input: ServiceMutationInput): Promise<void> {

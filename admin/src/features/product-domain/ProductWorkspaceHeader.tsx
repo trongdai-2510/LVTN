@@ -36,7 +36,7 @@ type RecordMap = Record<string, unknown>;
 const sectionLinks = [
   { key: 'main', label: 'Thông tin', icon: Package },
   { key: 'content', label: 'Nội dung', icon: AlignLeft },
-  { key: 'variants', label: 'Biến thể / SKU', icon: Boxes },
+  { key: 'variants', label: 'Biến thể', icon: Boxes },
   { key: 'documents', label: 'Tài liệu', icon: FileText }
 ] as const;
 
@@ -111,7 +111,7 @@ export function ProductWorkspaceHeader({
             className="flex min-w-0 flex-wrap gap-x-5 gap-y-2"
             data-product-twin-relations="true"
           >
-            <RelationMetric href={sectionHrefs.variants} icon={Boxes} value={countValue(dependencies.active_variants)} label="biến thể / SKU" />
+            <RelationMetric href={sectionHrefs.variants} icon={Boxes} value={countValue(dependencies.active_variants)} label="biến thể" />
             <RelationMetric href={sectionHrefs.main} icon={Image} value={countValue(dependencies.active_images)} label="ảnh" />
             <RelationMetric href={sectionHrefs.documents} icon={FileText} value={countValue(dependencies.active_documents)} label="tài liệu" />
             {countValue(dependencies.active_service_relations) > 0 ? (

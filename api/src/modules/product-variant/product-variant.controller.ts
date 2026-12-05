@@ -16,6 +16,7 @@ import {
   UpdateVariantAttributeDto
 } from './product-variant.dto';
 import { ProductVariantService } from './product-variant.service';
+import { ProductChildVersionDto } from '../product-group/productChildRevision.dto';
 
 @Controller('song-thanh/product-variants')
 @UseGuards(AuthGuard, PermissionGuard, WorkflowApprovalGuard)
@@ -85,9 +86,10 @@ export class ProductVariantController {
   archiveVariantAttribute(
     @Param('id') id: string,
     @Param('attributeId') attributeId: string,
+    @Body() body:ProductChildVersionDto,
     @CurrentUser() currentUser: CurrentUserContext | null
   ) {
-    return this.productVariantService.archiveVariantAttribute(id, attributeId, currentUser);
+    return this.productVariantService.archiveVariantAttribute(id, attributeId, currentUser,body);
   }
 
   @Post(':id/archive')

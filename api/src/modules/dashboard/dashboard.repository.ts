@@ -2,6 +2,8 @@ import { Injectable } from "@nestjs/common";
 
 import { KnexService } from "../../db/knex.service";
 import { PRODUCT_GROUP_TABLE } from "../product-group/product-group.types";
+import {requestReport} from './requestReporting';
+import {productReport} from './productReporting';
 
 const PRODUCT_GROUP_DAILY_VIEW_TABLE = "product_group_daily_view";
 const SITE_DAILY_VIEW_TABLE = "site_daily_view";
@@ -23,6 +25,8 @@ export interface DashboardTopProductRow {
 @Injectable()
 export class DashboardRepository {
   constructor(private readonly knexService: KnexService) {}
+  requestReport(actorId:string,input:unknown){return requestReport(this.knexService,actorId,input);}
+  productReport(actorId:string,input:unknown){return productReport(this.knexService,actorId,input);}
 
   async recordSiteView(): Promise<number> {
     const db = this.knexService.db;

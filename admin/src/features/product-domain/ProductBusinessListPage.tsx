@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { ProductGroupFilterToolbar } from './ProductGroupListControls';
 import { countProductsMissingPrimaryImage, ProductListSummary } from './ProductListSummary';
 import { ProductCatalogWorkspace } from './ProductCatalogWorkspace';
+import {VariantBulkAttributes} from './VariantBulkAttributes';
 import { ProductVariantCatalog, ProductVariantEmptyState, ProductVariantFilterToolbar } from './ProductVariantCatalog';
 import { BUSINESS_CONFIGS } from './businessConfig';
 import {
@@ -84,7 +85,11 @@ import {
   BusinessMobileList
 } from './ProductBusinessListView';
 
-export function ProductBusinessListPage({ kind }: { kind: BusinessKind }) {
+export function ProductBusinessListPage(props:{kind:BusinessKind}){
+  const auth=useAuthState();
+  return <ProductBusinessListContent key={`${auth.user?.id??''}:${[...auth.permissions].sort().join(',')}`} {...props}/>;
+}
+function ProductBusinessListContent({ kind }: { kind: BusinessKind }) {
   const config = BUSINESS_CONFIGS[kind];
   const pathname = usePathname();
   const router = useRouter();
@@ -137,7 +142,7 @@ export function ProductBusinessListPage({ kind }: { kind: BusinessKind }) {
 
     async function loadReferences() {
       try {
-        const nextRefs = await fetchListReferences(kind);
+        const nextRefs = await fetchListReferences(kind,permissions);
         if (active) {
           setRefs(nextRefs);
           setReferencesReady(true);
@@ -712,6 +717,8 @@ export function ProductBusinessListPage({ kind }: { kind: BusinessKind }) {
             />
           )
         ) : null}
+
+        {kind==='productVariant'&&canBulkUpdate&&selectedIds.length>0&&<VariantBulkAttributes key={`${auth.user?.id??''}:${[...permissions].sort().join(',')}:${[...selectedIds].sort().join(',')}`} ids={selectedIds}/>}
 
         {loading ? (
           <BusinessListSkeleton columns={tableColumnCount} />

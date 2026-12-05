@@ -328,7 +328,7 @@ export function PendingVariantsPanel(props: {
       bulkSubmitting={props.bulkSubmitting}
       hasSelectedRows={hasSelectedRows}
       hasSelectedValidRows={hasSelectedValidRows}
-      searchPlaceholder="Tìm theo tên biến thể, SKU, mã ngoài..."
+      searchPlaceholder="Tìm theo tên biến thể, model, mã ngoài..."
       dataPanelKey="variants"
     >
       {props.rows.length === 0 ? (
@@ -445,7 +445,6 @@ export function PendingVariantsPanel(props: {
                         <tr>
                           <td colSpan={5} className="bg-muted px-4 py-3">
                             <div className="grid gap-3 md:grid-cols-3">
-                              <InfoCard label="SKU" value={row.sku} />
                               <InfoCard label="Mã ngoài" value={row.external_code} />
                               <InfoCard label="Mã sản phẩm" value={row.model_code} />
                             </div>

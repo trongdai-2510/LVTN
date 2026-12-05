@@ -33,6 +33,9 @@ import { byId } from '@/lib/api-endpoints';
 import { cn } from '@/lib/cn';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { ProductGroupWorkspace } from './ProductGroupWorkspace';
+import { ProductRevisions } from './ProductRevisions';
+import { TechnicalFactsPanel } from './TechnicalFactsPanel';
+import {SelectionCategoryConfig} from './SelectionCategoryConfig';
 import { asRecord, extractNestedRecord, type RecordMap } from './businessPageShared';
 import { type FieldErrors, type DetailConfirmAction } from './businessDetailTypes';
 import { fetchDetailReferences, formsEqual, BusinessDetailSkeleton } from './businessDetailHelpers';
@@ -44,7 +47,11 @@ import {
   renderSummaryCards
 } from './ProductBusinessDetailView';
 
-export function ProductBusinessDetailPage({
+export function ProductBusinessDetailPage(props:Parameters<typeof ProductBusinessDetailContent>[0]){
+  const auth=useAuthState();
+  return <ProductBusinessDetailContent key={`${auth.user?.id??''}:${[...auth.permissions].sort().join(',')}`} {...props}/>;
+}
+function ProductBusinessDetailContent({
   kind,
   id
 }: {
@@ -79,6 +86,7 @@ export function ProductBusinessDetailPage({
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [selectionBusy,setSelectionBusy]=useState(false);
   const mutationInFlightRef = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const [errorContext, setErrorContext] = useState<
@@ -111,7 +119,7 @@ export function ProductBusinessDetailPage({
 
     async function loadReferences() {
       try {
-        const nextRefs = await fetchDetailReferences(kind);
+        const nextRefs = await fetchDetailReferences(kind,permissions);
         if (!active) {
           return;
         }
@@ -456,7 +464,9 @@ export function ProductBusinessDetailPage({
       }
 
       applyDetailResult(result,
-        !canPrivilegedWorkflow && String(nextRecord.review_status ?? '') === 'pending_review'
+        nextDetail.revision
+          ? 'Đã gửi bản sửa chờ duyệt. Bản đang công bố vẫn hiển thị nguyên vẹn trên website.'
+          : !canPrivilegedWorkflow && String(nextRecord.review_status ?? '') === 'pending_review'
           ? 'Đã lưu. Bản ghi đang chờ Super Admin duyệt và tạm ẩn khỏi website.'
           : 'Đã lưu thay đổi.');
     } catch (err) {
@@ -638,7 +648,7 @@ export function ProductBusinessDetailPage({
         <BusinessDetailSkeleton withRail={showSystemRail} />
       ) : (
         <>
-          {showProductRecordForm ? <form onSubmit={handleSave}>
+          {showProductRecordForm ? <form onSubmit={handleSave}><fieldset className="min-w-0" disabled={selectionBusy}>
             <Card className={cn('overflow-visible', kind === 'productGroup' && !isCreate && 'border-0 bg-transparent shadow-none')}>
             <div
               className={cn(
@@ -722,7 +732,17 @@ export function ProductBusinessDetailPage({
                 </div>
               </div>
             </Card>
-          </form> : null}
+          </fieldset></form> : null}
+
+          {kind==='category'&&permissions.includes('selection_profile.read')&&!isCreate&&record.id&&!archived&&record.status==='active'&&<SelectionCategoryConfig categoryId={String(record.id)} disabled={isDirty||saving||Boolean(confirmAction)} acquire={()=>{if(mutationInFlightRef.current)return false;mutationInFlightRef.current=true;setSelectionBusy(true);return true;}} release={()=>{mutationInFlightRef.current=false;setSelectionBusy(false);}}/>}
+
+          {kind === 'productVariant' && !isCreate && record.id && <TechnicalFactsPanel variantId={String(record.id)} refreshKey={String(record.updated_at ?? '')} />}
+          {kind === 'productGroup' && !isCreate && record.id && activeProductSection === 'main' && <ProductRevisions
+            productId={String(record.id)} refreshKey={`${String(record.updated_at ?? '')}:${String(asRecord(detail.revision).id ?? '')}`}
+            canEdit={canSave && !isDirty} canReview={canSave && canPrivilegedWorkflow && !isDirty}
+            onChanged={async () => { applyDetailResult(await apiClient.get<unknown>(byId(config.endpoint, id)), 'Đã xử lý bản sửa.'); }}
+            onEdit={(patch) => setForm(businessFormFromRecord(kind, { ...record, ...patch }))}
+          />}
 
           {kind === 'productGroup' &&
           !isCreate &&

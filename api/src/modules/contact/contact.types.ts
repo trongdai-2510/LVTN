@@ -9,6 +9,7 @@ export type ContactDeletedScope = (typeof CONTACT_DELETED_SCOPES)[number];
 type ContactStatusFilter = ContactStatus | 'all';
 
 export interface ContactRecord {
+  version: number;
   id: string;
   customer_id: string | null;
   full_name: string;
@@ -55,6 +56,7 @@ export interface ContactAssigneeOption {
 }
 
 export interface ContactListFilters {
+  customer_id?: string | null;
   q: string | null;
   status: ContactStatusFilter;
   assigned_to: number | null;

@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer';
+import {ProductChildVersionDto} from './productChildRevision.dto';
 import {
   ArrayMinSize,
   ArrayUnique,
@@ -10,6 +11,8 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
+  Matches,
   Max,
   Min,
   ValidateNested
@@ -24,6 +27,11 @@ import {
   PRODUCT_GROUP_ALLOWED_STATUSES,
   PRODUCT_GROUP_DELETED_SCOPES
 } from './product-group.types';
+
+export class ProductRevisionDecisionDto {
+  @IsIn(['publish', 'reject']) decision!: 'publish' | 'reject';
+  @IsOptional() @IsString() @MaxLength(2000) reason?: string;
+}
 
 export class ProductGroupListQueryDto {
   @IsOptional()
@@ -255,7 +263,11 @@ export class ProductHighlightSpecSuggestionsQueryDto {
   variant_id?: string;
 }
 
-export class CreateProductHighlightSpecDto {
+export class CreateProductHighlightSpecDto extends ProductChildVersionDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  source_fingerprint?:string;
   @IsOptional()
   @IsUUID()
   product_variant_id?: string | null;
@@ -284,7 +296,7 @@ export class CreateProductHighlightSpecDto {
   sort_order?: number;
 }
 
-export class UpdateProductHighlightSpecDto {
+export class UpdateProductHighlightSpecDto extends ProductChildVersionDto {
   @IsOptional()
   @IsString()
   display_label?: string;
@@ -312,7 +324,7 @@ export class ProductHighlightSpecReorderItemDto {
   sort_order!: number;
 }
 
-export class ReorderProductHighlightSpecsDto {
+export class ReorderProductHighlightSpecsDto extends ProductChildVersionDto {
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
@@ -334,7 +346,7 @@ export class ProductGalleryImageDto {
   product_variant_id?: string | null;
 }
 
-export class ReplaceProductGalleryDto {
+export class ReplaceProductGalleryDto extends ProductChildVersionDto {
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ProductGalleryImageDto)

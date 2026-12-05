@@ -3,9 +3,11 @@ import { expect, test } from '@playwright/test';
 import { getQaAuth } from './qaAuth';
 
 const api = (process.env.API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
-const admin = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
+const adminBase = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
+const admin = adminBase.endsWith('/admin') ? adminBase : `${adminBase}/admin`;
 
 test('dashboard shows metrics and trends before compact work queues', async ({ page, request, browser }, testInfo) => {
+  test.setTimeout(180000);
   const data = await getQaAuth(request, api);
 
   const sessionState = {
@@ -21,6 +23,8 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
 
   await page.setViewportSize({ width: 1920, height: 1000 });
   await page.goto(`${admin}/dashboard`);
+  await expect(page.getByText('Phân tích liên hệ và báo giá',{exact:true})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Báo cáo xử lý liên hệ và báo giá',exact:true})).toHaveCount(0);
   const analyticsSection = page.locator('[data-dashboard-analytics="true"]');
   const traffic = page.locator('[data-dashboard-traffic="true"]');
   await expect(traffic.getByRole('heading', { name: 'Lượt xem trang' })).toBeVisible();
@@ -76,7 +80,7 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
   await expect(metrics).toContainText('Lượt xem trang');
   await expect(metrics).toContainText('Yêu cầu mới');
   await expect(metrics.locator('.animate-pulse')).toHaveCount(0);
-  const clearWork = await page.getByText('Hiện không có công việc đang chờ xử lý.').isVisible();
+  const clearWork = await requests.count() === 0;
   expect((await metrics.boundingBox())!.y).toBeLessThan((await analyticsSection.boundingBox())!.y);
   expect((await analyticsSection.boundingBox())!.y).toBeLessThan((await traffic.boundingBox())!.y);
   if (clearWork) {

@@ -1,4 +1,6 @@
 import { Injectable } from "@nestjs/common";
+import { appendRequestEvent } from '../request-work/requestEvents';
+import { requestError } from '../request-work/requestWorkPolicy';
 import type { Knex } from "knex";
 import {
   createPaginationMeta,
@@ -15,7 +17,7 @@ import {
 } from "../brand-page/brand-page.types";
 import { BANNER_TABLE } from "../banner/banner.types";
 import { CONTACT_REQUEST_TABLE } from "../contact/contact.types";
-import { CUSTOMER_PROFILE_TABLE } from "../customer/customer.types";
+import { resolveCustomerIdentity, recordCustomerMatchReview, type CustomerResolution } from "../customer/customerIdentity";
 import { FILE_METADATA_TABLE } from "../website-settings/website-settings.types";
 import { MENU_ITEM_TABLE, MENU_TABLE } from "../menu/menu.types";
 import {
@@ -514,14 +516,6 @@ interface CreatedQuoteItemRow {
   quantity_state: 'confirmed' | 'unspecified';
   public_price_amount_at_request: number | null;
   notes: string | null;
-}
-interface CustomerProfileMatchRow {
-  id: string;
-  full_name: string;
-  phone: string | null;
-  email: string | null;
-  company_name: string | null;
-  deleted_at: Date | string | null;
 }
 @Injectable()
 export class PublicRepository {
@@ -2902,6 +2896,18 @@ export class PublicRepository {
       }),
     }));
   }
+  /** One row per public model, or one shared-scope row when no public model
+   * exists. Reuse the catalogue publication/category/brand boundary. */
+  async selectionCandidates(params:{category_id:string;q:string|null;brand_id:string|null;limit:number;offset:number}) {
+    const categoryIds=await this.listPublicCategoryFilterIds(params.category_id);
+    const query=this.createPublicProductGroupScopeQuery({q:null,category_filter_ids:categoryIds,brand_ids:params.brand_id?[params.brand_id]:null,status_filters:[]})
+      .leftJoin('product_variant as selection_variant',function(){this.on('selection_variant.product_group_id','=','group_record.id').andOnVal('selection_variant.status','=','active').andOnVal('selection_variant.review_status','=','approved').andOnVal('selection_variant.publish_status','=','published').andOnNull('selection_variant.deleted_at');});
+    if(!categoryIds.length)query.whereRaw('false');
+    if(params.q){const {textPattern}=publicSearchPatterns(params.q);query.where(scope=>scope.whereILike('group_record.name',textPattern).orWhereILike('selection_variant.model_code',textPattern));}
+    const total=await query.clone().count('* as total').first();
+    const rows=await query.select('group_record.id as product_group_id','group_record.name','group_record.slug','group_record.category_id','group_record.thumbnail_file_id','brand_record.name as brand_name','selection_variant.id as product_variant_id','selection_variant.model_code','selection_variant.variant_name').orderBy('group_record.id').orderBy('selection_variant.id').limit(params.limit).offset(params.offset);
+    return{rows,total:Number(total?.total??0)};
+  }
   async publicProductGroupIds(
     productGroupIds: string[],
     db: Knex | Knex.Transaction = this.knexService.db
@@ -3020,7 +3026,7 @@ export class PublicRepository {
     return this.knexService.db.transaction(async (trx) => {
       const { ip_address: _ip, user_agent: _agent, ...fields } = input;
       await preventDuplicatePublicSubmission(trx, 'contact_request', fields);
-      const customerId = await this.resolveCustomerProfileId(trx, {
+      const customerMatch = await this.resolveCustomerProfile(trx, {
         full_name: input.full_name,
         phone: input.phone,
         email: input.email,
@@ -3028,7 +3034,7 @@ export class PublicRepository {
       });
       const [row] = (await trx(CONTACT_REQUEST_TABLE)
         .insert({
-          customer_id: customerId,
+          customer_id: customerMatch.customer_id,
           full_name: input.full_name,
           phone: input.phone,
           email: input.email,
@@ -3051,6 +3057,8 @@ export class PublicRepository {
           "status",
           "created_at",
         ])) as CreatedContactRow[];
+      await appendRequestEvent(trx, 'contact', row.id, 'created', null);
+      await recordCustomerMatchReview(trx,'contact',row.id,customerMatch);
       return row;
     });
   }
@@ -3087,6 +3095,7 @@ export class PublicRepository {
     product_group_id: string;
     product_variant_id: string;
   }> {
+    if (!Array.isArray(input.items) || input.items.length === 0) throw requestError('VALIDATION_ERROR', 'Báo giá cần ít nhất một sản phẩm. Vui lòng dùng Liên hệ nếu cần tư vấn chung.');
     return this.knexService.db.transaction(async (trx) => {
       const { ip_address: _ip, user_agent: _agent, items, ...fields } = input;
       await preventDuplicatePublicSubmission(trx, 'quote_request', fields, items);
@@ -3163,7 +3172,7 @@ export class PublicRepository {
         }
       }
 
-      const customerId = await this.resolveCustomerProfileId(trx, {
+      const customerMatch = await this.resolveCustomerProfile(trx, {
         full_name: input.full_name,
         phone: input.phone,
         email: input.email,
@@ -3171,7 +3180,7 @@ export class PublicRepository {
       });
       const [quoteRequest] = (await trx(QUOTE_REQUEST_TABLE)
         .insert({
-          customer_id: customerId,
+          customer_id: customerMatch.customer_id,
           full_name: input.full_name,
           company_name: input.company_name,
           phone: input.phone,
@@ -3231,6 +3240,8 @@ export class PublicRepository {
             "notes",
           ])) as CreatedQuoteItemRow[];
       }
+      await appendRequestEvent(trx, 'quote', quoteRequest.id, 'created', null, { item_count: createdItems.length });
+      await recordCustomerMatchReview(trx,'quote',quoteRequest.id,customerMatch);
       return { status: "created" as const, quote_request: quoteRequest, items: createdItems };
     });
   }
@@ -4079,109 +4090,7 @@ export class PublicRepository {
       rows.map((row) => [String(row[columnName]), Number(row.total ?? 0)]),
     );
   }
-  private async resolveCustomerProfileId(
-    trx: Knex.Transaction,
-    input: {
-      full_name: string;
-      phone: string | null;
-      email: string | null;
-      company_name: string | null;
-    },
-  ): Promise<string> {
-    const normalizedName = this.normalizeCustomerName(input.full_name);
-    const normalizedPhone = this.normalizePhone(input.phone);
-    const normalizedEmail = this.normalizeEmail(input.email);
-    const identityLockKey = [
-      "customer-profile",
-      normalizedName,
-      normalizedPhone ? `phone:${normalizedPhone}` : `email:${normalizedEmail ?? "none"}`,
-    ].join(":");
-    await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [
-      identityLockKey,
-    ]);
-    const existing = await trx<CustomerProfileMatchRow>(CUSTOMER_PROFILE_TABLE)
-      .select("id", "full_name", "phone", "email", "company_name", "deleted_at")
-      .whereRaw(
-        "lower(regexp_replace(btrim(full_name), '[[:space:]]+', ' ', 'g')) = ?",
-        [normalizedName],
-      )
-      .andWhere((builder) => {
-        if (normalizedPhone && normalizedEmail) {
-          builder
-            .whereRaw(
-              "regexp_replace(coalesce(phone, ''), '[^0-9+]+', '', 'g') = ?",
-              [normalizedPhone],
-            )
-            .orWhereRaw("lower(btrim(coalesce(email, ''))) = ?", [
-              normalizedEmail,
-            ]);
-        } else if (normalizedPhone) {
-          builder.whereRaw(
-            "regexp_replace(coalesce(phone, ''), '[^0-9+]+', '', 'g') = ?",
-            [normalizedPhone],
-          );
-        } else if (normalizedEmail) {
-          builder.whereRaw("lower(btrim(coalesce(email, ''))) = ?", [
-            normalizedEmail,
-          ]);
-        }
-      })
-      .orderByRaw("CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END ASC")
-      .orderBy("created_at", "asc")
-      .forUpdate()
-      .first();
-    if (!existing) {
-      const [created] = await trx(CUSTOMER_PROFILE_TABLE)
-        .insert({
-          full_name: input.full_name,
-          phone: input.phone?.trim() || null,
-          email: normalizedEmail,
-          company_name: input.company_name?.trim() || null,
-        })
-        .returning(["id"]);
-      return created.id as string;
-    }
-    // A public submission may link to an archived profile, but cannot edit or
-    // restore it. Only an authorized administrator may change its state.
-    if (existing.deleted_at) return existing.id;
-    const patch: Record<string, unknown> = {};
-    if (
-      (!existing.phone || existing.phone.trim() === "") &&
-      input.phone?.trim()
-    ) {
-      patch.phone = input.phone.trim();
-    }
-    if ((!existing.email || existing.email.trim() === "") && normalizedEmail) {
-      patch.email = normalizedEmail;
-    }
-    if (
-      (!existing.company_name || existing.company_name.trim() === "") &&
-      input.company_name?.trim()
-    ) {
-      patch.company_name = input.company_name.trim();
-    }
-    if (Object.keys(patch).length > 0) {
-      await trx(CUSTOMER_PROFILE_TABLE)
-        .where({ id: existing.id })
-        .update(patch);
-    }
-    return existing.id;
-  }
-  private normalizePhone(value: string | null): string | null {
-    if (!value) {
-      return null;
-    }
-    const normalized = value.replace(/[^0-9+]+/g, "").trim();
-    return normalized === "" ? null : normalized;
-  }
-  private normalizeCustomerName(value: string): string {
-    return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("vi-VN");
-  }
-  private normalizeEmail(value: string | null): string | null {
-    if (!value) {
-      return null;
-    }
-    const normalized = value.trim().toLowerCase();
-    return normalized === "" ? null : normalized;
+  private resolveCustomerProfile(trx: Knex.Transaction, input: {full_name:string;phone:string|null;email:string|null;company_name:string|null}): Promise<CustomerResolution> {
+    return resolveCustomerIdentity(trx,input);
   }
 }

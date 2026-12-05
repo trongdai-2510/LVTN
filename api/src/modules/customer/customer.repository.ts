@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
+import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
+import { AppError } from '../../common/errors/app-error';
+import {createHash} from 'node:crypto';
 
 import { KnexService } from '../../db/knex.service';
 import {
@@ -21,10 +24,72 @@ import {
 export class CustomerRepository {
   constructor(private readonly knexService: KnexService) {}
 
+  async withMutation<T>(actorId:string,operation:'create'|'update'|'archive'|'restore'|'permanent_delete',id:string|null,expectedFingerprint:string|undefined,write:(repository:CustomerRepository)=>Promise<{entity_id:string;value:T}>):Promise<T>{
+    return this.knexService.db.transaction(async trx=>{
+      const permission=operation==='permanent_delete'?'customer.archive':`customer.${operation}`;
+      const actor=await authorizeEffectiveActor(trx,actorId,['customer.read',permission]);
+      if(operation==='permanent_delete'&&!actor.roles.includes('super_admin'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Chỉ Super Admin hiện tại được xóa vĩnh viễn hồ sơ.',statusCode:403});
+      // ON DELETE SET NULL updates source rows. Match readers lock a source
+      // before its profile, so deletion must follow that same order.
+      if(operation==='permanent_delete'&&id)for(const table of [CONTACT_REQUEST_TABLE,QUOTE_REQUEST_TABLE])await trx(table).where({customer_id:id}).orderBy('id').forUpdate().select('id');
+      const before=id?await this.writeSource(trx,id,true):null;
+      if(id&&!before)throw new AppError({code:'NOT_FOUND',message:'Không tìm thấy hồ sơ khách hàng.',statusCode:404});
+      if(before&&(!expectedFingerprint||expectedFingerprint!==this.writeFingerprint(before)))throw new AppError({code:'CUSTOMER_SOURCE_CHANGED',message:'Hồ sơ đã đổi hoặc thiếu phiên bản xác nhận. Tải dữ liệu mới trước khi lưu; nội dung đang nhập được giữ lại.',statusCode:409});
+      const result=await write(new CustomerRepository({db:trx}as unknown as KnexService));
+      const after=await trx(CUSTOMER_PROFILE_TABLE).where({id:result.entity_id}).first();
+      const action={create:'create',update:'update',archive:'soft_delete',restore:'restore',permanent_delete:'other'}[operation];
+      const visible=(value:Record<string,unknown>|null|undefined)=>value?Object.fromEntries(Object.entries(value).filter(([key])=>key!=='customer_write_version')):null;
+      const oldValue=visible(before),newValue=visible(after);
+      const changed=operation==='create'?['full_name','phone','email','company_name']:operation==='archive'||operation==='restore'?['deleted_at']:operation==='permanent_delete'?['permanent_delete']:['full_name','phone','email','company_name'].filter(key=>oldValue?.[key]!==newValue?.[key]);
+      await trx('audit_log').insert({entity_type:'customer_profile',entity_id:result.entity_id,actor_id:actor.id,action,old_value:oldValue?JSON.stringify(oldValue):null,new_value:newValue?JSON.stringify(newValue):null,changed_fields:changed});
+      return result.value;
+    });
+  }
+
+  private writeSource(trx:Knex.Transaction,id:string,update:boolean){
+    const query=trx(CUSTOMER_PROFILE_TABLE).where({id}).select('*',trx.raw("to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US') as customer_write_version"));
+    return(update?query.forUpdate():query.forShare()).first();
+  }
+  private writeFingerprint(source:Record<string,unknown>):string{
+    return createHash('sha256').update(JSON.stringify(['id','full_name','phone','email','company_name','deleted_at','customer_write_version'].map(key=>source[key]??null))).digest('hex');
+  }
+
+  async listForActor(params: Parameters<CustomerRepository['list']>[0], actorId: string) {
+    return this.knexService.db.transaction(async trx => {
+      const actor = await authorizeEffectiveActor(trx, actorId, ['customer.read']);
+      const sources = ['contact','quote'].filter(source => actor.permissions.includes(`${source}.read`));
+      if ((params.filters.source_kind === 'contact' || params.filters.source_kind === 'both') && !sources.includes('contact') || (params.filters.source_kind === 'quote' || params.filters.source_kind === 'both') && !sources.includes('quote')) throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn không có quyền lọc theo nguồn yêu cầu này.',statusCode:403});
+      const result = await new CustomerRepository({db:trx} as unknown as KnexService).list({...params,allowed_sources:sources});
+      return { ...result, items: result.items.map(row => ({...row, contact_count:sources.includes('contact')?row.contact_count:null,quote_count:sources.includes('quote')?row.quote_count:null})), source_capabilities: sources };
+    });
+  }
+
+  async detailForActor(id: string, actorId: string) {
+    return this.knexService.db.transaction(async trx => {
+      const actor = await authorizeEffectiveActor(trx, actorId, ['customer.read']);
+      const repo = new CustomerRepository({db:trx} as unknown as KnexService);
+      const source=await this.writeSource(trx,id,false);if(!source)return null;
+      const {customer_write_version:_,...customer}=source;
+      const sources = ['contact','quote'].filter(source => actor.permissions.includes(`${source}.read`));
+      const summary = await repo.findSummaryById(id,sources);
+      const contacts = sources.includes('contact') ? await repo.listRelatedContacts(id) : [];
+      const quotes = sources.includes('quote') ? await repo.listRelatedQuotes(id) : [];
+      const interactions = await repo.listInteractions(id,sources);
+      const query = trx('business_event as e').leftJoin('admin_user as a','a.id','e.actor_id').where(builder => {
+        if (!sources.length) builder.whereRaw('false');
+        for(const source of sources) builder.orWhere(branch => branch.where('e.source_module',source).whereIn('e.source_record_id',trx(`${source}_request`).where({customer_id:id}).select('id')));
+      });
+      for (const source of sources) if (!actor.permissions.includes(`${source}_interaction.read`)) query.whereNot(branch => branch.where('e.source_module',source).where('e.type','interaction_recorded'));
+      const workHistory = await query.select('e.id','e.type','e.source_module','e.source_record_id','e.sequence','e.occurred_at','a.display_name as actor_name').orderBy('e.sequence','desc').limit(100);
+      return { customer, customer_edit_fingerprint:this.writeFingerprint(source), summary: { ...summary, contact_count: sources.includes('contact')?summary?.contact_count??0:null, quote_count:sources.includes('quote')?summary?.quote_count??0:null }, contacts,quotes,interactions,work_history:workHistory,source_capabilities:sources,related_limit:100,related_truncated:{contact:(summary?.contact_count??0)>contacts.length,quote:(summary?.quote_count??0)>quotes.length},history_notice:workHistory.length?null:'Chưa có dữ liệu lịch sử xử lý chi tiết. Các yêu cầu cũ bên dưới chỉ có thời điểm tiếp nhận đã lưu.' };
+    });
+  }
+
   async list(params: {
     filters: CustomerListFilters;
     limit: number;
     offset: number;
+    allowed_sources?: readonly string[];
   }): Promise<{ items: CustomerListItem[]; total: number }> {
     const customerAlias = 'customer_record';
     const contactSummaryAlias = 'contact_summary';
@@ -38,12 +103,12 @@ export class CustomerRepository {
       this.knexService
         .db({ [customerAlias]: CUSTOMER_PROFILE_TABLE })
         .leftJoin(
-          this.contactSummarySubquery(contactSummaryAlias),
+          this.contactSummarySubquery(contactSummaryAlias, params.allowed_sources?.includes('contact') ?? false),
           `${contactSummaryAlias}.customer_id`,
           `${customerAlias}.id`
         )
         .leftJoin(
-          this.quoteSummarySubquery(quoteSummaryAlias),
+          this.quoteSummarySubquery(quoteSummaryAlias, params.allowed_sources?.includes('quote') ?? false),
           `${quoteSummaryAlias}.customer_id`,
           `${customerAlias}.id`
         ),
@@ -65,6 +130,7 @@ export class CustomerRepository {
         `${customerAlias}.created_at`,
         `${customerAlias}.updated_at`,
         `${customerAlias}.deleted_at`,
+        this.knexService.db.raw(`to_char(${customerAlias}.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US') as customer_write_version`),
         this.knexService.db.raw(
           `COALESCE(${contactSummaryAlias}.contact_count, 0)::int AS contact_count`
         ),
@@ -115,7 +181,7 @@ export class CustomerRepository {
     return row ?? null;
   }
 
-  async findSummaryById(id: string): Promise<CustomerSummaryRecord | null> {
+  async findSummaryById(id: string, allowedSources: readonly string[] = []): Promise<CustomerSummaryRecord | null> {
     const customerAlias = 'customer_record';
     const contactSummaryAlias = 'contact_summary';
     const quoteSummaryAlias = 'quote_summary';
@@ -123,12 +189,12 @@ export class CustomerRepository {
     const row = await this.knexService
       .db({ [customerAlias]: CUSTOMER_PROFILE_TABLE })
       .leftJoin(
-        this.contactSummarySubquery(contactSummaryAlias),
+        this.contactSummarySubquery(contactSummaryAlias, allowedSources.includes('contact')),
         `${contactSummaryAlias}.customer_id`,
         `${customerAlias}.id`
       )
       .leftJoin(
-        this.quoteSummarySubquery(quoteSummaryAlias),
+        this.quoteSummarySubquery(quoteSummaryAlias, allowedSources.includes('quote')),
         `${quoteSummaryAlias}.customer_id`,
         `${customerAlias}.id`
       )
@@ -185,7 +251,7 @@ export class CustomerRepository {
         'deleted_at'
       )
       .where({ customer_id: customerId })
-      .orderBy('created_at', 'desc');
+      .orderBy('created_at', 'desc').limit(100);
 
     return rows;
   }
@@ -217,12 +283,12 @@ export class CustomerRepository {
         )
       )
       .where(`${quoteAlias}.customer_id`, customerId)
-      .orderBy(`${quoteAlias}.created_at`, 'desc');
+      .orderBy(`${quoteAlias}.created_at`, 'desc').limit(100);
 
     return rows as CustomerRelatedQuote[];
   }
 
-  async listInteractions(customerId: string): Promise<CustomerInteractionItem[]> {
+  async listInteractions(customerId: string, allowedSources: readonly string[] = []): Promise<CustomerInteractionItem[]> {
     const result = await this.knexService.db.raw(
       `
         SELECT *
@@ -241,7 +307,7 @@ export class CustomerRepository {
             contact.source_page,
             NULL::integer AS item_count
           FROM ${CONTACT_REQUEST_TABLE} AS contact
-          WHERE contact.customer_id = ?
+          WHERE contact.customer_id = ? AND ?::boolean
 
           UNION ALL
 
@@ -268,11 +334,11 @@ export class CustomerRepository {
             GROUP BY quote_item.quote_request_id
           ) AS quote_item_count
             ON quote_item_count.quote_request_id = quote.id
-          WHERE quote.customer_id = ?
+          WHERE quote.customer_id = ? AND ?::boolean
         ) AS customer_interactions
-        ORDER BY occurred_at DESC, source_id DESC
+        ORDER BY occurred_at DESC, source_id DESC LIMIT 100
       `,
-      [customerId, customerId]
+      [customerId, allowedSources.includes('contact'), customerId, allowedSources.includes('quote')]
     );
 
     return (result.rows ?? []) as CustomerInteractionItem[];
@@ -378,10 +444,11 @@ export class CustomerRepository {
       .first();
   }
 
-  private contactSummarySubquery(alias: string) {
+  private contactSummarySubquery(alias: string, allowed = true) {
     return this.knexService
       .db({ contact_source: CONTACT_REQUEST_TABLE })
       .whereNotNull('contact_source.customer_id')
+      .whereRaw(allowed ? 'true' : 'false')
       .groupBy('contact_source.customer_id')
       .select('contact_source.customer_id')
       .count({ contact_count: 'contact_source.id' })
@@ -389,10 +456,11 @@ export class CustomerRepository {
       .as(alias);
   }
 
-  private quoteSummarySubquery(alias: string) {
+  private quoteSummarySubquery(alias: string, allowed = true) {
     return this.knexService
       .db({ quote_source: QUOTE_REQUEST_TABLE })
       .whereNotNull('quote_source.customer_id')
+      .whereRaw(allowed ? 'true' : 'false')
       .groupBy('quote_source.customer_id')
       .select('quote_source.customer_id')
       .count({ quote_count: 'quote_source.id' })
@@ -474,6 +542,7 @@ export class CustomerRepository {
 
   private mapSummaryRow(row: Record<string, unknown>): CustomerListItem {
     return {
+      customer_edit_fingerprint:this.writeFingerprint(row),
       id: String(row.id),
       full_name: String(row.full_name),
       phone: (row.phone as string | null) ?? null,

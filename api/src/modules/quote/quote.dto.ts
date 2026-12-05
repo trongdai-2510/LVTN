@@ -1,3 +1,4 @@
+import { RequestVersionDto, RequestMutationDto } from '../request-work/requestWork.dto';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
@@ -7,6 +8,9 @@ import { QUOTE_ALLOWED_STATUSES, QUOTE_DELETED_SCOPES } from './quote.types';
 const MAX_LOGIC_USER_ID = 2_147_483_647;
 
 export class QuoteListQueryDto {
+  @IsOptional()
+  @IsUUID()
+  customer_id?: string;
   @IsOptional()
   @IsString()
   @MaxLength(255)
@@ -58,12 +62,12 @@ export class QuoteListQueryDto {
   page_size?: number;
 }
 
-export class QuoteStatusDto {
+export class QuoteStatusDto extends RequestVersionDto {
   @IsIn(QUOTE_ALLOWED_STATUSES)
   status!: 'new' | 'in_progress' | 'done' | 'spam' | 'invalid';
 }
 
-export class QuoteAssigneeDto {
+export class QuoteAssigneeDto extends RequestVersionDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -72,7 +76,7 @@ export class QuoteAssigneeDto {
   assigned_to?: number | null;
 }
 
-export class QuoteInternalNoteDto {
+export class QuoteInternalNoteDto extends RequestMutationDto {
   @IsOptional()
   @IsString()
   @MaxLength(10_000)

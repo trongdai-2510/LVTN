@@ -49,7 +49,7 @@ export function listHeaders(kind: BusinessKind) {
       ];
     case 'productVariant':
       return [
-        'Biến thể / SKU',
+        'Biến thể',
         'Sản phẩm',
         'Nội dung riêng',
         'Báo giá',

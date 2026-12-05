@@ -23,7 +23,7 @@ type ImportedVariantAttributeDefinition = {
 // headers still flow through using the raw header as attribute_name.
 const IMPORTED_VARIANT_ATTRIBUTE_DEFINITIONS: ImportedVariantAttributeDefinition[] = [
   // \u2500\u2500\u2500 Core lighting specs (10\u201390) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-  { source_header: 'C\u00f4ng su\u1ea5t', attribute_name: 'C\u00f4ng su\u1ea5t (W)', display_order: 10 },
+  { source_header: 'C\u00f4ng su\u1ea5t', attribute_name: 'C\u00f4ng su\u1ea5t', display_order: 10 },
   { source_header: 'C\u00f4ng su\u1ea5t (W)', attribute_name: 'C\u00f4ng su\u1ea5t (W)', display_order: 10 },
   { source_header: 'Quang th\u00f4ng', attribute_name: 'Quang th\u00f4ng', display_order: 20 },
   { source_header: 'Nhi\u1ec7t \u0111\u1ed9 m\u00e0u', attribute_name: 'Nhi\u1ec7t \u0111\u1ed9 m\u00e0u (CCT)', display_order: 30 },
@@ -40,7 +40,7 @@ const IMPORTED_VARIANT_ATTRIBUTE_DEFINITIONS: ImportedVariantAttributeDefinition
   { source_header: '\u0110ui \u0111\u00e8n (Base)', attribute_name: '\u0110ui \u0111\u00e8n', display_order: 90 },
 
   // \u2500\u2500\u2500 Variant-defining basics (100\u2013139) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-  { source_header: 'Th\u00f4ng s\u1ed1', attribute_name: 'C\u00f4ng su\u1ea5t (W)', display_order: 10 },
+  { source_header: 'Th\u00f4ng s\u1ed1', attribute_name: 'Th\u00f4ng s\u1ed1', display_order: 100 },
   { source_header: 'Lo\u1ea1i/M\u00e0u', attribute_name: 'Lo\u1ea1i/M\u00e0u', display_order: 110 },
   { source_header: 'Ki\u1ec3u/H\u00ecnh d\u1ea1ng', attribute_name: 'Ki\u1ec3u/H\u00ecnh d\u1ea1ng', display_order: 120 },
   { source_header: 'K\u00edch th\u01b0\u1edbc', attribute_name: 'K\u00edch th\u01b0\u1edbc', display_order: 130 },

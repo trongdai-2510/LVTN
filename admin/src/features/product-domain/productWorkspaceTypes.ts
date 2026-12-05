@@ -6,7 +6,6 @@ export type ProductVariantDraft = {
   image_file_id: string;
   public_price_mode: string;
   public_price_amount: string;
-  sku: string;
   external_code: string;
   model_code: string;
   status: string;

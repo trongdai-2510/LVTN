@@ -94,3 +94,38 @@ test('unknown entity payloads fail closed except for Super Admin', async () => {
   assert.equal(superAdmin.audit_log.details_redacted, false);
   assert.deepEqual(superAdmin.audit_log.new_value, { value: 'new private' });
 });
+
+test('product revision audit payloads follow product read rights without allowing unrelated audit readers', async () => {
+  const record = auditLog('product_group_revision', { status: 'pending_review' }, { patch: { name: 'Reviewed product' } });
+  assert.equal((await serviceFor(record).getAuditLogDetail(id, user('custom_role', ['audit_log.read']))).audit_log.details_redacted, true);
+  assert.equal((await serviceFor(record).getAuditLogDetail(id, user('custom_role', ['audit_log.read', 'product_group.read']))).audit_log.details_redacted, false);
+});
+test('technical source and alias audit require both group and variant visibility', async () => {
+  for (const entity of ['technical_spec_review', 'technical_spec_alias_rule']) {
+    const record = auditLog(entity, null, { source_id: id, normalized: '100 W' });
+    for (const permission of ['product_group.read', 'product_variant.read']) assert.equal((await serviceFor(record).getAuditLogDetail(id, user('custom_role', ['audit_log.read', permission]))).audit_log.details_redacted, true);
+    assert.equal((await serviceFor(record).getAuditLogDetail(id, user('custom_role', ['audit_log.read', 'product_group.read', 'product_variant.read']))).audit_log.details_redacted, false);
+  }
+});
+
+test('aggregate import audit details retain the import and model read boundary in every stored payload shape',async()=>{
+  const edit={version:1,source_batch_id:id,variants:[{variant_id:id,values:{public_price_amount:123456},attributes:[{attribute_name:'QA',attribute_value:'confidential'}]}]};
+  for(const [entity,payload]of [['product_group_revision',{patch:{import_edit:edit}}],['product_group',{selected:edit}]]as const){
+    const service=serviceFor(auditLog(entity,null,payload));
+    for(const role of ['custom_role','super_admin'])for(const missing of ['import.read','product_variant.read']){
+      const result=await service.getAuditLogDetail(id,user(role,['audit_log.read','product_group.read','import.read','product_variant.read'].filter(permission=>permission!==missing)));
+      assert.equal(result.audit_log.details_redacted,true);assert.equal(result.audit_log.new_value,null);
+    }
+    assert.equal((await service.getAuditLogDetail(id,user('custom_role',['audit_log.read','product_group.read','import.read','product_variant.read']))).audit_log.details_redacted,false);
+  }
+});
+test('group-only import audit still requires import read without requiring unrelated model read',async()=>{
+  const payload={patch:{import_edit:{version:1,source_batch_id:id,variants:[],values:{name:'Selected group name'}}}},service=serviceFor(auditLog('product_group_revision',null,payload));
+  assert.equal((await service.getAuditLogDetail(id,user('custom_role',['audit_log.read','product_group.read']))).audit_log.details_redacted,true);
+  assert.equal((await service.getAuditLogDetail(id,user('custom_role',['audit_log.read','product_group.read','import.read']))).audit_log.details_redacted,false);
+});
+test('legacy automatic field-preview audit cannot expose official model values to import-only readers',async()=>{
+  const service=serviceFor(auditLog('import_batch',null,{id,fields:[{before:123456,incoming:200000}],pagination:{page:1},summary:{total:1}}));
+  assert.equal((await service.getAuditLogDetail(id,user('custom_role',['audit_log.read','import.read']))).audit_log.details_redacted,true);
+  assert.equal((await service.getAuditLogDetail(id,user('custom_role',['audit_log.read','import.read','product_group.read','product_variant.read']))).audit_log.details_redacted,false);
+});

@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
 import {
+  lockActiveManagedFiles,
   syncManagedFileUsage,
   type FileUsageDatabase
 } from '../../common/files/file-usage-sync';
@@ -213,6 +214,7 @@ export class TechnicalDocumentRepository {
         input.product_group_id,
         input.product_variant_id ?? null
       );
+      await this.lockDocumentFiles(trx, null, input.file_id);
       const [row] = await trx<TechnicalDocumentRecord>(TECHNICAL_DOCUMENT_TABLE)
         .insert({
           product_group_id: input.product_group_id,
@@ -258,6 +260,7 @@ export class TechnicalDocumentRepository {
         productVariantId ?? null
       );
       const nextFileId = typeof input.file_id === 'undefined' ? existing.file_id : input.file_id;
+      await this.lockDocumentFiles(trx, existing.file_id, nextFileId ?? null);
       const patch: Record<string, unknown> = {};
       for (const field of [
         'product_group_id',
@@ -293,6 +296,7 @@ export class TechnicalDocumentRepository {
       if (isStaleWrite(existing.updated_at, expectedUpdatedAt)) {
         return { status: 'stale', current_updated_at: existing.updated_at };
       }
+      await this.lockDocumentFiles(trx, existing.file_id, null);
       await trx(TECHNICAL_DOCUMENT_TABLE)
         .where({ id })
         .whereNull('deleted_at')
@@ -318,6 +322,7 @@ export class TechnicalDocumentRepository {
         existing.product_group_id,
         existing.product_variant_id
       );
+      await this.lockDocumentFiles(trx, null, existing.file_id);
       await trx(TECHNICAL_DOCUMENT_TABLE)
         .where({ id })
         .whereNotNull('deleted_at')
@@ -344,16 +349,25 @@ export class TechnicalDocumentRepository {
     });
   }
 
+  /** Lock the complete file set before INSERT/UPDATE acquires FK key-share
+   * locks. Later orphan/usage writes cannot invert the media/gallery order. */
+  private async lockDocumentFiles(trx: Knex.Transaction, previous: string | null, next: string | null): Promise<void> {
+    const ids = [...new Set([previous, next].filter((id): id is string => Boolean(id)))].sort();
+    if (ids.length) await trx(FILE_METADATA_TABLE).whereIn('id', ids).orderBy('id').forUpdate().select('id');
+    if (next) await lockActiveManagedFiles(trx, FILE_METADATA_TABLE, [next]);
+  }
+
   /**
-   * Locks a referenced variant before its group, matching the public quote and
-   * variant-write lock order. The relationship is then re-checked after any
-   * concurrent variant move has completed.
+   * Uses the same parent-before-model order as product and media writers.
+   * Re-checks membership after locking the model so a concurrent move cannot
+   * attach a document to the wrong group.
    */
   private async lockDocumentProductReferences(
     trx: Knex.Transaction,
     productGroupId: string,
     productVariantId: string | null
   ): Promise<void> {
+    await lockUsableProductGroupForChildMutation(trx, productGroupId);
     if (productVariantId) {
       const variant = await trx(PRODUCT_VARIANT_TABLE)
         .where({ id: productVariantId })
@@ -384,8 +398,6 @@ export class TechnicalDocumentRepository {
         });
       }
     }
-
-    await lockUsableProductGroupForChildMutation(trx, productGroupId);
   }
 
   private async fileUsageCount(technicalDocumentId: string): Promise<number> {

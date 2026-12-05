@@ -8,6 +8,8 @@ type AnalyticsMode = "days" | "month" | "year";
 @Injectable()
 export class DashboardService {
   constructor(private readonly dashboardRepository: DashboardRepository) {}
+  requestReport(actorId:string,input:unknown){return this.dashboardRepository.requestReport(actorId,input);}
+  productReport(actorId:string,input:unknown){return this.dashboardRepository.productReport(actorId,input);}
 
   recordSiteView(): Promise<number> {
     return this.dashboardRepository.recordSiteView();

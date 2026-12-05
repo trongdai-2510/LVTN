@@ -155,19 +155,24 @@ function formatDecimalValue(value: number): string {
 }
 
 export function normalizePowerDisplay(value: string): string | null {
-  const match = collapseWhitespace(value).match(/^(\d+(?:[.,]\d+)?)\s*(w|kw)?$/i);
+  if (value.length > 4000) return null;
+  const match = collapseWhitespace(value).match(/^(\d+(?:[.,]\d+)?)\s*(mW|kW|MW|W)$/);
 
   if (!match) {
     return null;
   }
 
-  const amount = Number.parseFloat(match[1].replace(',', '.'));
-  if (!Number.isFinite(amount)) {
+  const numeric = match[1];
+  if (/^[1-9]\d*[.,]\d{3}$/.test(numeric)) return null;
+  const amount = Number(numeric.replace(',', '.'));
+  if (!Number.isFinite(amount) || (amount === 0 && /[1-9]/.test(numeric)) || numeric.replace(/[.,]/g, '').replace(/^0+/, '').length > 15) {
     return null;
   }
 
-  const unit = match[2]?.toUpperCase() || 'W';
-  return `${formatDecimalValue(amount)}${unit}`;
+  const factor: Record<string, number> = { W: 1, kW: 1000, MW: 1_000_000, mW: 0.001 };
+  const watts = Number((amount * factor[match[2]]).toPrecision(15));
+  if (!Number.isFinite(watts) || watts > Number.MAX_SAFE_INTEGER || (watts === 0 && amount !== 0)) return null;
+  return `${watts}W`;
 }
 
 export function normalizeCurrentDisplay(value: string): string | null {

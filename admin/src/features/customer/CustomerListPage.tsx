@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -62,10 +62,12 @@ export function CustomerListPage({
   const [deletedScope, setDeletedScope] = useState('active');
   const [page, setPage] = useState(1);
   const [actionId, setActionId] = useState('');
+  const writing=useRef(false);
   const [pendingLifecycle, setPendingLifecycle] = useState<{
     id: string;
     kind: 'archive' | 'restore';
     name: string;
+    fingerprint:string;
   } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -123,18 +125,22 @@ export function CustomerListPage({
   const canUpdate = permissions.includes(PERMISSIONS.customerUpdate);
   const canArchive = permissions.includes(PERMISSIONS.customerArchive);
   const canRestore = permissions.includes(PERMISSIONS.customerRestore);
+  const canReadContacts = permissions.includes('contact.read');
+  const canReadQuotes = permissions.includes('quote.read');
 
   async function applyLifecycleAction(id: string, kind: 'archive' | 'restore') {
+    if(writing.current)return;writing.current=true;
     setActionId(id);
     setActionError('');
 
     try {
-      await apiClient.post(`${endpoint}/${encodeURIComponent(id)}/${kind}`);
+      await apiClient.post(`${endpoint}/${encodeURIComponent(id)}/${kind}`,{expected_fingerprint:pendingLifecycle?.fingerprint});
       setRefreshNonce((current) => current + 1);
       showToast({ tone: 'success', title: kind === 'archive' ? 'Đã lưu trữ khách hàng.' : 'Đã khôi phục khách hàng.' });
     } catch (err) {
       setActionError(formatAdminError(err, 'action').message);
     } finally {
+      writing.current=false;
       setActionId('');
       setPendingLifecycle(null);
     }
@@ -247,9 +253,9 @@ export function CustomerListPage({
                   }}
                 >
                   <option value="all">Tất cả</option>
-                  <option value="contact">Có liên hệ</option>
-                  <option value="quote">Có báo giá</option>
-                  <option value="both">Có cả hai</option>
+                  {canReadContacts && <option value="contact">Có liên hệ</option>}
+                  {canReadQuotes && <option value="quote">Có báo giá</option>}
+                  {canReadContacts && canReadQuotes && <option value="both">Có cả hai</option>}
                 </Select>
               </label>
               <label className="block min-w-[180px]">
@@ -325,14 +331,14 @@ export function CustomerListPage({
                           <span>{formatValue(item.email)}</span>
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
-                          <Badge tone="info">
+                          {canReadContacts && <Badge tone="info">
                             <MessageSquare className="mr-1 h-3.5 w-3.5" />
                             {Number(item.contact_count ?? 0)} liên hệ
-                          </Badge>
-                          <Badge tone="warning">
+                          </Badge>}
+                          {canReadQuotes && <Badge tone="warning">
                             <FileText className="mr-1 h-3.5 w-3.5" />
                             {Number(item.quote_count ?? 0)} báo giá
-                          </Badge>
+                          </Badge>}
                         </div>
                       </div>
                     </div>
@@ -384,7 +390,7 @@ export function CustomerListPage({
                                   setPendingLifecycle({
                                     id,
                                     kind: 'archive',
-                                    name: formatValue(item.full_name)
+                                    name: formatValue(item.full_name),fingerprint:String(item.customer_edit_fingerprint??'')
                                   })
                                 }
                               >
@@ -400,7 +406,7 @@ export function CustomerListPage({
                                   setPendingLifecycle({
                                     id,
                                     kind: 'restore',
-                                    name: formatValue(item.full_name)
+                                    name: formatValue(item.full_name),fingerprint:String(item.customer_edit_fingerprint??'')
                                   })
                                 }
                               >

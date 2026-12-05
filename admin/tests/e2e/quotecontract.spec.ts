@@ -1,14 +1,12 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { getQaAuth } from './qaAuth';
 
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   process.env.API_BASE_URL ||
   'http://localhost:4000'
 ).replace(/\/$/, '');
-const ADMIN_EMAIL = process.env.ADMIN_QA_EMAIL || 'admin@songthanh.local';
-const ADMIN_PASSWORD = process.env.ADMIN_QA_PASSWORD || 'ChangeMe123!';
 const createdRecords: Array<{ id: string; email: string }> = [];
-let loginSequence = 210;
 
 type RecordMap = Record<string, unknown>;
 
@@ -139,13 +137,7 @@ function arrayOf(value: unknown): unknown[] {
 }
 
 async function login(request: APIRequestContext): Promise<{ access_token: string }> {
-  loginSequence += 1;
-  const response = await request.post(`${API_BASE_URL}/auth/login`, {
-    headers: { 'X-Forwarded-For': `192.0.2.${loginSequence}` },
-    data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD }
-  });
-  expect(response.ok()).toBe(true);
-  return unwrap(await response.json()) as { access_token: string };
+  return getQaAuth(request, API_BASE_URL);
 }
 
 async function cleanupQuoteAndCustomer(
@@ -165,9 +157,12 @@ async function cleanupQuoteAndCustomer(
     if (String(customer.email || '').toLowerCase() !== record.email.toLowerCase()) continue;
     const id = String(customer.id || '');
     if (!id) continue;
+    const read=await request.get(`${API_BASE_URL}/song-thanh/customers/${id}`,{headers});if(!read.ok())continue;
+    let version=unwrap(await read.json()).customer_edit_fingerprint;
     if (!customer.deleted_at) {
-      await request.post(`${API_BASE_URL}/song-thanh/customers/${id}/archive`, { headers });
+      const archived=await request.post(`${API_BASE_URL}/song-thanh/customers/${id}/archive`, { headers,data:{expected_fingerprint:version} });
+      if(!archived.ok())continue;version=unwrap(await archived.json()).customer_edit_fingerprint;
     }
-    await request.delete(`${API_BASE_URL}/song-thanh/customers/${id}/permanent`, { headers });
+    await request.delete(`${API_BASE_URL}/song-thanh/customers/${id}/permanent?expected_fingerprint=${encodeURIComponent(String(version))}`, { headers });
   }
 }

@@ -13,23 +13,24 @@ export const EMPTY_REFERENCE_DATA: ReferenceData = {
   productVariants: []
 };
 
-export async function fetchListReferences(kind: BusinessKind): Promise<ReferenceData> {
+export async function fetchListReferences(kind: BusinessKind,permissions?:readonly string[]): Promise<ReferenceData> {
+  const read=(code:string,endpoint:string)=>permissions&&!permissions.includes(code)?Promise.resolve([] as RecordMap[]):fetchReferenceList(endpoint);
   switch (kind) {
     case 'productGroup': {
       const [categories, brands] = await Promise.all([
-        fetchReferenceList(endpoints.songThanh.productCategories),
-        fetchReferenceList(endpoints.songThanh.brands)
+        read('product_category.read',endpoints.songThanh.productCategories),
+        read('brand.read',endpoints.songThanh.brands)
       ]);
       return { categories, brands, productGroups: [], productVariants: [] };
     }
     case 'productVariant': {
-      const categories = await fetchReferenceList(endpoints.songThanh.productCategories);
+      const categories = await read('product_category.read',endpoints.songThanh.productCategories);
       return { categories, brands: [], productGroups: [], productVariants: [] };
     }
     case 'technicalDocument': {
       const [productGroups, productVariants] = await Promise.all([
-        fetchReferenceList(endpoints.songThanh.productGroups),
-        fetchReferenceList(endpoints.songThanh.productVariants)
+        read('product_group.read',endpoints.songThanh.productGroups),
+        read('product_variant.read',endpoints.songThanh.productVariants)
       ]);
       return { categories: [], brands: [], productGroups, productVariants };
     }

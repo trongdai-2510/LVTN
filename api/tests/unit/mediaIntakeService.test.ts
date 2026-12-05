@@ -20,6 +20,14 @@ function service(repository: Record<string, unknown>, analysis: Record<string, u
   return new MediaIntakeService(repository as unknown as MediaIntakeRepository, logicUsers, analysis as unknown as LocalMediaAnalysis);
 }
 
+test('media confirmation and application require an actor before reading or writing a batch',async()=>{
+  let reads=0;
+  const instance=service({findBatch:async()=>{reads++;throw new Error('must not read an unauthenticated batch');}});
+  await assert.rejects(instance.confirmItem(batchId,fileId,{mode:'skip'},null),{statusCode:403});
+  await assert.rejects(instance.applyBatch(batchId,null),{statusCode:403});
+  assert.equal(reads,0);
+});
+
 test('media batch listing hides Excel-linked work without import permission', async () => {
   const instance = service({
     listBatches: async () => [
@@ -44,6 +52,7 @@ test('an Excel-linked media batch cannot be opened without import permission', a
 
 test('analysis stores project candidate evidence without attaching a file', async () => {
   const saved: Array<{ itemId: string; status: string; candidates: unknown[] }> = [];
+  const summaries:Array<{batch:string;actor:string}>=[];
   const instance = service({
     findBatch: async () => ({ id: batchId, status: 'open', import_batch_id: null }),
     listItems: async () => [{
@@ -57,12 +66,14 @@ test('analysis stores project candidate evidence without attaching a file', asyn
     saveAnalysis: async (itemId: string, candidates: unknown[], status: string) => {
       saved.push({ itemId, candidates, status });
       return true;
-    }
+    },
+    refreshBatchStatus:async(batch:string,actor:string)=>{summaries.push({batch,actor});}
   });
 
   const result = await instance.analyzeBatch(batchId, user);
   assert.equal(result.analyzed, 1);
   assert.equal(saved[0].status, 'suggested');
+  assert.deepEqual(summaries,[{batch:batchId,actor:user.id}]);
   assert.deepEqual(saved[0].candidates, [{
     groupId: 'group-a', variantId: 'variant-a',
     evidence: [{ source: 'folder', field: 'modelCode', value: 'ABC-100' }],

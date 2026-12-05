@@ -58,6 +58,8 @@ export function MediaItemCard({ item, embedded = false, canConfirm, canAnalyzeLo
   const [searchError, setSearchError] = useState('');
   const [editingConfirmed, setEditingConfirmed] = useState(false);
   const locked = item.status === 'applied';
+  const hasProductReview=Boolean(item.applied_result?.some(result=>result.revision_id));
+  const needsProductReview=Boolean(item.applied_result?.some(result=>result.revision_id&&result.review_status!=='published'));
   const savedDecisionKey = JSON.stringify(item.decision);
   const documentHint = documentTypeHint(item.source_path);
   const observedCodes = item.local_analysis?.observed_codes ?? [];
@@ -121,6 +123,7 @@ export function MediaItemCard({ item, embedded = false, canConfirm, canAnalyzeLo
           return <strong key={`${entry.product_group_id}:${entry.product_variant_id ?? ''}`} className="mt-1 block">{label}</strong>;
         })}
       </div>
+      {item.decision?.confirmation?.image_previews?.some(preview=>preview.requires_review)&&<p className="text-sm text-amber-900">Ảnh của sản phẩm đang công bố sẽ được gửi chờ duyệt. Website giữ nguyên ảnh đã duyệt.</p>}
       {canConfirm && <button type="button" disabled={busy} onClick={() => setEditingConfirmed(true)} className="text-sm font-semibold text-primary hover:underline disabled:opacity-50">Sửa lựa chọn cho file này</button>}
     </article>;
   }
@@ -132,15 +135,18 @@ export function MediaItemCard({ item, embedded = false, canConfirm, canAnalyzeLo
       </div>
       <div className="min-w-0 flex-1">
         <div className="break-all font-medium">{item.source_path}</div>
-        <div className="text-sm text-muted-foreground">{isImage ? 'Ảnh sản phẩm' : 'Tài liệu PDF'} · {itemStatusLabels[item.status]}</div>
+        <div className="text-sm text-muted-foreground">{isImage ? 'Ảnh sản phẩm' : 'Tài liệu PDF'} · {needsProductReview?'Bản sửa cần xử lý':itemStatusLabels[item.status]}</div>
         {!isImage && documentHint !== 'other' && <div className="text-xs text-muted-foreground">Gợi ý loại tài liệu từ tên file: {documentTypes.find(([value]) => value === documentHint)?.[1]}</div>}
         {item.error_message && <div className="mt-1 text-sm text-red-600">{item.error_message}</div>}
       </div>
     </div>
 
     {locked && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-950" role="status">
-      <strong className="block">Đã gán file vào sản phẩm</strong>
-      {item.applied_result?.length ? item.applied_result.map((result) => <div key={result.record_id} className="mt-1">
+      <strong className="block">{hasProductReview?'Kết quả xử lý media':'Đã gán file vào sản phẩm'}</strong>
+      {item.applied_result?.length ? item.applied_result.map((result) => result.revision_id?<div key={result.record_id} className="mt-1">
+        {result.review_status==='pending_review'?'Đã gửi đề xuất gán ảnh chờ duyệt. ':result.review_status==='published'?'Đã duyệt và gán ảnh. ':result.review_status==='rejected'?'Đề xuất gán ảnh bị từ chối; ảnh công khai giữ nguyên. ':'Chưa xác minh được trạng thái bản sửa. '}
+        <Link href={`/product-groups/${result.product_group_id}?revision=${result.revision_id}`} className="font-semibold underline">Xem bản sửa tại sản phẩm</Link>
+      </div>:<div key={result.record_id} className="mt-1">
         {result.added ? 'Đã gán' : 'Đã có sẵn'} {result.kind === 'image' ? 'ảnh' : result.added ? 'PDF riêng tư' : 'PDF'} vào{' '}
         <Link href={`/product-groups/${result.product_group_id}`} className="font-semibold underline">{item.target_labels?.[`${result.product_group_id}:${result.product_variant_id ?? ''}`] ?? 'sản phẩm'}</Link>.
       </div>) : (item.decision?.attachments ?? []).map((entry) => {

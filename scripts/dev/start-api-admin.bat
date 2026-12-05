@@ -3,12 +3,9 @@ setlocal
 
 set "ROOT=%~dp0..\.."
 
-rem The media assistant needs the local vision model on the API machine.
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>nul
-if errorlevel 1 (
-  echo Starting Song Thanh local AI on http://127.0.0.1:11434
-  start "Song Thanh Local AI" powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\api\scripts\startLocalAi.ps1"
-)
+rem Development always uses the deterministic mock. No model or paid AI process is started.
+set "AI_PROVIDER=mock"
+set "AI_LIVE_REQUESTS_ENABLED=false"
 
 echo Starting Song Thanh API on http://localhost:4000
 start "Song Thanh API" cmd /k "cd /d ""%ROOT%\api"" && npm.cmd run dev"

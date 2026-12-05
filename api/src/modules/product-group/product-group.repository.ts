@@ -4,16 +4,22 @@ import type { Knex } from 'knex';
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
 import {
+  lockActiveManagedFiles,
   syncManagedFileUsage,
   type FileUsageDatabase
 } from '../../common/files/file-usage-sync';
 import { applyUpdatedOnFilter } from '../../common/validation/date-filter';
 import { KnexService } from '../../db/knex.service';
+import {authorizeEffectiveActor} from '../../common/permissions/effective-access';
+import {loadProductChildSource,readProductChildContext,mutateProductChild,type ProductChildSource} from './productChildRevision';
+import {type ProductChildEdit} from './productChildRevisionPolicy';
+import {highlightSourceFingerprintQuery,lockHighlightSource} from './productHighlightSource';
 import {
   lockAndAssertActiveProductGroupReferences,
   lockUsableProductGroupForChildMutation
 } from './productGroupTransactionGuard';
 import { rankProductMatches, type ProductSearchMode } from './productSearch';
+import { revisionActor, revisionDiff, revisionError, revisionHash, revisionSnapshot } from './productRevisionPolicy';
 import {
   BRAND_TABLE,
   FILE_METADATA_TABLE,
@@ -102,6 +108,62 @@ const PRODUCT_GROUP_RECORD_COLUMNS = [
 @Injectable()
 export class ProductGroupRepository {
   constructor(private readonly knexService: KnexService) {}
+
+  async readHighlightContext<T>(id:string,variantId:string|null,read:(repository:ProductGroupRepository,fingerprint:string)=>Promise<T>,actorId?:string){
+    return this.knexService.db.transaction(async trx=>{
+      if(actorId)await authorizeEffectiveActor(trx,actorId,['product_group.read',...(variantId?['product_variant.read']:[])]);
+      return readProductChildContext(trx,id,'highlights',variantId??undefined,async(transaction,_source,fingerprint)=>read(new ProductGroupRepository({db:transaction} as unknown as KnexService),fingerprint));
+    });
+  }
+
+  async withHighlightEditContext<T>(id:string,actorId:string,variantId:string|null,edit:(repository:ProductGroupRepository,source:ProductChildSource)=>Promise<T>){
+    return this.knexService.db.transaction(async trx=>{
+      await authorizeEffectiveActor(trx,actorId,['product_group.read','product_group.update',...(variantId?['product_variant.read']:[])]);
+      const source=await loadProductChildSource(trx,id,'highlights',variantId??undefined);
+      return edit(new ProductGroupRepository({db:trx} as unknown as KnexService),source);
+    });
+  }
+
+  async mutateChild<T>(id:string,actorId:string,edit:ProductChildEdit,expectedFingerprint:string|undefined,apply:(repository:ProductGroupRepository)=>Promise<T>){
+    return mutateProductChild(this.knexService.db,{group_id:id,actor_id:actorId,edit,expected_fingerprint:expectedFingerprint},trx=>apply(new ProductGroupRepository({db:trx} as unknown as KnexService)));
+  }
+  async assertChildReviewer(actorId:string){await revisionActor(this.knexService.db as Knex.Transaction,actorId,true);}
+
+  async readGalleryContext<T>(id:string,actorId:string|undefined,read:(repository:ProductGroupRepository,fingerprint:string)=>Promise<T>){
+    return this.knexService.db.transaction(async trx=>{
+      if(actorId)await authorizeEffectiveActor(trx,actorId,['product_group.read']);
+      return readProductChildContext(trx,id,'gallery',undefined,async(transaction,source,fingerprint)=>{
+        if(actorId&&source.rows.some(row=>row.product_variant_id))await authorizeEffectiveActor(transaction,actorId,['product_variant.read']);
+        return read(new ProductGroupRepository({db:transaction}as unknown as KnexService),fingerprint);
+      });
+    });
+  }
+  async withGalleryEditContext<T>(id:string,actorId:string,edit:(repository:ProductGroupRepository)=>Promise<T>){
+    return this.knexService.db.transaction(async trx=>{
+      await authorizeEffectiveActor(trx,actorId,['product_group.read','product_group.update']);
+      const source=await loadProductChildSource(trx,id,'gallery');
+      if(source.rows.some(row=>row.product_variant_id))await authorizeEffectiveActor(trx,actorId,['product_variant.read']);
+      return edit(new ProductGroupRepository({db:trx}as unknown as KnexService));
+    });
+  }
+  async lockGalleryInputs(id:string,variantIds:string[],fileIds:string[],actorId:string){
+    if(variantIds.length){
+      await authorizeEffectiveActor(this.knexService.db as Knex.Transaction,actorId,['product_variant.read']);
+      const variants=await this.knexService.db('product_variant').whereIn('id',[...variantIds].sort()).orderBy('id').forShare().select('id','product_group_id','deleted_at','status');
+      if(variants.length!==variantIds.length||variants.some(row=>row.product_group_id!==id||row.deleted_at||row.status!=='active'))throw revisionError('PRODUCT_REVISION_SOURCE_CHANGED','Biến thể trong thư viện ảnh đã thay đổi.');
+    }
+    // Reconciliation also updates orphan flags for removed files. Lock the union
+    // in one order so two products exchanging images cannot deadlock on upgrades.
+    const existingIds=await this.knexService.db('product_image').where({product_group_id:id}).whereNull('deleted_at').pluck('file_id');
+    const lockIds=[...new Set([...fileIds,...existingIds])].sort();
+    const lockedFiles=lockIds.length?await this.knexService.db('file_metadata').whereIn('id',lockIds).orderBy('id').forUpdate().select('id','mime_type','deleted_at'):[];
+    const files=lockedFiles.filter(file=>fileIds.includes(file.id));
+    if(files.length!==fileIds.length||files.some(row=>row.deleted_at||!String(row.mime_type).startsWith('image/')))throw revisionError('PRODUCT_REVISION_SOURCE_CHANGED','Ảnh không còn được phép sử dụng.');
+  }
+
+  async highlightSourceFingerprint(id:string,type:Exclude<ProductHighlightSpecSourceType,'manual'>,sourceId:string,lock=false){
+    return lock?lockHighlightSource(this.knexService.db as Knex.Transaction,id,type,sourceId):String((await highlightSourceFingerprintQuery(this.knexService.db,id,type,sourceId).first())?.source_fingerprint??'');
+  }
 
   async list(params: {
     filters: ListFilters;
@@ -471,6 +533,10 @@ export class ProductGroupRepository {
         category_id: input.category_id,
         brand_id: input.brand_id ?? null
       });
+      await this.lockGroupFileChanges(trx, [
+        {previous:null,next:input.thumbnail_file_id??null},
+        {previous:null,next:input.seo_og_image_file_id??null}
+      ]);
       const [row] = await trx<ProductGroupRecord>(PRODUCT_GROUP_TABLE)
         .insert({
           name: input.name,
@@ -522,6 +588,10 @@ export class ProductGroupRepository {
         typeof input.thumbnail_file_id === 'undefined' ? existing.thumbnail_file_id : input.thumbnail_file_id;
       const nextOgImageId =
         typeof input.seo_og_image_file_id === 'undefined' ? existing.seo_og_image_file_id : input.seo_og_image_file_id;
+      await this.lockGroupFileChanges(trx, [
+        {previous:existing.thumbnail_file_id,next:nextThumbnailId??null},
+        {previous:existing.seo_og_image_file_id,next:nextOgImageId??null}
+      ]);
       const patch: Record<string, unknown> = {};
       for (const field of [
         'name',
@@ -553,6 +623,26 @@ export class ProductGroupRepository {
     });
   }
 
+  async submitRevision(id: string, input: ProductGroupMutationInput, actorId: string, expectedUpdatedAt?: string) {
+    return this.knexService.db.transaction(async (trx) => {
+      await revisionActor(trx, actorId);
+      const current = await trx<ProductGroupRecord>(PRODUCT_GROUP_TABLE).where({ id }).forUpdate().first();
+      if (!current || current.deleted_at || current.publish_status !== 'published' || current.review_status !== 'approved') throw revisionError('PRODUCT_REVISION_SOURCE_CHANGED', 'Bản công bố đã thay đổi. Hãy tải lại sản phẩm.');
+      if (!expectedUpdatedAt || isStaleWrite(current.updated_at, expectedUpdatedAt)) throw revisionError('PRODUCT_REVISION_STALE', 'Sản phẩm đã thay đổi hoặc thiếu phiên bản. Hãy tải lại trước khi gửi bản sửa.');
+      const patch = revisionDiff(current, input);
+      if (!Object.keys(patch).length) throw revisionError('PRODUCT_REVISION_EMPTY', 'Không có thay đổi nội dung để gửi duyệt.', 400);
+      const base = revisionSnapshot(current);
+      const identity = { product_group_id: id, author_id: actorId, base_fingerprint: revisionHash(base), patch_fingerprint: revisionHash(patch), status: 'pending_review' };
+      const existing = await trx('product_group_revision').where(identity).first();
+      if (existing) return existing;
+      const [revision] = await trx('product_group_revision').insert({ ...identity, base_snapshot: base, patch }).returning('*');
+      await trx('audit_log').insert({ entity_type: 'product_group_revision', entity_id: revision.id, actor_id: actorId, action: 'create', new_value: JSON.stringify({ product_group_id: id, patch, status: 'pending_review' }), changed_fields: Object.keys(patch) });
+      const { appendBusinessEvent } = await import('../operations/operationsEvents');
+      await appendBusinessEvent(trx,'product_revision',revision.id,'review_requested',actorId,{product_group_id:id});
+      return revision;
+    });
+  }
+
   async archive(id: string, expectedUpdatedAt?: string): Promise<ProductGroupWriteOutcome> {
     return this.knexService.db.transaction(async (trx) => {
       const existing = await trx<ProductGroupRecord>(PRODUCT_GROUP_TABLE)
@@ -568,6 +658,10 @@ export class ProductGroupRepository {
       if (Object.values(dependencyCounts).some((count) => count > 0)) {
         return { status: 'blocked', dependency_counts: dependencyCounts };
       }
+      await this.lockGroupFileChanges(trx, [
+        {previous:existing.thumbnail_file_id,next:null},
+        {previous:existing.seo_og_image_file_id,next:null}
+      ]);
       await trx(PRODUCT_GROUP_TABLE)
         .where({ id })
         .whereNull('deleted_at')
@@ -593,6 +687,10 @@ export class ProductGroupRepository {
         category_id: existing.category_id,
         brand_id: existing.brand_id
       });
+      await this.lockGroupFileChanges(trx, [
+        {previous:null,next:existing.thumbnail_file_id},
+        {previous:null,next:existing.seo_og_image_file_id}
+      ]);
       await trx(PRODUCT_GROUP_TABLE)
         .where({ id })
         .whereNotNull('deleted_at')
@@ -880,6 +978,15 @@ export class ProductGroupRepository {
     });
   }
 
+  /** Lock all changed old/new image fields together before FK key-share locks
+   * or orphan updates. Unchanged legacy references need no new validation. */
+  private async lockGroupFileChanges(trx:Knex.Transaction,changes:Array<{previous:string|null;next:string|null}>):Promise<void>{
+    const changed=changes.filter(change=>change.previous!==change.next);
+    const ids=[...new Set(changed.flatMap(change=>[change.previous,change.next]).filter((id):id is string=>Boolean(id)))].sort();
+    if(ids.length)await trx(FILE_METADATA_TABLE).whereIn('id',ids).orderBy('id').forUpdate().select('id');
+    await lockActiveManagedFiles(trx,FILE_METADATA_TABLE,changed.flatMap(change=>change.next?[change.next]:[]));
+  }
+
   private applyListFilters(
     query: Knex.QueryBuilder,
     tableAlias: string,
@@ -1048,6 +1155,7 @@ export class ProductGroupRepository {
 
     const rows = (await query
       .select(
+        {source_fingerprint:highlightSourceFingerprintQuery(this.knexService.db,productGroupId,'product_spec',this.knexService.db.ref(`${specAlias}.id`))},
         this.knexService.db.raw('? as source_type', ['product_spec']),
         `${specAlias}.id as source_id`,
         `${groupAlias}.product_group_id as product_group_id`,
@@ -1091,6 +1199,7 @@ export class ProductGroupRepository {
 
     const rows = (await query
       .select(
+        {source_fingerprint:highlightSourceFingerprintQuery(this.knexService.db,productGroupId,'variant_spec',this.knexService.db.ref(`${specAlias}.id`))},
         this.knexService.db.raw('? as source_type', ['variant_spec']),
         `${specAlias}.id as source_id`,
         `${variantAlias}.product_group_id as product_group_id`,
@@ -1132,6 +1241,7 @@ export class ProductGroupRepository {
 
     const rows = (await query
       .select(
+        {source_fingerprint:highlightSourceFingerprintQuery(this.knexService.db,productGroupId,'variant_attribute',this.knexService.db.ref(`${attributeAlias}.id`))},
         this.knexService.db.raw('? as source_type', ['variant_attribute']),
         `${attributeAlias}.id as source_id`,
         `${variantAlias}.product_group_id as product_group_id`,
@@ -1224,6 +1334,7 @@ export class ProductGroupRepository {
     transaction?: Knex.Transaction;
   }): Promise<{ id: string; added: boolean }> {
     const append = async (trx: Knex.Transaction): Promise<{ id: string; added: boolean }> => {
+      const group = await lockUsableProductGroupForChildMutation(trx, input.productGroupId);
       if (input.productVariantId) {
         const variant = await trx(PRODUCT_VARIANT_TABLE)
           .where({ id: input.productVariantId }).forUpdate()
@@ -1233,7 +1344,6 @@ export class ProductGroupRepository {
         }
       }
 
-      const group = await lockUsableProductGroupForChildMutation(trx, input.productGroupId);
       const file = await trx(FILE_METADATA_TABLE)
         .where({ id: input.fileId }).whereNull('deleted_at').forUpdate()
         .first(['id', 'mime_type']);
@@ -1305,6 +1415,8 @@ export class ProductGroupRepository {
     reopenReview = false
   ): Promise<ProductImageGalleryRecord[]> {
     await this.knexService.db.transaction(async (trx) => {
+      // Every gallery/revision path acquires the parent before child variants.
+      const group = await lockUsableProductGroupForChildMutation(trx, productGroupId);
       const variantIds = Array.from(
         new Set(
           items.flatMap((item) =>
@@ -1343,7 +1455,6 @@ export class ProductGroupRepository {
           });
         }
       }
-      const group = await lockUsableProductGroupForChildMutation(trx, productGroupId);
       const existing = (await trx(PRODUCT_IMAGE_TABLE)
         .where({ product_group_id: productGroupId })
         .whereNull('deleted_at')

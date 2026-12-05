@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { POSTGRES_INTEGER_MAX } from '../../common/validation/databaseLimits';
 import { CUSTOMER_DELETED_SCOPES, CUSTOMER_SOURCE_KINDS } from './customer.types';
@@ -54,7 +54,14 @@ export class CreateCustomerDto {
   company_name?: string | null;
 }
 
-export class UpdateCustomerDto {
+export class CustomerVersionDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  expected_fingerprint?:string;
+}
+
+export class UpdateCustomerDto extends CustomerVersionDto {
   @IsOptional()
   @IsString()
   @MaxLength(128)

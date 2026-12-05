@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsString, IsISO8601, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 
 import {
   PROJECT_ALLOWED_PUBLISH_STATUSES,
@@ -97,6 +97,10 @@ export class CreateProjectDto {
 }
 
 export class UpdateProjectDto {
+  @IsOptional()
+  @IsISO8601({strict:true})
+  expected_updated_at?: string;
+
   @IsOptional()
   @IsString()
   title?: string;

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DatabaseZap, ShieldCheck, Trash2 } from '@/components/icons';
 import { useAdminToast } from '@/components/feedback/ToastProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -25,6 +25,7 @@ import { pushAdminFlash } from '@/lib/admin-flash';
 import { byId, endpoints } from '@/lib/api-endpoints';
 import { formatDate, formatValue } from '@/lib/formatters';
 import { PERMISSIONS } from '@/lib/permissions';
+import {OperationsEventHistory} from '@/features/operations/OperationsEventHistory';
 import {
   type TabKey,
   type RecordMap,
@@ -59,6 +60,8 @@ import {
   ImportBatchDangerZone
 } from './ImportDetailPanels';
 import { ImportDetailSkeleton, ImportApplyBlockedAlert } from './ImportReadinessPanels';
+import {ImportFieldReview,type ReviewedImportFields} from './ImportFieldReview';
+import {ImportApplyResult,type ImportAppliedResult} from './ImportApplyResult';
 
 export function ImportDetailPage({ id }: { id: string }) {
   const showToast = useAdminToast();
@@ -100,6 +103,13 @@ export function ImportDetailPage({ id }: { id: string }) {
   const [resolveNote, setResolveNote] = useState('');
   const [manualPriceMode, setManualPriceMode] = useState('contact_for_quote');
   const [manualPriceAmount, setManualPriceAmount] = useState('');
+  const [fieldInput,setFieldInput]=useState<ReviewedImportFields|null>(null);
+  const [appliedResult,setAppliedResult]=useState<ImportAppliedResult|null>(null);
+  const [writeBusy,setWriteBusy]=useState(false),writeGate=useRef(false);
+  const acquireWrite=useCallback(()=>{if(writeGate.current)return false;writeGate.current=true;setWriteBusy(true);return true;},[]);
+  const releaseWrite=useCallback(()=>{writeGate.current=false;setWriteBusy(false);},[]);
+  function exclusive<T extends unknown[]>(work:(...args:T)=>Promise<void>){return async(...args:T)=>{if(!acquireWrite())return;try{await work(...args);}finally{releaseWrite();}};}
+  const applyBatch=exclusive(applyBatchImpl),changeBatchStatus=exclusive(changeBatchStatusImpl),runReviewTransition=exclusive(runReviewTransitionImpl),deleteBatch=exclusive(deleteBatchImpl),archiveBatch=exclusive(archiveBatchImpl),restoreBatch=exclusive(restoreBatchImpl),confirmMapping=exclusive(confirmMappingImpl),bulkApproveValidGroups=exclusive(bulkApproveValidGroupsImpl),bulkApproveValidVariants=exclusive(bulkApproveValidVariantsImpl),resolveConflict=exclusive(resolveConflictImpl);
 
   const base = byId(endpoints.songThanh.importBatches, id);
   const batch = getBatch(detail);
@@ -134,6 +144,9 @@ export function ImportDetailPage({ id }: { id: string }) {
   const isAppliedBatch =
     String(batch.status || '') === 'applied' || Boolean(batch.applied_at);
   const isArchivedBatch = Boolean(batch.deleted_at);
+  const needsFieldReview=Number(applyPreview?.product_groups.will_update??0)>0||Number(applyPreview?.product_variants.will_update??0)>0;
+  const canReadProductFields=authState.permissions.includes(PERMISSIONS.productGroupRead)&&authState.permissions.includes('product_variant.read');
+  const applyDisabled=!canApply||isApplyBlocked||applying||writeBusy||needsFieldReview&&!fieldInput;
   const canArchiveBatch = isAppliedBatch || String(batch.status || '') === 'cancelled';
   const canTransitionToReady =
     Boolean(readiness) &&
@@ -338,7 +351,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     setActive('readiness');
   }
 
-  async function runReviewTransition(
+  async function runReviewTransitionImpl(
     payload: RecordMap,
     successMessage: string,
     nextTab?: TabKey
@@ -354,7 +367,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function changeBatchStatus(targetStatus: 'in_review' | 'ready_to_apply') {
+  async function changeBatchStatusImpl(targetStatus: 'in_review' | 'ready_to_apply') {
     setActionMessage('');
     setError(null);
     setStatusSubmitting(true);
@@ -376,9 +389,9 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function applyBatch() {
+  async function applyBatchImpl() {
     const confirmed = window.confirm(
-      'Áp dụng lô nhập này? Thao tác sẽ ghi dữ liệu tạm đã duyệt vào dữ liệu chính thức.'
+      'Áp dụng lô nhập theo lựa chọn đã duyệt? Dữ liệu mới và bản nháp được lưu; sản phẩm đang công bố sẽ tạo bản sửa chờ duyệt.'
     );
     if (!confirmed) return;
 
@@ -386,8 +399,11 @@ export function ImportDetailPage({ id }: { id: string }) {
     setError(null);
     setApplying(true);
     try {
-      await apiClient.post(`${base}/apply`, {});
-      setActionMessage('Đã áp dụng lô nhập vào dữ liệu chính thức.');
+      const response=await apiClient.post<{result:ImportAppliedResult}>(`${base}/apply`,fieldInput??{});
+      setAppliedResult(response.result);
+      const pending=response.result.pending_product_revisions?.length??0;
+      setActionMessage(pending?`Đã xử lý lô nhập và tạo ${pending} bản sửa chờ duyệt. Dữ liệu đang công bố được giữ nguyên.`:'Đã áp dụng lô nhập theo các trường đã duyệt.');
+      setFieldInput(null);
       await refreshCoreAndActiveTab('readiness');
       setActive('readiness');
     } catch (err) {
@@ -397,7 +413,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function deleteBatch() {
+  async function deleteBatchImpl() {
     const confirmed = window.confirm(
       'Xóa hẳn lô nhập này? Thao tác sẽ xóa dữ liệu tạm, các vấn đề đang xử lý, cách ghép cột và có thể xóa tệp nguồn nếu không còn lô nào khác sử dụng.'
     );
@@ -420,7 +436,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function archiveBatch() {
+  async function archiveBatchImpl() {
     const confirmed = window.confirm(
       'Lưu trữ lô nhập này? Lô sẽ được ẩn khỏi danh sách mặc định nhưng vẫn giữ lại lịch sử và dấu vết áp dụng.'
     );
@@ -443,7 +459,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function restoreBatch() {
+  async function restoreBatchImpl() {
     setActionMessage('');
     setError(null);
     setDeleting(true);
@@ -461,7 +477,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function confirmMapping(payload: ImportColumnMappingPayload) {
+  async function confirmMappingImpl(payload: ImportColumnMappingPayload) {
     setActionMessage('');
     setError(null);
     setMappingSubmitting(true);
@@ -605,7 +621,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     );
   }
 
-  async function bulkApproveValidGroups() {
+  async function bulkApproveValidGroupsImpl() {
     setActionMessage('');
     setError(null);
     setBulkSubmitting('groups');
@@ -623,7 +639,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function bulkApproveValidVariants() {
+  async function bulkApproveValidVariantsImpl() {
     setActionMessage('');
     setError(null);
     setBulkSubmitting('variants');
@@ -641,7 +657,7 @@ export function ImportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function resolveConflict() {
+  async function resolveConflictImpl() {
     if (!resolveConflictId) return;
 
     const conflictType = String(selectedConflict?.conflict_type || '');
@@ -798,8 +814,9 @@ export function ImportDetailPage({ id }: { id: string }) {
   }
 
   return (
-    <section
-      className="space-y-5"
+    <fieldset
+      disabled={writeBusy}
+      className="min-w-0 space-y-5"
       data-import-detail-page="true"
       data-import-detail-layout="single-column"
     >
@@ -846,7 +863,7 @@ export function ImportDetailPage({ id }: { id: string }) {
               <Button
                 type="button"
                 data-import-apply-button="true"
-                disabled={!canApply || isApplyBlocked || applying}
+                disabled={applyDisabled}
                 onClick={() => void applyBatch()}
               >
                 <DatabaseZap className="h-4 w-4" />
@@ -878,10 +895,13 @@ export function ImportDetailPage({ id }: { id: string }) {
 
 
       <EmbeddedImageNotice count={embeddedImageCount} />
+      {appliedResult&&<ImportApplyResult result={appliedResult} canReadProducts={canReadProductFields}/>}
 
       {applyPreview && !isAppliedBatch && !isArchivedBatch ? (
         <ApplyPreviewStrip preview={applyPreview} />
       ) : null}
+
+      {isReadyToApplyBatch&&!isAppliedBatch&&!isArchivedBatch&&needsFieldReview&&(canReadProductFields?<ImportFieldReview key={`${id}:${String(batch.updated_at)}:${authState.user?.id??''}:${authState.permissions.join(',')}`} base={base} canReview={canReview} disabled={writeBusy} acquire={acquireWrite} release={releaseWrite} onReady={setFieldInput}/>:<Card className="p-4 text-sm">Lô nhập có dữ liệu đã tồn tại. Cần quyền đọc nhóm sản phẩm và biến thể để đối chiếu từng trường trước khi áp dụng.</Card>)}
 
       <ReadinessSummary
         batch={batch}
@@ -896,7 +916,7 @@ export function ImportDetailPage({ id }: { id: string }) {
           void changeBatchStatus(isReadyToApplyBatch ? 'in_review' : 'ready_to_apply')
         }
         showApplyAction={showApplyAction}
-        applyActionDisabled={!canApply || isApplyBlocked || applying}
+        applyActionDisabled={applyDisabled}
         applying={applying}
         onApply={() => void applyBatch()}
         onOpenGroups={() => setActive('groups')}
@@ -1058,6 +1078,7 @@ export function ImportDetailPage({ id }: { id: string }) {
           </div>
         </div>
       </Card>
+      <OperationsEventHistory source="import" id={id} refreshKey={String(batch.updated_at)}/>
       <ImportBatchDangerZone
         isAppliedBatch={isAppliedBatch}
         isArchivedBatch={isArchivedBatch}
@@ -1068,6 +1089,6 @@ export function ImportDetailPage({ id }: { id: string }) {
         onArchive={() => void archiveBatch()}
         onRestore={() => void restoreBatch()}
       />
-    </section>
+    </fieldset>
   );
 }

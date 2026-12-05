@@ -20,6 +20,7 @@ import { createPublicQuoteRequest } from '@/lib/api/public-quote-requests';
 import type { PublicQuoteRequestPayload } from '@/types/contracts/public-quote-requests';
 
 import { parseQuoteRequestQuantity } from './quantityParser';
+import {buildSelectionQuoteFields,type SelectionQuoteContext} from './selectionQuoteContext';
 
 import {
   extractQuoteRequestFieldErrors,
@@ -79,6 +80,10 @@ export function QuoteRequestForm() {
   const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({});
   const [touchedQuantities, setTouchedQuantities] = useState<Record<string, boolean>>({});
   const [quantityStates, setQuantityStates] = useState<Record<string, QuantityState>>({});
+  const [selectionDrafts,setSelectionDrafts]=useState<Record<string,SelectionQuoteContext|null>>({});
+  const [selectionConfirmed,setSelectionConfirmed]=useState<Record<string,boolean>>({});
+  function selectionDraft(item:QuoteRequestItem){return Object.prototype.hasOwnProperty.call(selectionDrafts,item.key)?selectionDrafts[item.key]:item.selection_context;}
+  function editSelection(item:QuoteRequestItem,index:number,field:'label'|'value',value:string){const context=selectionDraft(item);if(!context)return;setSelectionDrafts(previous=>({...previous,[item.key]:{...context,requirements:context.requirements.map((row,rowIndex)=>rowIndex===index?{...row,[field]:value}:row)}}));setSelectionConfirmed(previous=>({...previous,[item.key]:false}));}
 
   useEffect(() => {
     if (successMessage) successCloseRef.current?.focus();
@@ -111,6 +116,8 @@ export function QuoteRequestForm() {
   }
 
   function removeItem(item: QuoteRequestItem) {
+    setSelectionDrafts(current=>removeRecordKey(current,item.key));
+    setSelectionConfirmed(current=>removeRecordKey(current,item.key));
     setQuantityDrafts((current) => removeRecordKey(current, item.key));
     setTouchedQuantities((current) => removeRecordKey(current, item.key));
     setQuantityStates((current) => removeRecordKey(current, item.key));
@@ -121,6 +128,8 @@ export function QuoteRequestForm() {
   }
 
   function clearItems() {
+    setSelectionDrafts({});
+    setSelectionConfirmed({});
     setQuantityDrafts({});
     setTouchedQuantities({});
     setQuantityStates({});
@@ -208,6 +217,9 @@ export function QuoteRequestForm() {
       return;
     }
 
+    let selectionFields:ReturnType<typeof buildSelectionQuoteFields>;
+    try{selectionFields=buildSelectionQuoteFields(quote_request_items.map(item=>({...item,selection_context:selectionDraft(item),confirmed:selectionConfirmed[item.key]??false})));}
+    catch(error){setErrorMessage(error instanceof Error?error.message:'Kiểm tra nhu cầu đã chọn trước khi gửi.');requestAnimationFrame(()=>formRef.current?.querySelector<HTMLInputElement>('[data-selection-confirmation]:not(:checked)')?.focus());return;}
     submitLockRef.current = true;
     setIsSubmitting(true);
 
@@ -218,6 +230,8 @@ export function QuoteRequestForm() {
       email: normalizedValues.email,
       address: String(formData.get('address') || '').trim() || undefined,
       message: String(formData.get('message') || '').trim() || undefined,
+      project_context:selectionFields.project_context,
+      project_requirements:selectionFields.project_requirements,
       items:
         quote_request_items.length > 0
           ? quote_request_items.map((item, index) => ({
@@ -229,6 +243,7 @@ export function QuoteRequestForm() {
                   : undefined,
               quantity_raw: quantityDraft(item),
               quantity_state: quantityState(item)
+              ,notes:selectionFields.notes[item.key]
             }))
           : undefined
     };
@@ -354,6 +369,14 @@ export function QuoteRequestForm() {
               return (
                 <div className="border-t border-borderBlue/70 py-4 first:border-t-0 first:pt-0" key={item.key}>
                   <p className="text-sm font-semibold leading-6 text-secondary">{itemLabel}</p>
+                  {selectionDraft(item)?<fieldset disabled={isSubmitting} className="mt-3 min-w-0 space-y-3 rounded-lg border border-borderBlue bg-white p-3" data-selection-quote-item={item.product_variant_id??item.product_group_id}>
+                    <legend className="px-1 text-sm font-semibold text-secondary">Nhu cầu đã chọn cho mặt hàng này</legend>
+                    <p className="text-xs leading-5 text-body">{selectionDraft(item)!.title} · phiên bản {selectionDraft(item)!.version}. Xem lại, sửa hoặc bỏ trước khi gửi. Điều kiện chưa biết vẫn cần trao đổi kỹ thuật.</p>
+                    {selectionDraft(item)!.requirements.map((row,index)=><div key={index} className="min-w-0 space-y-2"><label className="block text-xs text-body">Tên tiêu chí {index+1}<input aria-label={`Tên tiêu chí ${index+1} của mặt hàng ${itemIndex+1}`} className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-borderSoft px-3 text-sm text-secondary" maxLength={60} value={row.label} onChange={event=>editSelection(item,index,'label',event.target.value)}/></label><label className="block text-xs text-body">Yêu cầu<input aria-label={`Yêu cầu ${index+1} của mặt hàng ${itemIndex+1}`} className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-borderSoft px-3 text-sm text-secondary" maxLength={500} value={row.value} onChange={event=>editSelection(item,index,'value',event.target.value)}/></label></div>)}
+                    {!selectionDraft(item)!.requirements.length?<p className="text-sm text-body">Chưa có điều kiện cụ thể; khách cần tư vấn thêm.</p>:null}
+                    <label className="flex min-h-11 items-start gap-2 text-sm leading-6 text-secondary"><input className="mt-1 h-5 w-5 shrink-0 accent-primary" data-selection-confirmation type="checkbox" checked={selectionConfirmed[item.key]??false} onChange={event=>setSelectionConfirmed(previous=>({...previous,[item.key]:event.target.checked}))}/>Tôi xác nhận nhu cầu này chỉ áp dụng cho mặt hàng trên.</label>
+                    <button className="min-h-11 text-sm font-semibold text-primary underline" type="button" onClick={()=>{setSelectionDrafts(previous=>({...previous,[item.key]:null}));setSelectionConfirmed(previous=>({...previous,[item.key]:false}));}}>Bỏ nhu cầu đã chọn</button>
+                  </fieldset>:null}
                   <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
                     <div className="min-w-0">
                       {itemBadge ? <span className="text-xs font-medium text-primary">{itemBadge}</span> : null}

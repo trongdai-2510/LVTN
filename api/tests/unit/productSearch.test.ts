@@ -45,6 +45,15 @@ test('search punctuation is literal and cannot match everything', () => {
   assert.deepEqual(result('%'), { ids: [], mode: 'none' });
 });
 
+test('a manufacturer model wins over a legacy internal key with the same value without losing the old lookup', () => {
+  const result = rankProductMatches([{ id: 'maker', name: 'Motor original' }, { id: 'legacy', name: 'Motor alias' }], [
+    { product_group_id: 'maker', variant_name: 'Original motor', model_code: 'MX-12', sku: 'STSKU-ORIGINAL', external_code: null },
+    { product_group_id: 'legacy', variant_name: 'Alias motor', model_code: 'OTHER-12', sku: 'MX-12', external_code: null }
+  ], 'MX-12');
+  assert.deepEqual(result.matches.map((row) => [row.id, row.field]), [['maker', 'model_code'], ['legacy', 'sku']]);
+  assert.equal(rankProductMatches([{ id: 'maker', name: 'Motor original' }], [{ product_group_id: 'maker', variant_name: 'Original motor', model_code: 'MX-12', sku: 'STSKU-ORIGINAL', external_code: null }], 'STSKU-ORIGINAL').matches[0].field, 'sku');
+});
+
 function result(query: string) {
   const search = rankProductMatches(groups, variants, query);
   return { ids: search.matches.map((match) => match.id), mode: search.mode };

@@ -307,9 +307,8 @@ export class FileService {
     let processedBuffer: Buffer | undefined;
     if (isProcessableImage(extension)) {
       const processed = await processImageBuffer(file!.buffer, extension);
-      if (processed) {
-        processedBuffer = processed.buffer;
-      }
+      if (!processed) throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Không xử lý được nội dung ảnh đã tải lên.', statusCode: HttpStatus.BAD_REQUEST, details: { field: 'file' } });
+      processedBuffer = processed.buffer;
     }
 
     const purpose = normalizeFilePurpose(input.purpose);

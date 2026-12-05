@@ -46,6 +46,10 @@ const ACTION_ORDER = [
 ] as const;
 
 const ACTION_LABELS: Record<string, string> = {
+  use: 'Sử dụng',
+  manage_rules: 'Cấu hình quy tắc',
+  resolve: 'Xác nhận liên kết',
+  verify: 'Xác minh',
   read: 'Xem',
   create: 'Tạo',
   update: 'Sửa',
@@ -66,6 +70,8 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const RESOURCE_LABELS: Record<string, string> = {
+  ai: 'trợ lý NIA',
+  operations: 'thông báo và thời hạn công việc',
   admin_user: 'người dùng',
   admin_role: 'vai trò',
   website_settings: 'cấu hình website',
@@ -77,12 +83,15 @@ const RESOURCE_LABELS: Record<string, string> = {
   news_category: 'chuyên mục tin tức',
   banner: 'banner',
   product_category: 'danh mục sản phẩm',
+  selection_profile: 'cấu hình hỗ trợ lựa chọn',
   brand: 'thương hiệu',
   partner: 'đối tác',
   certificate: 'chứng nhận',
   tag: 'nhãn sản phẩm',
   product_group: 'sản phẩm',
   product_variant: 'biến thể sản phẩm',
+  technical_spec: 'nguồn thông số kỹ thuật',
+  spec_alias: 'quy tắc tên gọi thông số',
   technical_document: 'tài liệu kỹ thuật',
   service: 'dịch vụ',
   service_product_group: 'sản phẩm trong dịch vụ',
@@ -92,15 +101,20 @@ const RESOURCE_LABELS: Record<string, string> = {
   file: 'tệp',
   contact: 'liên hệ',
   contact_note: 'ghi chú liên hệ',
+  contact_interaction: 'tương tác liên hệ',
   customer: 'khách hàng',
+  customer_match: 'đối chiếu hồ sơ khách',
   quote: 'yêu cầu báo giá',
   quote_note: 'ghi chú báo giá',
+  quote_interaction: 'tương tác báo giá',
   redirect: 'chuyển hướng',
   audit_log: 'nhật ký hệ thống',
   import: 'dữ liệu nhập'
 };
 
 const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
+  { key: 'ai', label: 'Trợ lý NIA', prefixes: ['ai'] },
+  { key: 'operations', label: 'Thông báo và thời hạn', prefixes: ['operations'] },
   { key: 'dashboard', label: 'Tổng quan', prefixes: ['dashboard'] },
   {
     key: 'website_settings',
@@ -115,7 +129,7 @@ const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
   {
     key: 'product_category',
     label: 'Danh mục sản phẩm',
-    prefixes: ['product_category']
+    prefixes: ['product_category','selection_profile']
   },
   { key: 'brand', label: 'Thương hiệu', prefixes: ['brand'] },
   { key: 'partner', label: 'Đối tác', prefixes: ['partner'] },
@@ -123,7 +137,7 @@ const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
   {
     key: 'product_variant',
     label: 'Biến thể sản phẩm',
-    prefixes: ['product_variant']
+    prefixes: ['product_variant', 'technical_spec', 'spec_alias']
   },
   {
     key: 'technical_document',
@@ -144,17 +158,17 @@ const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
   {
     key: 'contact',
     label: 'Liên hệ',
-    prefixes: ['contact', 'contact_note']
+    prefixes: ['contact', 'contact_note', 'contact_interaction']
   },
   {
     key: 'customer',
     label: 'Thông tin khách hàng',
-    prefixes: ['customer']
+    prefixes: ['customer','customer_match']
   },
   {
     key: 'quote',
     label: 'Yêu cầu báo giá',
-    prefixes: ['quote', 'quote_note']
+    prefixes: ['quote', 'quote_note', 'quote_interaction']
   },
   { key: 'import', label: 'Nhập dữ liệu', prefixes: ['import'] },
   { key: 'audit_log', label: 'Nhật ký hệ thống', prefixes: ['audit_log'] },

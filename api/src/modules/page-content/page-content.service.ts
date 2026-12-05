@@ -1,3 +1,4 @@
+import {assertPageContentPublishReadiness} from './page-content-publication';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppError } from '../../common/errors/app-error';
@@ -17,7 +18,6 @@ import {
 } from './page-content.dto';
 import {
   assertUuid,
-  hasRenderableExtraBlockContent,
   normalizeBoolean,
   normalizeContentType,
   normalizeDeletedScope,
@@ -28,8 +28,7 @@ import {
   normalizePublishStatus,
   normalizeRequiredText,
   normalizeReviewStatus,
-  normalizeSlug,
-  requiresManagedBodyForPublication
+  normalizeSlug
 } from './page-content.guardrails';
 import { PageContentRepository } from './page-content.repository';
 import type { PageContentMutationInput, PageContentRecord } from './page-content.types';
@@ -294,22 +293,7 @@ export class PageContentService {
   }
 
   private async assertPublishReadiness(input: PageContentMutationInput): Promise<void> {
-    if (input.publish_status !== 'published') return;
-    if (input.review_status !== 'approved') throw this.conflict('Page content must be approved before publish_status can be published.');
-    const meaningfulHtml = String(input.content_html ?? '')
-      .replace(/<[^>]*>/g, '')
-      .replace(/&nbsp;/gi, ' ')
-      .trim();
-    const hasStructuredBlocks = hasRenderableExtraBlockContent(input.extra_blocks);
-    if (
-      requiresManagedBodyForPublication(input.content_type, input.slug) &&
-      !meaningfulHtml &&
-      !hasStructuredBlocks
-    ) {
-      throw this.conflict(
-        'Page content must have a meaningful body before it can be published.'
-      );
-    }
+    assertPageContentPublishReadiness(input);
   }
 
   private async assertSlugAvailable(slug: string, exceptId?: string): Promise<void> {

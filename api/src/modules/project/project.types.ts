@@ -23,6 +23,7 @@ export type ProjectPublishStatus = (typeof PROJECT_ALLOWED_PUBLISH_STATUSES)[num
 export type ProjectDeletedScope = (typeof PROJECT_DELETED_SCOPES)[number];
 
 export interface ProjectRecord {
+  write_version?: string;
   id: string;
   title: string;
   slug: string;

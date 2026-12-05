@@ -4,7 +4,7 @@ import { createPaginationMeta, getPaginationParams } from '../../common/paginati
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
 import type { CurrentUser } from '../../common/auth/auth.types';
-import { CreateCustomerDto, CustomerListQueryDto, UpdateCustomerDto } from './customer.dto';
+import { CreateCustomerDto, CustomerListQueryDto, CustomerVersionDto, UpdateCustomerDto } from './customer.dto';
 import {
   assertUuid,
   normalizeDeletedScope,
@@ -15,13 +15,13 @@ import {
   normalizeSourceKind
 } from './customer.guardrails';
 import { CustomerRepository } from './customer.repository';
-import type { CustomerMutationInput, CustomerProfileRecord } from './customer.types';
+import type { CustomerMutationInput } from './customer.types';
 
 @Injectable()
 export class CustomerService {
   constructor(private readonly customerRepository: CustomerRepository) {}
 
-  async listCustomers(query: CustomerListQueryDto) {
+  async listCustomers(query: CustomerListQueryDto, user: CurrentUser | null) {
     const pagination = getPaginationParams(query);
     const filters = {
       q: normalizeOptionalSearch(query.q),
@@ -29,14 +29,15 @@ export class CustomerService {
       deleted_scope: normalizeDeletedScope(query.deleted_scope)
     };
 
-    const result = await this.customerRepository.list({
+    const result = await this.customerRepository.listForActor({
       filters,
       limit: pagination.limit,
       offset: pagination.offset
-    });
+    }, this.requireActor(user));
 
     return {
       items: result.items,
+      source_capabilities: result.source_capabilities,
       pagination: createPaginationMeta({
         page: pagination.page,
         pageSize: pagination.pageSize,
@@ -46,65 +47,66 @@ export class CustomerService {
     };
   }
 
-  async getCustomerDetail(customerId: string) {
-    const id = assertUuid('customer_id', customerId);
-    const customer = await this.customerRepository.findById(id);
-    if (!customer) {
-      throw this.notFound('Customer profile was not found.');
-    }
-
-    return this.buildDetail(customer);
+  async getCustomerDetail(customerId: string, user: CurrentUser | null) {
+    const result = await this.customerRepository.detailForActor(assertUuid('customer_id', customerId), this.requireActor(user));
+    if (!result) throw this.notFound('Customer profile was not found.');
+    return result;
   }
 
-  async createCustomer(input: CreateCustomerDto) {
+  async createCustomer(input: CreateCustomerDto, user: CurrentUser | null) {
     const mutation = this.normalizeCreateInput(input);
-    const created = await this.customerRepository.create(mutation);
-    return this.getCustomerDetail(created.id);
+    const actorId=this.requireActor(user);
+    return this.customerRepository.withMutation(actorId,'create',null,undefined,async repository=>{
+      const created=await repository.create(mutation);
+      return this.mutationDetail(repository,created.id,actorId);
+    });
   }
 
-  async updateCustomer(customerId: string, input: UpdateCustomerDto) {
+  async updateCustomer(customerId: string, input: UpdateCustomerDto, user: CurrentUser | null) {
     const id = assertUuid('customer_id', customerId);
     const mutation = this.normalizeUpdateInput(input);
-    const outcome = await this.customerRepository.update(id, mutation);
-    this.assertActiveMutationOutcome(outcome);
-    return this.getCustomerDetail(id);
+    const actorId=this.requireActor(user);
+    return this.customerRepository.withMutation(actorId,'update',id,input.expected_fingerprint,async repository=>{
+      this.assertActiveMutationOutcome(await repository.update(id,mutation));
+      return this.mutationDetail(repository,id,actorId);
+    });
   }
 
-  async archiveCustomer(customerId: string) {
+  async archiveCustomer(customerId: string, user: CurrentUser | null,version:CustomerVersionDto={}) {
     const id = assertUuid('customer_id', customerId);
-    const outcome = await this.customerRepository.archive(id);
+    const actorId=this.requireActor(user);
+    return this.customerRepository.withMutation(actorId,'archive',id,version.expected_fingerprint,async repository=>{
+    const outcome = await repository.archive(id);
     if (outcome === 'not_found') {
       throw this.notFound('Customer profile was not found.');
     }
     if (outcome === 'archived') {
       throw this.conflict('Customer profile is already archived.');
     }
-    return this.getCustomerDetail(id);
+    return this.mutationDetail(repository,id,actorId);
+    });
   }
 
-  async restoreCustomer(customerId: string) {
+  async restoreCustomer(customerId: string, user: CurrentUser | null,version:CustomerVersionDto={}) {
     const id = assertUuid('customer_id', customerId);
-    const outcome = await this.customerRepository.restore(id);
+    const actorId=this.requireActor(user);
+    return this.customerRepository.withMutation(actorId,'restore',id,version.expected_fingerprint,async repository=>{
+    const outcome = await repository.restore(id);
     if (outcome === 'not_found') {
       throw this.notFound('Customer profile was not found.');
     }
     if (outcome === 'active') {
       throw this.conflict('Customer profile is not archived.');
     }
-    return this.getCustomerDetail(id);
+    return this.mutationDetail(repository,id,actorId);
+    });
   }
 
-  async permanentlyDeleteCustomer(customerId: string, currentUser: CurrentUser | null) {
+  async permanentlyDeleteCustomer(customerId: string, currentUser: CurrentUser | null,version:CustomerVersionDto={}) {
     const id = assertUuid('customer_id', customerId);
-    if (!currentUser?.roles.includes('super_admin')) {
-      throw new AppError({
-        code: ErrorCodes.PERMISSION_DENIED,
-        message: 'Chỉ Super Admin được xóa vĩnh viễn hồ sơ khách hàng.',
-        statusCode: HttpStatus.FORBIDDEN
-      });
-    }
-
-    const outcome = await this.customerRepository.permanentlyDeleteWithGuard(id);
+    const actorId=this.requireActor(currentUser);
+    return this.customerRepository.withMutation(actorId,'permanent_delete',id,version.expected_fingerprint,async repository=>{
+    const outcome = await repository.permanentlyDeleteWithGuard(id);
     if (outcome.status === 'not_found') {
       throw this.notFound('Customer profile was not found.');
     }
@@ -121,29 +123,19 @@ export class CustomerService {
       });
     }
 
-    return { id, deleted: true };
+    return {entity_id:id,value:{ id, deleted: true }};
+    });
   }
 
-  private async buildDetail(customer: CustomerProfileRecord) {
-    const [summary, interactions, contacts, quotes] = await Promise.all([
-      this.customerRepository.findSummaryById(customer.id),
-      this.customerRepository.listInteractions(customer.id),
-      this.customerRepository.listRelatedContacts(customer.id),
-      this.customerRepository.listRelatedQuotes(customer.id)
-    ]);
+  private async mutationDetail(repository:CustomerRepository,id:string,actorId:string){
+    const value=await repository.detailForActor(id,actorId);
+    if(!value)throw this.notFound('Customer profile was not found.');
+    return{entity_id:id,value};
+  }
 
-    return {
-      customer,
-      summary: summary ?? {
-        contact_count: 0,
-        quote_count: 0,
-        last_interaction_at: null,
-        last_interaction_kind: null
-      },
-      interactions,
-      contacts,
-      quotes
-    };
+  private requireActor(user: CurrentUser | null): string {
+    if (!user) throw new AppError({code:'AUTH_UNAUTHORIZED',message:'Authentication is required.',statusCode:401});
+    return user.id;
   }
 
   private assertActiveMutationOutcome(outcome: string): void {

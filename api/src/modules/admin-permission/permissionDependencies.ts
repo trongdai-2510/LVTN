@@ -16,6 +16,11 @@ export function getRequiredReadPermissionCodes(
   permissionCode: string,
   availablePermissionCodes: readonly string[]
 ): string[] {
+  if(permissionCode.startsWith('selection_profile.'))return ['product_category.read',...(permissionCode==='selection_profile.read'?[]:['selection_profile.read']),...(permissionCode==='selection_profile.publish'?['selection_profile.review']:[])].filter(code=>availablePermissionCodes.includes(code));
+  if(permissionCode==='customer_match.resolve')return ['customer.read'].filter(code=>availablePermissionCodes.includes(code));
+  for (const source of ['contact', 'quote']) {
+    if (permissionCode.startsWith(`${source}_interaction.`)) return [`${source}.read`, ...(permissionCode.endsWith('.read') ? [] : [`${source}_interaction.read`])].filter(code => availablePermissionCodes.includes(code));
+  }
   const lastDotIndex = permissionCode.lastIndexOf('.');
   if (lastDotIndex < 1 || permissionCode.slice(lastDotIndex + 1) === 'read') {
     return [];
@@ -23,6 +28,7 @@ export function getRequiredReadPermissionCodes(
 
   const resourceKey = permissionCode.slice(0, lastDotIndex);
   const available = new Set(availablePermissionCodes);
+  if (['technical_spec.verify', 'spec_alias.review'].includes(permissionCode)) return ['product_group.read', 'product_variant.read', 'product_variant.update'].filter((code) => available.has(code));
   const directReadCode = `${resourceKey}.read`;
   if (available.has(directReadCode)) {
     return [directReadCode];

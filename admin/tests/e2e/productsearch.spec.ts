@@ -1,18 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { getQaAuth } from './qaAuth';
 
 const api = (process.env.API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
-const admin = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
+const admin = new URL(process.env.ADMIN_BASE_PATH || '/admin', process.env.ADMIN_BASE_URL || 'http://localhost:3001').toString().replace(/\/$/, '');
 
 test('product search ranks exact and near matches by visible names and codes', async ({ page, request }, testInfo) => {
-  const login = await request.post(`${api}/auth/login`, {
-    headers: { 'X-Forwarded-For': '192.0.2.101' },
-    data: {
-      email: process.env.ADMIN_QA_EMAIL || 'admin@songthanh.local',
-      password: process.env.ADMIN_QA_PASSWORD || 'ChangeMe123!'
-    }
-  });
-  expect(login.ok(), `Admin login returned HTTP ${login.status()}`).toBe(true);
-  const { data: auth } = await login.json();
+  const auth = await getQaAuth(request, api);
   const result = await request.get(`${api}/song-thanh/product-groups?q=${encodeURIComponent('ống')}&page_size=20`, {
     headers: { Authorization: `Bearer ${auth.access_token}` }
   });
@@ -38,14 +31,14 @@ test('product search ranks exact and near matches by visible names and codes', a
     roles: []
   });
   await page.goto(`${admin}/product-groups?q=${encodeURIComponent('ống')}`);
-  await expect(page.getByPlaceholder('Tìm tên sản phẩm, mã hoặc SKU...')).toHaveValue('ống');
+  await expect(page.getByPlaceholder('Tìm tên sản phẩm hoặc mã model...')).toHaveValue('ống');
   await expect(page.locator('[data-product-list-total] strong')).toHaveText(
     Number(data.pagination.total).toLocaleString('vi-VN')
   );
   await page.screenshot({ path: testInfo.outputPath('productSearch.png'), caret: 'initial', fullPage: true });
 
-  const search = async (query: string) => {
-    const response = await request.get(`${api}/song-thanh/product-groups?q=${encodeURIComponent(query)}&page_size=20`, {
+  const search = async (query: string, currentPage = 1) => {
+    const response = await request.get(`${api}/song-thanh/product-groups?q=${encodeURIComponent(query)}&page=${currentPage}&page_size=20`, {
       headers: { Authorization: `Bearer ${auth.access_token}` }
     });
     expect(response.ok(), `Product search for ${query} returned HTTP ${response.status()}`).toBe(true);
@@ -63,22 +56,25 @@ test('product search ranks exact and near matches by visible names and codes', a
   expect(multipleWords.items[0].name).toMatch(/cáp.*Cadivi/iu);
   const technicalCode = await search('4x185');
   expect(technicalCode.items[0].name).toContain('4×185');
-  expect((await search('185')).items.some((item) => item.name.includes('×185'))).toBe(true);
+  const numericFirst = await search('185');
+  const numericSecond = await search('185', 2);
+  expect(numericFirst.pagination.total).toBeGreaterThan(20);
+  expect([...numericFirst.items, ...numericSecond.items].some((item) => item.name.includes('×185'))).toBe(true);
   const typo = await search('cavidi');
   expect(typo.summary.search_match_mode).toBe('near');
   expect(typo.items[0].name).toContain('Cadivi');
-  const sku = await search('MT-63');
-  expect(sku.items.some((item) => item.search_match.field === 'sku')).toBe(true);
-  const nameAndSku = await search('rơ le MT-63');
-  expect(nameAndSku.pagination.total).toBe(2);
-  expect(nameAndSku.items.every((item) => item.search_match.field === 'sku')).toBe(true);
-  expect(nameAndSku.items.some((item) => item.name.includes('MT-800'))).toBe(false);
+  const byModel = await search('MT-63');
+  expect(byModel.items.some((item) => item.search_match.field === 'model_code')).toBe(true);
+  const nameAndModel = await search('rơ le MT-63');
+  expect(nameAndModel.pagination.total).toBe(2);
+  expect(nameAndModel.items.every((item) => item.search_match.field === 'model_code')).toBe(true);
+  expect(nameAndModel.items.some((item) => item.name.includes('MT-800'))).toBe(false);
   expect((await search('.*')).pagination.total).toBe(0);
 
   await page.goto(`${admin}/product-groups?q=cavidi`);
   await expect(page.getByRole('status')).toContainText('gần đúng');
   await page.screenshot({ path: testInfo.outputPath('productSearchNear.png'), caret: 'initial' });
   await page.goto(`${admin}/product-groups?q=MT-63`);
-  await expect(page.locator('[data-product-search-match]').first()).toContainText('Khớp SKU');
+  await expect(page.locator('[data-product-search-match]').first()).toContainText('Khớp model: MT-63');
   await page.screenshot({ path: testInfo.outputPath('productSearchSku.png'), caret: 'initial' });
 });

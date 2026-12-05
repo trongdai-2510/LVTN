@@ -8,6 +8,11 @@ import { slugifyText } from '../../common/text/slugify-text';
 import { normalizeOptionalLocalDate } from '../../common/validation/date-filter';
 import { isVisibilityOnlyUnpublish, reopenPublishedContentAfterMajorEdit } from '../../common/workflow/public-content-review';
 import { ProductGroupService } from '../product-group/product-group.service';
+import { ProductChildVersionDto } from '../product-group/productChildRevision.dto';
+import {productChildRevisionSummary,productChildFingerprint} from '../product-group/productChildRevisionPolicy';
+import {ProductGroupRepository} from '../product-group/product-group.repository';
+import type {KnexService} from '../../db/knex.service';
+import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
 import {
   BulkUpdateProductVariantsDto,
   CreateProductVariantDto,
@@ -109,10 +114,13 @@ export class ProductVariantService {
     const id = assertUuid('product_variant_id', productVariantId);
     const productVariant = await this.productVariantRepository.findAdminById(id);
     if (!productVariant) throw this.notFound('Product variant was not found.');
-    return {
-      product_variant: productVariant,
-      dependency_counts: await this.productVariantRepository.dependencyCounts(id)
-    };
+    if(!productVariant.deleted_at){
+      try{return await this.productVariantRepository.readChildContext(id,'variant',async(repository,_source,fingerprint)=>({
+        product_variant:{...(await repository.findAdminById(id))!,edit_fingerprint:fingerprint},
+        dependency_counts:await repository.dependencyCounts(id),edit_fingerprint:fingerprint
+      }));}catch(error){if(!(error instanceof AppError)||error.code!=='PRODUCT_REVISION_SOURCE_CHANGED')throw error;}
+    }
+    return {product_variant:{...productVariant,edit_fingerprint:null as string|null},dependency_counts:await this.productVariantRepository.dependencyCounts(id),edit_fingerprint:null as string|null};
   }
 
   async createProductVariant(input: CreateProductVariantDto) {
@@ -142,31 +150,50 @@ export class ProductVariantService {
     throw this.conflict('Unable to allocate a unique generated SKU.');
   }
 
-  async updateProductVariant(productVariantId: string, input: UpdateProductVariantDto, currentUser: CurrentUserContext | null) {
+  async updateProductVariant(productVariantId: string, input: UpdateProductVariantDto, currentUser: CurrentUserContext | null,approvedRevision=false) {
     const id = assertUuid('product_variant_id', productVariantId);
-    const current = await this.productVariantRepository.findById(id);
-    if (!current) throw this.notFound('Product variant was not found.');
-    if (current.deleted_at) throw this.conflict('Product variant is archived.');
-    const imageFileId =
-      typeof input.image_file_id === 'undefined'
-        ? undefined
-        : await this.normalizeVariantImageFileInput(input.image_file_id);
-    const existingImage = typeof imageFileId === 'undefined'
-      ? null
-      : await this.productVariantRepository.findAdminById(id);
-    const imageChanged = typeof imageFileId !== 'undefined' &&
-      imageFileId !== (existingImage?.image_file_id ?? null);
-    const mutation = await this.normalizeUpdateInput(
-      id, input, current, currentUser?.roles.includes('super_admin') ?? false, imageChanged
-    );
-    const outcome = await this.productVariantRepository.update(
-      id,
-      mutation,
-      imageFileId,
-      input.expected_updated_at
-    );
-    this.assertWriteOutcome(outcome);
-    return this.getProductVariantDetail(id);
+    if(!currentUser)throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn cần quyền sửa biến thể hiện tại.',statusCode:403});
+    const destinationId=input.product_group_id===undefined?undefined:assertUuid('product_group_id',input.product_group_id).toLowerCase();
+    return this.productVariantRepository.withAuthorizedEdit(id,currentUser.id,destinationId,async(trx,repository,source,actor)=>{
+      if(approvedRevision&&!hasPrivilegedWorkflowAuthority(actor))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không có thẩm quyền công bố bản sửa.',statusCode:403});
+      const service=new ProductVariantService(repository,new ProductGroupService(new ProductGroupRepository({db:trx} as unknown as KnexService)));
+      const current=source.variant as unknown as ProductVariantRecord;
+      if(input.image_file_id!==undefined)await repository.lockVariantImageFiles(id,normalizeNullableUuid('image_file_id',input.image_file_id)??null);
+      const imageFileId =
+        typeof input.image_file_id === 'undefined'
+          ? undefined
+          : await service.normalizeVariantImageFileInput(input.image_file_id,true);
+      const existingImage = typeof imageFileId === 'undefined'
+        ? null
+        : await repository.findAdminById(id);
+      const imageChanged = typeof imageFileId !== 'undefined' &&
+        imageFileId !== (existingImage?.image_file_id ?? null);
+      const mutation = await service.normalizeUpdateInput(
+        id, input, current, hasPrivilegedWorkflowAuthority(actor), imageChanged
+      );
+      const changes=service.compactMutation(current,mutation);
+      const published=current.review_status==='approved'&&current.publish_status==='published';
+      const contentFields=['product_group_id','external_code','model_code','variant_name','detailed_description','public_price_mode','public_price_amount','sort_order'];
+      const content=Object.fromEntries(Object.entries(changes).filter(([key])=>contentFields.includes(key)));
+      if(imageChanged)content.image_file_id=imageFileId;
+      if(published&&Object.prototype.hasOwnProperty.call(changes,'sku'))throw new AppError({code:'PRODUCT_CHILD_REVISION_INVALID',message:'Không được đổi mã nội bộ của biến thể đang công bố.',statusCode:400});
+      if(published&&Object.keys(content).length&&!approvedRevision){
+        if((['status','review_status','publish_status'] as const).some(key=>input[key]!==undefined&&input[key]!==current[key]))throw new AppError({code:'PRODUCT_CHILD_REVISION_INVALID',message:'Hãy lưu bản sửa nội dung riêng với thao tác đổi trạng thái công bố.',statusCode:400});
+        const result=await repository.mutateChild(id,actor.id,{kind:'variant.update',variant_id:id,values:content},input.expected_fingerprint,async()=>{throw new Error('Published variant must remain a proposal');});
+        if(result.kind!=='pending_review')throw new AppError({code:'PRODUCT_REVISION_SOURCE_CHANGED',message:'Trạng thái biến thể đã thay đổi.',statusCode:409});
+        return{revision:productChildRevisionSummary(result.revision),...(await service.getProductVariantDetail(id))};
+      }
+      if(input.expected_fingerprint!==undefined&&productChildFingerprint(source)!==input.expected_fingerprint)throw new AppError({code:'PRODUCT_REVISION_STALE',message:'Dữ liệu đã đổi. Hãy đọc lại trước khi lưu.',statusCode:409});
+      if(!hasPrivilegedWorkflowAuthority(actor)&&(changes.review_status==='approved'||changes.review_status==='rejected'||changes.publish_status==='published'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Không có thẩm quyền duyệt hoặc công bố biến thể.',statusCode:403});
+      const outcome = await repository.update(
+        id,
+        changes,
+        imageFileId,
+        input.expected_updated_at
+      );
+      this.assertWriteOutcome(outcome);
+      return service.getProductVariantDetail(id);
+    });
   }
 
   async bulkUpdateProductVariants(input: BulkUpdateProductVariantsDto) {
@@ -281,9 +308,7 @@ export class ProductVariantService {
     const id = assertUuid('product_variant_id', productVariantId);
     const current = await this.productVariantRepository.findById(id);
     if (!current) throw this.notFound('Product variant was not found.');
-    return {
-      items: await this.productVariantRepository.listAttributes(id)
-    };
+    return this.productVariantRepository.readChildContext(id,'attributes',async(repository,_source,fingerprint)=>({items:await repository.listAttributes(id),edit_fingerprint:fingerprint}));
   }
 
   private assertWriteOutcome(
@@ -329,7 +354,7 @@ export class ProductVariantService {
   async createVariantAttribute(productVariantId: string, input: CreateVariantAttributeDto, currentUser: CurrentUserContext | null) {
     const id = assertUuid('product_variant_id', productVariantId);
     await this.assertVariantEditable(id);
-    const created = await this.productVariantRepository.createAttribute(id, {
+    const values = {
       attribute_name: normalizeRequiredText(
         'attribute_name',
         input.attribute_name,
@@ -337,11 +362,12 @@ export class ProductVariantService {
       ),
       attribute_value: normalizeRequiredText('attribute_value', input.attribute_value),
       display_order: input.display_order ?? 0
-    }, !currentUser?.roles.includes('super_admin'));
-    return {
-      attribute: created,
-      items: await this.productVariantRepository.listAttributes(id)
     };
+    const result=await this.productVariantRepository.mutateChild(id,this.requireChildActor(currentUser),{kind:'attribute.create',variant_id:id,values},input.expected_fingerprint,async repository=>{
+      const created=await repository.createAttribute(id,values,false);
+      return {attribute:created,items:await repository.listAttributes(id)};
+    });
+    return result.kind==='applied'?result.result:{attribute:null,...await this.listVariantAttributes(id),revision:productChildRevisionSummary(result.revision)};
   }
 
   async updateVariantAttribute(
@@ -359,7 +385,7 @@ export class ProductVariantService {
     );
     if (!current) throw this.notFound('Variant attribute was not found.');
     if (current.deleted_at) throw this.conflict('Variant attribute is archived.');
-    await this.productVariantRepository.updateAttribute(id, normalizedAttributeId, {
+    const values = {
       ...(typeof input.attribute_name !== 'undefined'
         ? {
             attribute_name: normalizeRequiredText(
@@ -375,17 +401,17 @@ export class ProductVariantService {
       ...(typeof input.display_order !== 'undefined'
         ? { display_order: input.display_order }
         : {})
-    }, !currentUser?.roles.includes('super_admin'));
-    return {
-      attribute: await this.productVariantRepository.findAttributeById(
-        id,
-        normalizedAttributeId
-      ),
-      items: await this.productVariantRepository.listAttributes(id)
     };
+    const result=await this.productVariantRepository.mutateChild(id,this.requireChildActor(currentUser),{kind:'attribute.update',variant_id:id,record_id:normalizedAttributeId,values},input.expected_fingerprint,async repository=>{
+      await repository.updateAttribute(id,normalizedAttributeId,values,false);
+      return {attribute:await repository.findAttributeById(id,normalizedAttributeId),items:await repository.listAttributes(id)};
+    });
+    if(result.kind==='applied')return result.result;
+    const context=await this.listVariantAttributes(id);
+    return{...context,attribute:context.items.find(row=>row.id===normalizedAttributeId)??null,revision:productChildRevisionSummary(result.revision)};
   }
 
-  async archiveVariantAttribute(productVariantId: string, attributeId: string, currentUser: CurrentUserContext | null) {
+  async archiveVariantAttribute(productVariantId: string, attributeId: string, currentUser: CurrentUserContext | null, input:ProductChildVersionDto={}) {
     const id = assertUuid('product_variant_id', productVariantId);
     const normalizedAttributeId = assertUuid('attribute_id', attributeId);
     await this.assertVariantEditable(id);
@@ -395,10 +421,16 @@ export class ProductVariantService {
     );
     if (!current) throw this.notFound('Variant attribute was not found.');
     if (current.deleted_at) throw this.conflict('Variant attribute is already archived.');
-    await this.productVariantRepository.archiveAttribute(id, normalizedAttributeId, !currentUser?.roles.includes('super_admin'));
-    return {
-      items: await this.productVariantRepository.listAttributes(id)
-    };
+    const result=await this.productVariantRepository.mutateChild(id,this.requireChildActor(currentUser),{kind:'attribute.archive',variant_id:id,record_id:normalizedAttributeId},input.expected_fingerprint,async repository=>{
+      await repository.archiveAttribute(id,normalizedAttributeId,false);
+      return {items:await repository.listAttributes(id)};
+    });
+    return result.kind==='applied'?result.result:{...await this.listVariantAttributes(id),revision:productChildRevisionSummary(result.revision)};
+  }
+
+  private requireChildActor(actor:CurrentUserContext|null):string {
+    if(!actor)throw new AppError({code:ErrorCodes.PERMISSION_DENIED,message:'Authentication is required for product changes.',statusCode:403});
+    return actor.id;
   }
 
   private async normalizeCreateInput(input: CreateProductVariantDto) {
@@ -542,6 +574,8 @@ export class ProductVariantService {
       mutation.review_status = reviewMutation.review_status;
       mutation.publish_status = reviewMutation.publish_status;
     }
+    // An explicit deactivation must also take the model off public display.
+    if(current.publish_status==='published'&&mutation.status==='inactive'&&input.publish_status===undefined)mutation.publish_status='unpublished';
     const next = { ...current, ...mutation };
     await this.productGroupService.assertProductGroupUsableForBusiness(next.product_group_id);
     await this.assertUniqueIdentifiers(mutation, id);
@@ -555,11 +589,11 @@ export class ProductVariantService {
   }
 
   private async normalizeVariantImageFileInput(
-    value: string | null | undefined
+    value: string | null | undefined,lock=false
   ): Promise<string | null | undefined> {
     const fileId = normalizeNullableUuid('image_file_id', value);
     if (!fileId) return fileId;
-    if (!(await this.productVariantRepository.activeImageFileExists(fileId))) {
+    if (!(await this.productVariantRepository.activeImageFileExists(fileId,lock))) {
       throw new AppError({
         code: ErrorCodes.VALIDATION_ERROR,
         message: 'image_file_id must reference an active image file.',
@@ -611,7 +645,7 @@ export class ProductVariantService {
     return Object.fromEntries(
       Object.entries(mutation).filter(([key, value]) => {
         const field = key as keyof ProductVariantMutationInput;
-        return current[field as keyof ProductVariantRecord] !== value;
+          return value!==undefined&&current[field as keyof ProductVariantRecord] !== value;
       })
     ) as ProductVariantMutationInput;
   }

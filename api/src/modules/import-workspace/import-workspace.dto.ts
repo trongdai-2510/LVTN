@@ -1,7 +1,19 @@
 import { Type } from 'class-transformer';
-import { ArrayUnique, IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { POSTGRES_INTEGER_MAX } from '../../common/validation/databaseLimits';
+
+export class CreateImportFieldPreviewDto{
+  @IsUUID() request_key!:string;
+}
+export class ReviewImportFieldPreviewDto{
+  @IsInt() @Min(1) expected_version!:number;
+  @IsArray() @ArrayUnique() @ArrayMaxSize(5000) @Matches(/^[a-f0-9]{64}$/,{each:true}) selected_field_keys!:string[];
+}
+export class ApplyImportBatchDto{
+  @IsOptional() @IsUUID() preview_id?:string;
+  @IsOptional() @IsInt() @Min(1) expected_version?:number;
+}
 
 export class ImportBatchListQueryDto {
   @IsOptional()

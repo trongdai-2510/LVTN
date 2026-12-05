@@ -585,7 +585,7 @@ export function searchPlaceholder(kind: BusinessKind) {
     case 'productGroup':
       return 'Tìm theo tên sản phẩm...';
     case 'productVariant':
-      return 'Tìm tên biến thể, SKU, model hoặc sản phẩm...';
+      return 'Tìm tên biến thể, model hoặc sản phẩm...';
     case 'technicalDocument':
       return 'Tìm theo tên tài liệu hoặc sản phẩm...';
   }

@@ -1,7 +1,9 @@
 'use client';
+import {OperationsEventHistory} from '@/features/operations/OperationsEventHistory';
+import {ErrorMessagePanel} from '@/components/ui/ErrorMessagePanel';
 
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, Image as ImageIcon, Plus, Save, Trash2 } from '@/components/icons';
 import {
   AlertTriangle,
@@ -84,6 +86,7 @@ type Form = {
 type RecordMeta = {
   created_at: string;
   updated_at: string;
+  write_version: string;
 };
 
 type ServiceQualityCheck = {
@@ -252,7 +255,8 @@ function formFromRecord(record: Record<string, unknown>): Form {
 function metaFromRecord(record: Record<string, unknown>): RecordMeta {
   return {
     created_at: textValue(record.created_at),
-    updated_at: textValue(record.updated_at)
+    updated_at: textValue(record.updated_at),
+    write_version: textValue(record.write_version)||textValue(record.updated_at)
   };
 }
 
@@ -341,10 +345,11 @@ export function ServiceProjectDetailPage({ kind, id }: { kind: DomainKind; id: s
   const [initialForm, setInitialForm] = useState<Form>(emptyForm());
   const [detailRecord, setDetailRecord] = useState<Record<string, unknown> | null>(null);
   const [recordMeta, setRecordMeta] = useState<RecordMeta | null>(null);
+  const editSnapshot=useRef({form,initialForm});editSnapshot.current={form,initialForm};
   const [loading, setLoading] = useState(!isNew(id));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [saveMessage, setSaveMessage] = useState('');
   useEffect(() => {
     if (saveMessage) showToast({ tone: 'success', title: saveMessage });
@@ -461,6 +466,7 @@ export function ServiceProjectDetailPage({ kind, id }: { kind: DomainKind; id: s
 
     try {
       const payload = buildPayload(kind, form, canPrivilegedWorkflow);
+      if(!isNew(id)&&recordMeta)payload.expected_updated_at=recordMeta.write_version;
       const result = isNew(id)
         ? await apiClient.post<unknown>(cfg.endpoint, payload)
         : await apiClient.put<unknown>(byId(cfg.endpoint, id), payload);
@@ -481,7 +487,7 @@ export function ServiceProjectDetailPage({ kind, id }: { kind: DomainKind; id: s
         ? 'Đã lưu. Nội dung đang chờ Super Admin duyệt và tạm ẩn khỏi website.'
         : 'Đã lưu thay đổi.');
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Không lưu được.');
+      setSaveError(err);
     } finally {
       setSaving(false);
     }
@@ -494,7 +500,14 @@ export function ServiceProjectDetailPage({ kind, id }: { kind: DomainKind; id: s
       const record = extractDomainRecord(kind, result);
       const next = formFromRecord(record);
       setDetailRecord(asRecord(result));
-      setRecordMeta(metaFromRecord(record));
+      const snapshot=editSnapshot.current,keys=Object.keys(snapshot.initialForm)as (keyof Form)[];
+      const hasDraft=keys.some(key=>JSON.stringify(snapshot.form[key])!==JSON.stringify(snapshot.initialForm[key]));
+      const unchanged=keys.every(key=>key==='review_status'||key==='publish_status'||JSON.stringify(next[key])===JSON.stringify(snapshot.initialForm[key]));
+      // A child refresh may observe another editor's text changes. Keep the
+      // form's original token unless all baseline fields still match, or the
+      // whole clean form can be safely replaced with the current snapshot.
+      if(!hasDraft){setRecordMeta(metaFromRecord(record));setForm(next);setInitialForm(next);return;}
+      if(unchanged)setRecordMeta(metaFromRecord(record));
       setForm((current) => ({ ...current, review_status: next.review_status, publish_status: next.publish_status }));
       setInitialForm((current) => ({ ...current, review_status: next.review_status, publish_status: next.publish_status }));
     } catch {
@@ -851,10 +864,11 @@ export function ServiceProjectDetailPage({ kind, id }: { kind: DomainKind; id: s
                 ) : null}
               </Card>
 
-              {saveError ? <p className="text-sm text-red-600">{saveError}</p> : null}
+              {Boolean(saveError)&&(typeof saveError==='string'?<p role="alert" className="text-sm text-red-600">{saveError}</p>:<ErrorMessagePanel error={saveError}/>)}
             </div>
           </div>
         </form>
+        {!isNew(id)&&recordMeta?<OperationsEventHistory source={kind} id={id} refreshKey={recordMeta.updated_at}/>:null}
       </section>
     );
   }
@@ -1104,10 +1118,11 @@ export function ServiceProjectDetailPage({ kind, id }: { kind: DomainKind; id: s
               ) : null}
             </Card>
 
-            {saveError ? <p className="text-sm text-red-600">{saveError}</p> : null}
+            {Boolean(saveError)&&(typeof saveError==='string'?<p role="alert" className="text-sm text-red-600">{saveError}</p>:<ErrorMessagePanel error={saveError}/>)}
           </div>
         </div>
       </form>
+      {!isNew(id)&&recordMeta?<OperationsEventHistory source={kind} id={id} refreshKey={recordMeta.updated_at}/>:null}
     </section>
   );
 }
@@ -1277,7 +1292,7 @@ function RelatedProductGroupsCard({
   const cardSubtitle =
     kind === 'service'
       ? 'Các nhóm sản phẩm này sẽ hiển thị trên trang chi tiết dịch vụ public nếu chúng đang public hợp lệ.'
-      : 'Chỉ gắn nhóm phù hợp với phạm vi dự án. Website hiển thị nhóm đã liên kết, không xác nhận SKU cụ thể.';
+      : 'Chỉ gắn nhóm phù hợp với phạm vi dự án. Website hiển thị nhóm đã liên kết, không xác nhận model cụ thể.';
   const unavailableProductGroups = Object.fromEntries(
     groups.flatMap((group) => {
       const productGroup = relationProductGroup(group);

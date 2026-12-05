@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Download, type Locator, type Page } from '@playwright/test';
 import ExcelJS from 'exceljs';
 import fs from 'node:fs/promises';
+import { getQaAuth } from './qaAuth';
 
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ||
@@ -8,8 +9,6 @@ const API_BASE_URL = (
   'http://localhost:4000'
 ).replace(/\/$/, '');
 const ADMIN_BASE_URL = (process.env.ADMIN_BASE_URL || 'http://localhost:3001').replace(/\/$/, '');
-const ADMIN_EMAIL = process.env.ADMIN_QA_EMAIL || 'admin@songthanh.local';
-const ADMIN_PASSWORD = process.env.ADMIN_QA_PASSWORD || 'ChangeMe123!';
 const ADMIN_BASE_PATH = normalizeAdminBasePath(process.env.ADMIN_BASE_PATH || '/admin');
 const STORAGE_KEY = 'song-thanh-admin-auth';
 const EXPORT_PANEL = '[data-import-export-panel="true"]';
@@ -345,7 +344,9 @@ test('EXP-16: no matching product data shows an action error and does not downlo
   const downloadPromise = waitForNoDownload(page);
   await page.locator(EXPORT_SUBMIT).click();
 
-  await expect(page.locator('[data-error-message-panel="true"]')).toBeVisible();
+  const actionError = page.getByLabel('Thông báo thao tác').getByRole('alert');
+  await expect(actionError).toBeVisible();
+  await expect(actionError).toContainText(/không|chưa/i);
   await expect(downloadPromise).resolves.toBeNull();
   expect(calls.some((call) => call.pathname === '/song-thanh/product-groups')).toBe(true);
   assertNoForbiddenExportCalls(calls);
@@ -372,7 +373,9 @@ test('EXP-17: API read failure shows an error and blocks partial download', asyn
   const downloadPromise = waitForNoDownload(page);
   await page.locator(EXPORT_SUBMIT).click();
 
-  await expect(page.locator('[data-error-message-panel="true"]')).toBeVisible();
+  const actionError = page.getByLabel('Thông báo thao tác').getByRole('alert');
+  await expect(actionError).toBeVisible();
+  await expect(actionError).toContainText(/lỗi|không|chưa/i);
   await expect(downloadPromise).resolves.toBeNull();
   assertNoForbiddenExportCalls(calls);
 });
@@ -530,17 +533,7 @@ async function seedAuth(page: Page, auth: AdminSession) {
 }
 
 async function login(request: APIRequestContext) {
-  const response = await request.post(`${API_BASE_URL}/auth/login`, {
-    headers: { 'X-Forwarded-For': '192.0.2.80' },
-    data: {
-      email: ADMIN_EMAIL,
-      password: ADMIN_PASSWORD
-    }
-  });
-  expect(response.ok(), `Login failed with HTTP ${response.status()}`).toBe(true);
-  const payload = await response.json();
-  expect(payload.ok).toBe(true);
-  return payload.data as AdminSession;
+  return getQaAuth(request, API_BASE_URL);
 }
 
 async function buildExportFixture(request: APIRequestContext, auth: AdminSession): Promise<ExportFixture> {

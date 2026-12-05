@@ -12,6 +12,7 @@ import {
   CreateProductHighlightSpecDto,
   ProductGroupListQueryDto,
   ProductGroupVersionDto,
+  ProductRevisionDecisionDto,
   ProductHighlightSpecQueryDto,
   ProductHighlightSpecSuggestionsQueryDto,
   ReorderProductHighlightSpecsDto,
@@ -20,11 +21,23 @@ import {
   UpdateProductHighlightSpecDto
 } from './product-group.dto';
 import { ProductGroupService } from './product-group.service';
+import { ProductRevisionService } from './productRevision.service';
+import {ProductChildVersionDto} from './productChildRevision.dto';
 
 @Controller('song-thanh/product-groups')
 @UseGuards(AuthGuard, PermissionGuard, WorkflowApprovalGuard)
 export class ProductGroupController {
-  constructor(private readonly productGroupService: ProductGroupService) {}
+  constructor(private readonly productGroupService: ProductGroupService, private readonly revisions: ProductRevisionService) {}
+
+  @Get(':id/revisions')
+  @RequirePermissions('product_group.read')
+  revisionsList(@Param('id') id: string,@CurrentUser() user:CurrentUserContext) { return this.revisions.list(id,user.id); }
+
+  @Post(':id/revisions/:revisionId/decision')
+  @RequirePermissions('product_group.read', 'product_group.update')
+  decideRevision(@Param('id') id: string, @Param('revisionId') revisionId: string, @Body() body: ProductRevisionDecisionDto, @CurrentUser() user: CurrentUserContext) {
+    return this.revisions.decide(id, revisionId, user.id, body.decision, body.reason);
+  }
 
   @Get()
   @RequirePermissions('product_group.read')
@@ -60,18 +73,20 @@ export class ProductGroupController {
   @RequirePermissions('product_group.read')
   listProductHighlightSpecs(
     @Param('id') id: string,
-    @Query() query: ProductHighlightSpecQueryDto
+    @Query() query: ProductHighlightSpecQueryDto,
+    @CurrentUser() user:CurrentUserContext
   ) {
-    return this.productGroupService.listProductHighlightSpecs(id, query);
+    return this.productGroupService.listProductHighlightSpecs(id, query,user.id);
   }
 
   @Get(':id/highlight-spec-suggestions')
   @RequirePermissions('product_group.read')
   listProductHighlightSpecSuggestions(
     @Param('id') id: string,
-    @Query() query: ProductHighlightSpecSuggestionsQueryDto
+    @Query() query: ProductHighlightSpecSuggestionsQueryDto,
+    @CurrentUser() user:CurrentUserContext
   ) {
-    return this.productGroupService.listProductHighlightSpecSuggestions(id, query);
+    return this.productGroupService.listProductHighlightSpecSuggestions(id, query,user.id);
   }
 
   @Post(':id/highlight-specs')
@@ -112,15 +127,16 @@ export class ProductGroupController {
   archiveProductHighlightSpec(
     @Param('id') id: string,
     @Param('highlightId') highlightId: string,
-    @CurrentUser() currentUser: CurrentUserContext | null
+    @CurrentUser() currentUser: CurrentUserContext | null,
+    @Body() body:ProductChildVersionDto
   ) {
-    return this.productGroupService.archiveProductHighlightSpec(id, highlightId, currentUser);
+    return this.productGroupService.archiveProductHighlightSpec(id, highlightId, currentUser,body);
   }
 
   @Get(':id/images')
   @RequirePermissions('product_group.read')
-  listProductImages(@Param('id') id: string) {
-    return this.productGroupService.listProductImages(id);
+  listProductImages(@Param('id') id: string,@CurrentUser() user:CurrentUserContext) {
+    return this.productGroupService.listProductImages(id,user.id);
   }
 
   @Put(':id/images')

@@ -279,7 +279,7 @@ export function ImportBlockerExplorer({
               value={query}
               maxLength={255}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Tìm theo tên dòng, mã sản phẩm, SKU hoặc mã định danh từ file"
+              placeholder="Tìm theo tên dòng, mã model hoặc mã định danh từ file"
             />
           </Field>
           <Field label="Nhóm vấn đề">
@@ -359,7 +359,6 @@ function ImportBlockerRow({
   const [submitError, setSubmitError] = useState('');
   const [variantForm, setVariantForm] = useState({
     externalCode: '',
-    sku: '',
     modelCode: ''
   });
   const [groupForm, setGroupForm] = useState({
@@ -389,7 +388,6 @@ function ImportBlockerRow({
         const item = asRecord(response.item);
         setVariantForm({
           externalCode: typeof item.external_code === 'string' ? item.external_code : '',
-          sku: typeof item.sku === 'string' ? item.sku : '',
           modelCode: typeof item.model_code === 'string' ? item.model_code : ''
         });
       } else if (isGroupEdit) {
@@ -441,7 +439,6 @@ function ImportBlockerRow({
             {
               id: blocker.entityId,
               external_code: normalizeEditableValue(variantForm.externalCode),
-              sku: normalizeEditableValue(variantForm.sku),
               model_code: normalizeEditableValue(variantForm.modelCode)
             }
           ]
@@ -579,18 +576,6 @@ function ImportBlockerRow({
                             }))
                           }
                           placeholder="Nhập mã liên kết nếu cần"
-                        />
-                      </Field>
-                      <Field label="SKU">
-                        <Input
-                          value={variantForm.sku}
-                          onChange={(event) =>
-                            setVariantForm((current) => ({
-                              ...current,
-                              sku: event.target.value
-                            }))
-                          }
-                          placeholder="Nhập SKU"
                         />
                       </Field>
                       <Field label="Mã sản phẩm">

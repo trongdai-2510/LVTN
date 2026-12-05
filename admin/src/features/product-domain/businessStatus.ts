@@ -32,7 +32,7 @@ export function getProductVariantParentPublishIssue(record: RecordMap): string |
 export function optimisticVersionPayload(
   kind: BusinessKind,
   record?: RecordMap
-): { expected_updated_at?: string } {
+): { expected_updated_at?: string;expected_fingerprint?:string } {
   if (
     kind !== 'productGroup' &&
     kind !== 'productVariant' &&
@@ -41,7 +41,7 @@ export function optimisticVersionPayload(
     return {};
   }
   const updatedAt = record?.updated_at;
-  return updatedAt ? { expected_updated_at: String(updatedAt) } : {};
+  return {...(updatedAt ? { expected_updated_at: String(updatedAt) } : {}),...(kind==='productVariant'&&typeof record?.edit_fingerprint==='string'?{expected_fingerprint:record.edit_fingerprint}:{})};
 }
 
 export function buildDisplayStatusPayload(action: DisplayStatusAction) {

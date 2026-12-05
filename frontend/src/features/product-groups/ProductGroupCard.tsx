@@ -6,6 +6,7 @@ import Link from 'next/link';
 
 import { Button } from '@/components/ui/Button';
 import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
+import { ComparisonAction } from '@/features/product-comparison/ComparisonAction';
 import { resolvePublicFileSource } from '@/lib/public-file';
 import type { PublicProductGroupListItem } from '@/types/contracts/public-product-groups';
 import { ProductCodeSummary } from './ProductCodeSummary';
@@ -150,11 +151,11 @@ export function ProductGroupCard({
         ].join(' ')} href={detailHref}>
           <Heading
             className={[
-              'line-clamp-2 font-display font-semibold text-secondary transition group-hover/card:text-primary',
+              'break-words [overflow-wrap:anywhere] font-display font-semibold text-secondary transition group-hover/card:text-primary',
               compact
                 ? 'min-h-[44px] text-[16px] leading-[22px] sm:text-[17px] sm:leading-[23px]'
                 : 'min-h-[52px] text-[18px] leading-[26px] sm:text-[19px]',
-              mobileRow ? 'max-sm:line-clamp-3 max-sm:text-[15px] max-sm:leading-[21px]' : ''
+              mobileRow ? 'max-sm:text-[15px] max-sm:leading-[21px]' : ''
             ].join(' ')}
           >
             {productGroup.name}
@@ -217,6 +218,7 @@ export function ProductGroupCard({
           )}
 
           <ProductPrice summary={productGroup.public_price_summary} />
+          <ComparisonAction group={productGroup}/>
 
           <div
             className={

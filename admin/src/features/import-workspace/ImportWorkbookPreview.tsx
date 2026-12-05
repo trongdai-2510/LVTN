@@ -11,12 +11,12 @@ const ROLE_LABELS: Record<string, string> = {
   category_main_column: 'Danh mục chính',
   category_sub_column: 'Danh mục con',
   product_group_column: 'Nhóm sản phẩm',
-  product_variant_column: 'Biến thể / SKU',
+  product_variant_column: 'Biến thể',
   brand_column: 'Thương hiệu',
   short_description_column: 'Mô tả ngắn',
   group_external_code_column: 'Mã nhóm chung',
   variant_external_code_column: 'Mã liên kết riêng',
-  sku_column: 'SKU',
+  sku_column: 'Mã nguồn kế thừa',
   model_code_column: 'Mã sản phẩm',
   public_price_column: 'Giá công khai'
 };

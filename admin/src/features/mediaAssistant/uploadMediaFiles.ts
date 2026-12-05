@@ -14,14 +14,6 @@ export interface MediaUploadResult {
   aiStatus: LocalAiStatus | null;
 }
 
-export function initialMediaReads(items: MediaBatchDetail['items'], addedItemIds: readonly string[], limit = 2) {
-  const added = new Set(addedItemIds);
-  return items.filter((item) => added.has(item.id) && ['pending', 'suggested', 'unmatched'].includes(item.status)
-    && !item.local_analysis && item.mime_type !== 'image/svg+xml')
-    .sort((left, right) => Number(left.candidates.length === 1) - Number(right.candidates.length === 1))
-    .slice(0, limit);
-}
-
 export async function uploadMediaFiles(input: {
   files: File[];
   currentBatch: MediaBatchDetail | null;
@@ -90,22 +82,8 @@ export async function uploadMediaFiles(input: {
   if (!activeBatch.batch.import_batch_id) {
     onProgress?.('Đang tìm sản phẩm từ mã trong tên file và thư mục…');
     try {
-      let analyzed = await apiClient.post<MediaBatchDetail>(`${batchEndpoint}/${activeBatch.batch.id}/analyze`);
+      const analyzed = await apiClient.post<MediaBatchDetail>(`${batchEndpoint}/${activeBatch.batch.id}/analyze`);
       onDetail?.(analyzed);
-      aiStatus = await apiClient.get<LocalAiStatus>(`${batchEndpoint}/local-ai/status`);
-      if (aiStatus.available) {
-        const toRead = initialMediaReads(analyzed.items, addedItemIds);
-        for (const [index, item] of toRead.entries()) {
-          onProgress?.(`Robot đang đọc nội dung ${index + 1}/${toRead.length}: ${item.source_path}`);
-          try {
-            analyzed = await apiClient.post<MediaBatchDetail>(`${batchEndpoint}/${activeBatch.batch.id}/items/${item.id}/analyze-local`);
-            aiRead += 1;
-            onDetail?.(analyzed);
-          } catch (cause) {
-            failures.push(`${item.source_path}: robot chưa đọc được (${cause instanceof Error ? cause.message : 'lỗi phân tích'})`);
-          }
-        }
-      }
       matched = analyzed.items.filter((item) => addedItemIds.includes(item.id) && item.candidates.length === 1).length;
     } catch (cause) {
       failures.push(`chưa đối chiếu tự động (${cause instanceof Error ? cause.message : 'lỗi phân tích'})`);

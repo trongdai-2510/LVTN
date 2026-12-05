@@ -104,7 +104,7 @@ export function ProductGroupFilterToolbar({
             className="pl-9"
             value={draftValue}
             onChange={(event) => setDraftValue(event.target.value)}
-            placeholder="Tìm tên sản phẩm, mã hoặc SKU..."
+            placeholder="Tìm tên sản phẩm hoặc mã model..."
           />
         </div>
 

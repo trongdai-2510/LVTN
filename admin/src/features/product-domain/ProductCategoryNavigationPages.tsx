@@ -58,6 +58,7 @@ export function ProductCategoryOverviewPage() {
   const archiveActions = useCategoryArchiveActions(() => setReloadKey((current) => current + 1));
   const [query, setQuery] = useState(routeQuery);
   const [expandedRoots, setExpandedRoots] = useState<Set<string>>(() => new Set());
+  const [treePage,setTreePage]=useState(1);
   const [filters, setFilters] = useState<CategoryFilterState>(() =>
     defaultCategoryFilters()
   );
@@ -98,6 +99,8 @@ export function ProductCategoryOverviewPage() {
       })
       .filter((node): node is TreeNode => Boolean(node));
   }, [childrenByParent, filters, query, roots]);
+  const treePageSize=8,treePageCount=Math.max(1,Math.ceil(treeNodes.length/treePageSize)),currentTreePage=Math.min(treePage,treePageCount),visibleTreeNodes=treeNodes.slice((currentTreePage-1)*treePageSize,currentTreePage*treePageSize);
+  useEffect(()=>setTreePage(1),[query,filters]);
 
   useEffect(() => {
     if (!query.trim()) return;
@@ -268,7 +271,7 @@ export function ProductCategoryOverviewPage() {
           </div>
         ) : (
           <div className="space-y-4 p-4" data-product-category-tree="true">
-            {treeNodes.map(({ root, children: rootChildren }) => {
+            {visibleTreeNodes.map(({ root, children: rootChildren }) => {
               const rootId = String(root.id ?? '');
               const expanded = expandedRoots.has(rootId);
               const rootName = formatValue(root.name);
@@ -276,6 +279,7 @@ export function ProductCategoryOverviewPage() {
                 <article
                   key={rootId}
                   data-category-branch="true"
+                  data-category-root-id={rootId}
                   data-category-expanded={expanded ? 'true' : 'false'}
                   className="overflow-visible rounded-sm border border-border bg-panel"
                 >
@@ -372,6 +376,7 @@ export function ProductCategoryOverviewPage() {
                 </article>
               );
             })}
+            {treePageCount>1&&<nav aria-label="Trang cây danh mục" className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-sm text-muted-foreground">{treeNodes.length} danh mục chính · Trang {currentTreePage} / {treePageCount}</p><div className="flex gap-2"><Button type="button" variant="secondary" disabled={currentTreePage===1} onClick={()=>setTreePage(currentTreePage-1)}>Trang trước</Button><Button type="button" variant="secondary" disabled={currentTreePage===treePageCount} onClick={()=>setTreePage(currentTreePage+1)}>Trang sau</Button></div></nav>}
           </div>
         )}
       </Card>

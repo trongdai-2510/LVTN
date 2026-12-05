@@ -1,5 +1,10 @@
+import {assertProjectPublishReadiness} from './project-publication';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
+import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
+import {reopenPublishedContentAfterMajorEdit} from '../../common/workflow/public-content-review';
+import {authorizeContentOperation,authorizeContentChildOperation,recordContentTransitions,assertContentWriteVersion} from '../operations/contentEvents';
+
 
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
@@ -85,6 +90,7 @@ export class ProjectRepository {
   async findById(id: string): Promise<ProjectRecord | null> {
     const row = await this.knexService.db<ProjectRecord>(PROJECT_TABLE)
       .select(
+        this.knexService.db.raw(`to_char(updated_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as write_version`),
         'id',
         'title',
         'slug',
@@ -155,6 +161,8 @@ export class ProjectRepository {
     actorId: number
   ): Promise<ProjectRecord> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'create',input,'project');
+      assertProjectPublishReadiness(input);
       const [row] = await trx<ProjectRecord>(PROJECT_TABLE)
         .insert({
           title: input.title,
@@ -178,6 +186,7 @@ export class ProjectRepository {
       await this.syncFileUsage(trx, row.id, PROJECT_IMAGE_FIELD_NAME, null, row.image_file_id);
       await this.syncFileUsage(trx, row.id, PROJECT_OG_IMAGE_FIELD_NAME, null, row.seo_og_image_file_id);
       await this.syncContentHtmlFileUsage(trx, row.id, null, row.content_html);
+      await recordContentTransitions(trx,row.id,actor.id,null,'project');
       return row;
     });
   }
@@ -185,14 +194,21 @@ export class ProjectRepository {
   async update(
     id: string,
     input: ProjectMutationInput,
-    actorId: number
+    actorId: number,
+    expectedUpdatedAt?: string
   ): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'update',input,'project');
       const existing = await trx<ProjectRecord>(PROJECT_TABLE)
         .where({ id })
         .forUpdate()
         .first();
       if (!existing) return;
+      if(existing.deleted_at)throw new AppError({code:'CONTENT_ARCHIVED',message:'Nội dung đã được lưu trữ. Hãy tải lại dữ liệu mới.',statusCode:409});
+      await assertContentWriteVersion(trx,'project',id,expectedUpdatedAt);
+      input={...input};
+      reopenPublishedContentAfterMajorEdit(existing,input,["title","slug","location","project_year","client_name","description","content_html","image_file_id"],hasPrivilegedWorkflowAuthority(actor));
+      assertProjectPublishReadiness({...existing,...input});
       const nextImageId = typeof input.image_file_id === 'undefined' ? existing.image_file_id : input.image_file_id;
       const nextOgImageId =
         typeof input.seo_og_image_file_id === 'undefined' ? existing.seo_og_image_file_id : input.seo_og_image_file_id;
@@ -226,11 +242,13 @@ export class ProjectRepository {
       await this.syncFileUsage(trx, id, PROJECT_IMAGE_FIELD_NAME, existing.image_file_id, nextImageId ?? null);
       await this.syncFileUsage(trx, id, PROJECT_OG_IMAGE_FIELD_NAME, existing.seo_og_image_file_id, nextOgImageId ?? null);
       await this.syncContentHtmlFileUsage(trx, id, existing.content_html, nextContentHtml ?? null);
+      await recordContentTransitions(trx,id,actor.id,existing,'project');
     });
   }
 
   async archive(id: string, actorId: number): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'archive',{},'project');
       const existing = await trx<ProjectRecord>(PROJECT_TABLE)
         .where({ id })
         .forUpdate()
@@ -242,11 +260,13 @@ export class ProjectRepository {
       await this.syncFileUsage(trx, id, PROJECT_IMAGE_FIELD_NAME, existing?.image_file_id ?? null, null);
       await this.syncFileUsage(trx, id, PROJECT_OG_IMAGE_FIELD_NAME, existing?.seo_og_image_file_id ?? null, null);
       await this.syncContentHtmlFileUsage(trx, id, existing?.content_html ?? null, null);
+      if(existing)await recordContentTransitions(trx,id,actor.id,existing,'project');
     });
   }
 
   async restore(id: string, actorId: number): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'restore',{},'project');
       const existing = await trx<ProjectRecord>(PROJECT_TABLE)
         .where({ id })
         .forUpdate()
@@ -258,6 +278,7 @@ export class ProjectRepository {
       await this.syncFileUsage(trx, id, PROJECT_IMAGE_FIELD_NAME, null, existing?.image_file_id ?? null);
       await this.syncFileUsage(trx, id, PROJECT_OG_IMAGE_FIELD_NAME, null, existing?.seo_og_image_file_id ?? null);
       await this.syncContentHtmlFileUsage(trx, id, null, existing?.content_html ?? null);
+      if(existing)await recordContentTransitions(trx,id,actor.id,existing,'project');
     });
   }
 
@@ -355,10 +376,10 @@ export class ProjectRepository {
     projectId: string,
     input: Required<Pick<ProjectGalleryMutationInput, 'file_id' | 'sort_order'>> &
       ProjectGalleryMutationInput,
-    actorId: number,
-    reopenReview = false
+    actorId: number
   ): Promise<ProjectGalleryRecord> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_gallery.create');
       const project = await this.lockEditableProject(trx, projectId);
       const [row] = await trx<ProjectGalleryRecord>(PROJECT_GALLERY_TABLE)
         .insert({
@@ -377,17 +398,18 @@ export class ProjectRepository {
         row.file_id,
         PROJECT_GALLERY_FILE_USAGE_ENTITY_TYPE
       );
-      await this.reopenProjectReview(trx, project, reopenReview);
+      await this.reopenProjectReview(trx, project, actor);
       return row;
     });
   }
 
-  async updateGalleryItem(projectId: string, galleryId: string, input: ProjectGalleryMutationInput, reopenReview = false): Promise<boolean> {
+  async updateGalleryItem(projectId: string, galleryId: string, input: ProjectGalleryMutationInput, actorId: number): Promise<boolean> {
     const patch: Record<string, unknown> = {};
     if (typeof input.alt_text !== 'undefined') patch.alt_text = input.alt_text;
     if (typeof input.sort_order !== 'undefined') patch.sort_order = input.sort_order;
-    if (Object.keys(patch).length === 0) return true;
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_gallery.update');
+      if (Object.keys(patch).length === 0) return true;
       const project = await this.lockEditableProject(trx, projectId);
       const current = await trx(PROJECT_GALLERY_TABLE)
         .where({ id: galleryId, project_id: projectId })
@@ -395,14 +417,15 @@ export class ProjectRepository {
       if (!current) return false;
       if (Object.entries(patch).some(([key, value]) => current[key] !== value)) {
         await trx(PROJECT_GALLERY_TABLE).where({ id: galleryId }).update(patch);
-        await this.reopenProjectReview(trx, project, reopenReview);
+        await this.reopenProjectReview(trx, project, actor);
       }
       return true;
     });
   }
 
-  async archiveGalleryItem(projectId: string, galleryId: string, reopenReview = false): Promise<boolean> {
+  async archiveGalleryItem(projectId: string, galleryId: string, actorId: number): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_gallery.archive');
       const project = await this.lockEditableProject(trx, projectId);
       const existing = await trx<ProjectGalleryRecord>(PROJECT_GALLERY_TABLE)
         .where({ id: galleryId, project_id: projectId })
@@ -421,14 +444,15 @@ export class ProjectRepository {
           null,
           PROJECT_GALLERY_FILE_USAGE_ENTITY_TYPE
         );
-        await this.reopenProjectReview(trx, project, reopenReview);
+        await this.reopenProjectReview(trx, project, actor);
       }
       return updated > 0;
     });
   }
 
-  async restoreGalleryItem(projectId: string, galleryId: string, reopenReview = false): Promise<boolean> {
+  async restoreGalleryItem(projectId: string, galleryId: string, actorId: number): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_gallery.restore');
       const project = await this.lockEditableProject(trx, projectId);
       const existing = await trx<ProjectGalleryRecord>(PROJECT_GALLERY_TABLE)
         .where({ id: galleryId, project_id: projectId })
@@ -447,14 +471,15 @@ export class ProjectRepository {
           existing?.file_id ?? null,
           PROJECT_GALLERY_FILE_USAGE_ENTITY_TYPE
         );
-        await this.reopenProjectReview(trx, project, reopenReview);
+        await this.reopenProjectReview(trx, project, actor);
       }
       return updated > 0;
     });
   }
 
-  async reorderGalleryItems(projectId: string, items: ProjectGalleryReorderInput[], reopenReview = false): Promise<void> {
+  async reorderGalleryItems(projectId: string, items: ProjectGalleryReorderInput[], actorId: number): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_gallery.update');
       const project = await this.lockEditableProject(trx, projectId);
       let changed = false;
       for (const item of items) {
@@ -465,7 +490,7 @@ export class ProjectRepository {
           .update({ sort_order: item.sort_order });
         changed ||= count > 0;
       }
-      if (changed) await this.reopenProjectReview(trx, project, reopenReview);
+      if (changed) await this.reopenProjectReview(trx, project, actor);
     });
   }
 
@@ -530,10 +555,10 @@ export class ProjectRepository {
   async attachProductGroup(
     projectId: string,
     productGroupId: string,
-    actorId: number,
-    reopenReview = false
+    actorId: number
   ): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_product_group.update');
       const project = await this.lockEditableProject(trx, projectId);
       await lockUsableProductGroupForChildMutation(trx, productGroupId);
       await trx(PROJECT_PRODUCT_GROUP_TABLE).insert({
@@ -541,30 +566,32 @@ export class ProjectRepository {
         product_group_id: productGroupId,
         created_by: actorId
       });
-      await this.reopenProjectReview(trx, project, reopenReview);
+      await this.reopenProjectReview(trx, project, actor);
     });
   }
 
-  async detachProductGroup(projectId: string, productGroupId: string, reopenReview = false): Promise<boolean> {
+  async detachProductGroup(projectId: string, productGroupId: string, actorId: number): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_product_group.update');
       const project = await this.lockEditableProject(trx, projectId);
       const count = await trx(PROJECT_PRODUCT_GROUP_TABLE)
         .where({ project_id: projectId, product_group_id: productGroupId })
         .whereNull('deleted_at').update({ deleted_at: trx.fn.now() });
-      if (count) await this.reopenProjectReview(trx, project, reopenReview);
+      if (count) await this.reopenProjectReview(trx, project, actor);
       return count > 0;
     });
   }
 
-  async restoreProductGroup(projectId: string, productGroupId: string, reopenReview = false): Promise<boolean> {
+  async restoreProductGroup(projectId: string, productGroupId: string, actorId: number): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'project','project_product_group.update');
       const project = await this.lockEditableProject(trx, projectId);
       await lockUsableProductGroupForChildMutation(trx, productGroupId);
       const count = await trx(PROJECT_PRODUCT_GROUP_TABLE)
         .where({ project_id: projectId, product_group_id: productGroupId })
         .whereNotNull('deleted_at')
         .update({ deleted_at: null });
-      if (count) await this.reopenProjectReview(trx, project, reopenReview);
+      if (count) await this.reopenProjectReview(trx, project, actor);
       return count > 0;
     });
   }
@@ -579,12 +606,13 @@ export class ProjectRepository {
     return project;
   }
 
-  private async reopenProjectReview(trx: Knex.Transaction, project: ProjectRecord, requested: boolean): Promise<void> {
-    if (!requested || project.review_status !== 'approved' || project.publish_status !== 'published') return;
+  private async reopenProjectReview(trx: Knex.Transaction, project: ProjectRecord, actor: Awaited<ReturnType<typeof authorizeContentChildOperation>>): Promise<void> {
+    const reopen=!hasPrivilegedWorkflowAuthority(actor)&&project.review_status==='approved'&&project.publish_status==='published';
     await trx(PROJECT_TABLE).where({ id: project.id }).update({
-      review_status: 'pending_review', publish_status: 'unpublished', approved_by: null,
-      updated_at: trx.fn.now()
+      ...(reopen?{review_status:'pending_review',publish_status:'unpublished',approved_by:null}:{}),
+      updated_by: actor.logic_user_id, updated_at: trx.fn.now()
     });
+    await recordContentTransitions(trx,project.id,actor.id,project,'project');
   }
 
   private async syncFileUsage(

@@ -1,5 +1,9 @@
+import {assertPageContentPublishReadiness} from './page-content-publication';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
+import {authorizeContentOperation,recordContentTransitions} from '../operations/contentEvents';
+import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
+import {reopenPublishedContentAfterMajorEdit} from '../../common/workflow/public-content-review';
 
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
@@ -164,6 +168,8 @@ export class PageContentRepository {
     actorId: number
   ): Promise<PageContentRecord> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'create',input);
+      assertPageContentPublishReadiness(input);
       await this.lockActiveNewsCategory(
         trx,
         input.content_type ?? 'page',
@@ -201,6 +207,7 @@ export class PageContentRepository {
         { blocks: [] },
         row.extra_blocks
       );
+      await recordContentTransitions(trx,row.id,actor.id,null);
       return row;
     });
   }
@@ -212,6 +219,7 @@ export class PageContentRepository {
     expectedUpdatedAt?: string
   ): Promise<PageContentWriteOutcome> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'update',input);
       const existing = await trx<PageContentRecord>(PAGE_CONTENT_TABLE)
         .where({ id })
         .forUpdate()
@@ -221,6 +229,9 @@ export class PageContentRepository {
       if (isStaleWrite(existing.updated_at, expectedUpdatedAt)) {
         return { status: 'stale', current_updated_at: existing.updated_at };
       }
+      input={...input};
+      reopenPublishedContentAfterMajorEdit(existing,input,['title','slug','content_type','excerpt','content_html','featured_image_file_id','news_category_id','published_at','is_featured','extra_blocks'],hasPrivilegedWorkflowAuthority(actor));
+      assertPageContentPublishReadiness({...existing,...input});
       const nextFeatured = typeof input.featured_image_file_id === 'undefined' ? existing.featured_image_file_id : input.featured_image_file_id;
       const nextOg = typeof input.seo_og_image_file_id === 'undefined' ? existing.seo_og_image_file_id : input.seo_og_image_file_id;
       const nextContentHtml =
@@ -269,6 +280,7 @@ export class PageContentRepository {
         existing.extra_blocks,
         nextExtraBlocks
       );
+      await recordContentTransitions(trx,id,actor.id,existing);
       return { status: 'updated' };
     });
   }
@@ -279,6 +291,7 @@ export class PageContentRepository {
     expectedUpdatedAt?: string
   ): Promise<PageContentWriteOutcome> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'archive');
       const existing = await trx<PageContentRecord>(PAGE_CONTENT_TABLE)
         .where({ id })
         .forUpdate()
@@ -303,6 +316,7 @@ export class PageContentRepository {
         existing?.extra_blocks ?? { blocks: [] },
         { blocks: [] }
       );
+      await recordContentTransitions(trx,id,actor.id,existing);
       return { status: 'updated' };
     });
   }
@@ -313,6 +327,7 @@ export class PageContentRepository {
     expectedUpdatedAt?: string
   ): Promise<PageContentWriteOutcome> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'restore');
       const existing = await trx<PageContentRecord>(PAGE_CONTENT_TABLE)
         .where({ id })
         .forUpdate()
@@ -343,6 +358,7 @@ export class PageContentRepository {
         { blocks: [] },
         existing?.extra_blocks ?? { blocks: [] }
       );
+      await recordContentTransitions(trx,id,actor.id,existing);
       return { status: 'updated' };
     });
   }

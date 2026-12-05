@@ -1,5 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
+import {authorizeEffectiveActor} from '../../common/permissions/effective-access';
+import type {CurrentUser} from '../../common/auth/auth.types';
 
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
@@ -14,6 +16,8 @@ import {
   lockUsableProductGroupForChildMutation
 } from '../product-group/productGroupTransactionGuard';
 import { syncVariantGroupReferences } from './variantGroupReferences';
+import { readProductChildContext, mutateProductChild, type ProductChildSource } from '../product-group/productChildRevision';
+import type { ChildRevisionScope, ProductChildEdit } from '../product-group/productChildRevisionPolicy';
 import {
   FILE_METADATA_TABLE,
   FILE_USAGE_TABLE,
@@ -60,6 +64,32 @@ export type ProductVariantWriteOutcome =
 @Injectable()
 export class ProductVariantRepository {
   constructor(private readonly knexService: KnexService) {}
+
+  async withAuthorizedEdit<T>(id:string,actorId:string,destinationId:string|undefined,edit:(trx:Knex.Transaction,repository:ProductVariantRepository,source:ProductChildSource,actor:CurrentUser)=>Promise<T>) {
+    return this.knexService.db.transaction(async trx=>{
+      const actor=await authorizeEffectiveActor(trx,actorId,['product_variant.read','product_variant.update']);
+      const candidate=await trx(PRODUCT_VARIANT_TABLE).where({id}).first('product_group_id');
+      if(!candidate)throw new AppError({code:ErrorCodes.NOT_FOUND,message:'Product variant was not found.',statusCode:404});
+      const parents=[...new Set([candidate.product_group_id,destinationId].filter((value):value is string=>typeof value==='string'))].sort();
+      await trx(PRODUCT_GROUP_TABLE).whereIn('id',parents).orderBy('id').forUpdate().select('id');
+      const {loadProductChildSource}=await import('../product-group/productChildRevision');
+      const source=await loadProductChildSource(trx,candidate.product_group_id,'variant',id);
+      return edit(trx,new ProductVariantRepository({db:trx} as unknown as KnexService),source,actor);
+    });
+  }
+
+  async readChildContext<T>(id:string,scope:ChildRevisionScope,read:(repository:ProductVariantRepository,source:ProductChildSource,fingerprint:string)=>Promise<T>):Promise<T> {
+    const current=await this.findById(id);
+    if(!current)throw new AppError({code:ErrorCodes.NOT_FOUND,message:'Product variant was not found.',statusCode:404});
+    return readProductChildContext(this.knexService.db,current.product_group_id,scope,id,async(trx,source,fingerprint)=>read(new ProductVariantRepository({db:trx} as unknown as KnexService),source,fingerprint));
+  }
+
+  async mutateChild<T>(id:string,actorId:string,edit:ProductChildEdit,expectedFingerprint:string|undefined,apply:(repository:ProductVariantRepository)=>Promise<T>) {
+    const current=await this.findById(id);
+    if(!current)throw new AppError({code:ErrorCodes.NOT_FOUND,message:'Product variant was not found.',statusCode:404});
+    if(edit.variant_id?.toLowerCase()!==id.toLowerCase())throw new AppError({code:ErrorCodes.VALIDATION_ERROR,message:'Variant revision target does not match the request.',statusCode:400});
+    return mutateProductChild(this.knexService.db,{group_id:current.product_group_id,actor_id:actorId,edit,expected_fingerprint:expectedFingerprint},async trx=>apply(new ProductVariantRepository({db:trx} as unknown as KnexService)));
+  }
 
   async list(params: {
     filters: ListFilters;
@@ -227,13 +257,20 @@ export class ProductVariantRepository {
     };
   }
 
-  async activeImageFileExists(fileId: string): Promise<boolean> {
-    const row = await this.knexService.db(FILE_METADATA_TABLE)
+  async activeImageFileExists(fileId: string,lock=false): Promise<boolean> {
+    const query = this.knexService.db(FILE_METADATA_TABLE)
       .where({ id: fileId })
       .whereNull('deleted_at')
       .whereRaw('mime_type LIKE ?', ['image/%'])
-      .first('id');
+      .select('id');
+    if(lock)query.forShare();const row=await query.first();
     return Boolean(row);
+  }
+
+  async lockVariantImageFiles(variantId:string,nextFileId:string|null){
+    const previousIds=await this.knexService.db(PRODUCT_IMAGE_TABLE).where({product_variant_id:variantId}).whereNull('deleted_at').pluck('file_id');
+    const ids=[...new Set([...previousIds,...(nextFileId?[nextFileId]:[])])].sort();
+    if(ids.length)await this.knexService.db(FILE_METADATA_TABLE).whereIn('id',ids).orderBy('id').forUpdate().select('id');
   }
 
   async create(
@@ -282,12 +319,20 @@ export class ProductVariantRepository {
     expectedUpdatedAt?: string
   ): Promise<ProductVariantWriteOutcome> {
     return this.knexService.db.transaction(async (trx) => {
+      // Match child revisions and gallery writes: all affected parents before
+      // the variant. Recheck membership after waiting; never lock a new parent
+      // behind an already locked variant if a concurrent move won the race.
+      const discovered=await trx(PRODUCT_VARIANT_TABLE).where({id}).first('product_group_id');
+      if(!discovered)return{status:'not_found'};
+      const groupIds=[...new Set([discovered.product_group_id,input.product_group_id].filter((value):value is string=>typeof value==='string'))].sort();
+      await trx(PRODUCT_GROUP_TABLE).whereIn('id',groupIds).orderBy('id').forUpdate().select('id');
       const existing = await trx<ProductVariantRecord>(PRODUCT_VARIANT_TABLE)
         .where({ id })
         .forUpdate()
         .first();
       if (!existing) return { status: 'not_found' };
       if (existing.deleted_at) return { status: 'archived' };
+      if(existing.product_group_id!==discovered.product_group_id)return{status:'stale',current_updated_at:existing.updated_at};
       if (isStaleWrite(existing.updated_at, expectedUpdatedAt)) {
         return { status: 'stale', current_updated_at: existing.updated_at };
       }
@@ -367,6 +412,7 @@ export class ProductVariantRepository {
       imageFileId: string | null;
     }
   ): Promise<void> {
+    await new ProductVariantRepository({db:trx}as unknown as KnexService).lockVariantImageFiles(input.productVariantId,input.imageFileId);
     const current = await trx(PRODUCT_IMAGE_TABLE)
       .where({ product_variant_id: input.productVariantId })
       .whereNull('deleted_at')

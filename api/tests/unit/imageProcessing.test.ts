@@ -17,3 +17,14 @@ test('processable uploads are converted to WebP instead of silently retaining th
   assert.equal(processed.mimeType, 'image/webp');
   assert.equal((await sharp(processed.buffer).metadata()).format, 'webp');
 });
+
+for (const extension of ['.jpg', '.jpeg', '.png', '.webp']) {
+  test(`invalid ${extension} upload never falls back to storing original bytes`, async () => {
+    await assert.rejects(processImageBuffer(Buffer.from('not an image'), extension), { code: 'VALIDATION_ERROR' });
+  });
+}
+
+test('an image payload cannot pretend to be a different declared image type', async () => {
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#dddddd' } }).png().toBuffer();
+  await assert.rejects(processImageBuffer(png, '.jpg'), { code: 'VALIDATION_ERROR' });
+});

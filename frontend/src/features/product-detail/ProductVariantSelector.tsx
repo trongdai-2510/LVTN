@@ -451,7 +451,7 @@ export function ProductVariantSelector({
                 onClick={() => onSelectVariant(item.variant.id)}
                 type="button"
               >
-                <span className="text-[11px] font-bold uppercase leading-4 tracking-[0.05em] text-primaryStrong">
+                <span className="break-all text-[11px] font-bold leading-4 tracking-[0.05em] text-primaryStrong">
                   {describeVariantCode(item.variant)}
                 </span>
                 <span className="mt-1 text-[14px] font-semibold leading-5 text-secondary">
@@ -521,7 +521,7 @@ export function ProductVariantSelector({
                   onClick={() => onSelectVariant(item.variant.id)}
                   type="button"
                 >
-                  <span className="text-[11px] font-bold uppercase leading-4 tracking-[0.05em] text-primaryStrong">
+                  <span className="break-all text-[11px] font-bold leading-4 tracking-[0.05em] text-primaryStrong">
                     {describeVariantCode(item.variant)}
                   </span>
                   <span className="mt-1 text-[14px] font-semibold leading-5 text-secondary">

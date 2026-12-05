@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ProductTools } from '@/features/product-comparison/ProductTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -701,6 +702,7 @@ export function ProductListingClient({
       <section className="border-b border-borderSoft/60 pb-20 pt-5 sm:pt-6">
         <Container size="wide">
           <div className="min-w-0 space-y-5 lg:space-y-6">
+              <ProductTools/>
               <div ref={controlsRef}>
               <ProductGroupFilters
                 categoryNav={<ProductCategoryNav

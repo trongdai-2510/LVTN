@@ -1400,6 +1400,9 @@ export class PublicService {
     body: CreatePublicQuoteRequestDto,
     requestMeta: PublicRequestMeta,
   ): Promise<PublicQuoteRequestCreateResponse> {
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      throw this.validationError('Vui lòng chọn ít nhất một sản phẩm để yêu cầu báo giá. Nếu cần tư vấn chung, hãy gửi Liên hệ.', { field: 'items', contact_path: '/lien-he' });
+    }
     const normalizedItems = (body.items ?? []).map((item, index) => {
       const quantityResult = normalizePublicQuoteQuantity(item);
       if (!quantityResult.ok) {

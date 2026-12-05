@@ -544,7 +544,7 @@ export function formatAdminError(
     return withTechnicalDetail(
       {
         title: 'Chưa thể xuất bản sản phẩm',
-        message: 'Sản phẩm cần ít nhất một thông số kỹ thuật chung hoặc của một biến thể/SKU.',
+        message: 'Sản phẩm cần ít nhất một thông số kỹ thuật chung hoặc của một biến thể.',
         suggestedAction: 'Thêm thông số kỹ thuật rồi xuất bản lại sản phẩm.'
       },
       normalized
@@ -642,10 +642,12 @@ export function formatAdminError(
         title: 'Mã định danh đã bị trùng',
         message:
           lowerMessage.includes('sku')
-            ? 'SKU này đã tồn tại. Hãy để trống để hệ thống tự tạo hoặc nhập SKU khác.'
+            ? 'Mã lưu trữ nội bộ bị trùng. Hệ thống chưa thể cấp mã cho bản ghi này.'
             : 'Mã định danh này đã tồn tại. Hãy nhập lại giá trị khác.',
         suggestedAction:
-          'Để trống SKU để hệ thống tự tạo hoặc chỉnh lại mã trùng rồi thử lưu lại.'
+          lowerMessage.includes('sku')
+            ? 'Tải lại và thử lưu lại. Nếu vẫn gặp lỗi, nhờ người quản trị kiểm tra mã lưu trữ; không đổi model hãng để xử lý lỗi này.'
+            : 'Đối chiếu bản ghi đã có hoặc chỉnh mã định danh rồi thử lưu lại.'
       },
       normalized
     );
@@ -914,7 +916,7 @@ function mapWebsiteContentError(
     );
   }
 
-  if (error.code === 'PAGE_CONTENT_VERSION_CONFLICT') {
+  if (error.code === 'PAGE_CONTENT_VERSION_CONFLICT' || error.code === 'CONTENT_VERSION_CONFLICT') {
     return withTechnicalDetail(
       {
         title: 'Nội dung đã được người khác cập nhật',

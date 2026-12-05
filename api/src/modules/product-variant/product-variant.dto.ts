@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer';
+import { ProductChildVersionDto } from '../product-group/productChildRevision.dto';
 import {
   ArrayMinSize,
   ArrayUnique,
@@ -142,7 +143,7 @@ export class CreateProductVariantDto {
   sort_order?: number;
 }
 
-export class UpdateProductVariantDto {
+export class UpdateProductVariantDto extends ProductChildVersionDto {
   @IsOptional()
   @IsISO8601()
   expected_updated_at?: string;
@@ -237,7 +238,7 @@ export class BulkUpdateProductVariantsDto {
   dry_run?: boolean;
 }
 
-export class CreateVariantAttributeDto {
+export class CreateVariantAttributeDto extends ProductChildVersionDto {
   @IsString()
   attribute_name!: string;
 
@@ -252,7 +253,7 @@ export class CreateVariantAttributeDto {
   display_order?: number;
 }
 
-export class UpdateVariantAttributeDto {
+export class UpdateVariantAttributeDto extends ProductChildVersionDto {
   @IsOptional()
   @IsString()
   attribute_name?: string;

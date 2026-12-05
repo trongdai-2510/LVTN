@@ -2,6 +2,7 @@ import { HttpStatus } from "@nestjs/common";
 import { AppError } from "../../common/errors/app-error";
 import { ErrorCodes } from "../../common/errors/error-codes";
 import type { PublicProductGroupListItem, PublicProductSpecFacetGroup } from "./public.types";
+import { parseCanonicalSpec } from '../technical-specs/canonicalSpecs';
 
 type PublicSpecFilterMatcher = {
   spec_name: string;
@@ -133,22 +134,10 @@ function formatPublicDecimalValue(value: number): string {
     : value.toFixed(1).replace(/\.0$/, "");
 }
 
-function normalizePublicPowerDisplay(value: string): string | null {
-  const match = collapsePublicSpecWhitespace(value).match(
-    /^(\d+(?:[.,]\d+)?)\s*(w|kw)?$/i,
-  );
-
-  if (!match) {
-    return null;
-  }
-
-  const amount = Number.parseFloat(match[1].replace(",", "."));
-  if (!Number.isFinite(amount)) {
-    return null;
-  }
-
-  const unit = match[2]?.toUpperCase() || "W";
-  return `${formatPublicDecimalValue(amount)}${unit}`;
+function normalizePublicPowerDisplay(label: string, value: string): string | null {
+  const parsed = parseCanonicalSpec({ label, value });
+  return parsed.status === 'candidate' && parsed.key === 'active_power' && parsed.quantity?.relation === 'eq'
+    ? `${parsed.quantity.min}W` : null;
 }
 
 function normalizePublicLengthDisplay(value: string): string | null {
@@ -351,10 +340,9 @@ function derivePublicSpecFacet(
     return null;
   }
 
-  const powerValue =
-    isPowerSpec || normalizedName === PUBLIC_GENERIC_SPEC_LABEL
-      ? normalizePublicPowerDisplay(cleanValue)
-      : null;
+  // A presentation facet is not a verified technical recommendation. Reuse the
+  // exact semantic parser so generic headers and missing units cannot invent W.
+  const powerValue = normalizePublicPowerDisplay(cleanName, cleanValue);
 
   if (powerValue) {
     return {

@@ -8,7 +8,6 @@ import {
   MULTI_TEMPERATURE_DISPLAY,
   type VariantFact,
   type ValueKind,
-  POWER_LABELS,
   SIZE_LABELS,
   LIGHT_COLOR_LABELS,
   normalizeSpecText,
@@ -30,7 +29,6 @@ import {
   extractCapacityHintFromText,
   extractCurrentHintFromText,
   extractIpHintFromText,
-  extractPowerHintFromText,
   extractLengthHintFromText,
   extractTemperatureHintFromText,
   extractPoleHintFromText,
@@ -40,7 +38,6 @@ import {
   findFactsByAliases,
   findGenericFact,
   toAttributeValue,
-  isBlockedPowerLabel,
   normalizePowerDisplay,
   normalizeDimensionDisplay,
   normalizeLengthDisplay,
@@ -72,7 +69,6 @@ function buildVariantNameHints(variant: PublicProductVariant): Partial<DerivedVa
     current: extractCurrentHintFromText(variantName),
     driver: null,
     ip: extractIpHintFromText(variantName),
-    power: extractPowerHintFromText(variantName),
     length: sizeHint ? null : extractLengthHintFromText(variantName),
     size: sizeHint,
     lightColor: extractTemperatureHintFromText(variantName),
@@ -179,23 +175,16 @@ function pickFirstMatchingValue(
 }
 
 function extractPowerValue(facts: VariantFact[]): DerivedAttributeValue | null {
-  const matchingFact = [
-    ...findFactsByAliases(facts, POWER_LABELS).filter(
-      (fact) => !isBlockedPowerLabel(fact.normalizedLabel)
-    ),
-    ...(() => {
-      const genericFact = findGenericFact(
-        facts,
-        (value) => normalizePowerDisplay(value) !== null
-      );
-
-      return genericFact ? [genericFact] : [];
-    })()
-  ].find((fact) => normalizePowerDisplay(fact.value) !== null);
-
-  return matchingFact
-    ? toAttributeValue(normalizePowerDisplay(matchingFact.value), 'power')
-    : null;
+  const exactLabels = ['cong suat', 'cong suat dinh muc', 'active power', 'rated power', 'power', 'wattage'];
+  const matching = facts.filter((fact) => exactLabels.includes(normalizeSpecText(fact.label.replace(/\((?:mW|kW|MW|W)\)\s*$/, ''))));
+  if (!matching.length) return null;
+  const values = matching.map((fact) => {
+    const labelUnit = fact.label.match(/\((mW|kW|MW|W)\)\s*$/)?.[1];
+    return normalizePowerDisplay(labelUnit && /^\d+(?:[.,]\d+)?$/.test(fact.value) ? `${fact.value}${labelUnit}` : fact.value);
+  });
+  // Conflicting or unresolved saved sources cannot be overruled by the first
+  // row, a product name, or digits in a manufacturer code.
+  return values.every((value) => value !== null && value === values[0]) ? toAttributeValue(values[0], 'power') : null;
 }
 
 function extractSizeValue(facts: VariantFact[]): DerivedAttributeValue | null {
@@ -353,7 +342,7 @@ export function buildDerivedValues(
     ),
     driver: factValues.driver ?? variantHints.driver ?? null,
     ip: preferNameDerivedValue(factValues.ip, variantHints.ip ?? null),
-    power: preferSpecificDerivedValue(factValues.power, variantHints.power ?? null),
+    power: factValues.power,
     routeCount: preferNameDerivedValue(
       factValues.routeCount,
       variantHints.routeCount ?? null

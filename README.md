@@ -50,7 +50,7 @@ Cần Node.js và npm, PostgreSQL đang chạy, và ba cổng local trống: API
    cd D:\WebSongThanh\frontend; npm.cmd run dev
    ```
 
-Hoặc dùng `scripts\dev\start-api-admin.bat` cho API + admin + AI cục bộ, rồi chạy frontend ở terminal khác. Nếu mở terminal riêng, chạy thêm `powershell -ExecutionPolicy Bypass -File api/scripts/startLocalAi.ps1` từ gốc repository để dùng trợ lý ảnh/PDF. AI cần model `qwen3-vl:2b-instruct` cài sẵn trên máy chạy API. Kiểm tra `http://localhost:4000/health`, `http://localhost:3001/admin/login` và `http://localhost:3000`.
+Hoặc dùng `scripts\dev\start-api-admin.bat` cho API + admin, rồi chạy frontend ở terminal khác. Launcher ép `AI_PROVIDER=mock`, `AI_LIVE_REQUESTS_ENABLED=false`; không cần mô hình cục bộ. NIA nằm tại `/admin/nia`; upload và ghép tên file không tự gọi AI. Kiểm tra `http://localhost:4000/health`, `http://localhost:3001/admin/login` và `http://localhost:3000`. Kiểm thử NIA trên DB riêng bằng `node scripts/qa/run-nia-suite.mjs`; xem bằng chứng và hướng dẫn bật AI thật sau này trong `docs/implementation-progress.md`.
 
 Liên hệ, báo giá và đăng nhập được bảo vệ bằng Google reCAPTCHA Classic v3. Cấu hình khóa riêng cho API và hai Next app theo [hướng dẫn reCAPTCHA](docs/recaptcha.md), gồm domain, môi trường, kiểm thử và kết quả xác minh thật. Secret chỉ đặt ở `api/.env`; site key đặt ở `frontend/.env.local` và `admin/.env.local`. Không đưa các file local này vào Git.
 

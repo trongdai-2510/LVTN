@@ -1,5 +1,6 @@
+import { RequestVersionDto, RequestMutationDto } from '../request-work/requestWork.dto';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 import { POSTGRES_INTEGER_MAX } from '../../common/validation/databaseLimits';
 import { CONTACT_ALLOWED_STATUSES, CONTACT_DELETED_SCOPES } from './contact.types';
@@ -7,6 +8,9 @@ import { CONTACT_ALLOWED_STATUSES, CONTACT_DELETED_SCOPES } from './contact.type
 const MAX_LOGIC_USER_ID = 2_147_483_647;
 
 export class ContactListQueryDto {
+  @IsOptional()
+  @IsUUID()
+  customer_id?: string;
   @IsOptional()
   @IsString()
   @MaxLength(255)
@@ -50,12 +54,12 @@ export class ContactListQueryDto {
   page_size?: number;
 }
 
-export class ContactStatusDto {
+export class ContactStatusDto extends RequestVersionDto {
   @IsIn(CONTACT_ALLOWED_STATUSES)
   status!: 'new' | 'in_progress' | 'done' | 'spam' | 'invalid';
 }
 
-export class ContactAssigneeDto {
+export class ContactAssigneeDto extends RequestVersionDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -64,7 +68,7 @@ export class ContactAssigneeDto {
   assigned_to?: number | null;
 }
 
-export class ContactInternalNoteDto {
+export class ContactInternalNoteDto extends RequestMutationDto {
   @IsOptional()
   @IsString()
   @MaxLength(10_000)

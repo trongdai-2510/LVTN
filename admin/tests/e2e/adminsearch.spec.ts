@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { getQaAuth } from './qaAuth';
 
 const api = (process.env.API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
-const admin = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
+const admin = new URL(process.env.ADMIN_BASE_PATH || '/admin', process.env.ADMIN_BASE_URL || 'http://localhost:3001').toString().replace(/\/$/, '');
 
 const targets = [
   { label: 'Dự án', path: '/projects', placeholder: 'Tìm theo tên...' },
@@ -16,8 +16,8 @@ const targets = [
   { label: 'Nhật ký hệ thống', path: '/audit-logs', placeholder: 'Tìm hành động, loại dữ liệu hoặc ID bản ghi' },
   { label: 'Trang nội dung', path: '/page-contents', placeholder: 'Tìm theo tiêu đề hoặc đường dẫn', allStatuses: true },
   { label: 'Banner', path: '/banners', placeholder: 'Tìm tên banner hoặc đường dẫn trang...' },
-  { label: 'Sản phẩm', path: '/product-groups', placeholder: 'Tìm tên sản phẩm, mã hoặc SKU...' },
-  { label: 'Biến thể / SKU', path: '/product-variants', placeholder: 'Tìm tên biến thể, SKU, model hoặc sản phẩm...' },
+  { label: 'Sản phẩm', path: '/product-groups', placeholder: 'Tìm tên sản phẩm hoặc mã model...' },
+  { label: 'Biến thể', path: '/product-variants', placeholder: 'Tìm tên biến thể, model hoặc sản phẩm...' },
   { label: 'Thương hiệu', path: '/brands', placeholder: 'Tìm theo tên thương hiệu...' },
   { label: 'Tài liệu kỹ thuật', path: '/technical-documents', placeholder: 'Tìm theo tên tài liệu hoặc sản phẩm...' },
   { label: 'Dịch vụ', path: '/services', placeholder: 'Tìm theo tên...' }

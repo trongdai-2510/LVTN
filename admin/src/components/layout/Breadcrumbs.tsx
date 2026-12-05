@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 
 const routeLabels: Record<string, string> = {
   dashboard: 'Tổng quan',
+  work: 'Công việc',
+  notifications: 'Thông báo',
   'website-settings': 'Cấu hình website',
   menu: 'Menu website',
   'page-contents': 'Trang nội dung',
@@ -17,7 +19,7 @@ const routeLabels: Record<string, string> = {
   sub: 'Danh mục con',
   brands: 'Thương hiệu',
   'product-groups': 'Sản phẩm',
-  'product-variants': 'Biến thể / SKU',
+  'product-variants': 'Biến thể',
   'technical-documents': 'Tài liệu kỹ thuật',
   services: 'Dịch vụ',
   projects: 'Dự án',

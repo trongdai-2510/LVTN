@@ -52,6 +52,9 @@ import {
 } from './import-workbook-upload';
 import { buildImportReadiness } from './import-workspace.readiness';
 import { ImportWorkspaceRepository } from './import-workspace.repository';
+import {createImportFieldPreview,readImportFieldPreview,reviewImportFieldPreview,prepareImportFieldApply,finishImportFieldApply,type ImportFieldApplyInput} from './importFieldPreviews';
+import {submitImportProductRevision} from './importProductRevision';
+import {authorizeImportOperation,importEventState,recordImportChange,recordImportFailure} from './importEvents';
 import type { VariantAttributeRecord } from '../product-variant/product-variant.types';
 import type {
   ImportBatchRecord,
@@ -478,7 +481,7 @@ export class ImportWorkspaceService {
     }
   }
 
-  async confirmImportBatchMapping(importBatchId: string, input: ConfirmImportMappingDto) {
+  async confirmImportBatchMapping(importBatchId: string, input: ConfirmImportMappingDto,currentUser?:CurrentUserContext|null) {
     const id = assertUuid('import_batch_id', importBatchId);
     const batch = await this.getBatchOrThrow(id);
 
@@ -510,9 +513,11 @@ export class ImportWorkspaceService {
     );
 
     return this.importWorkspaceRepository.transaction(async (trx) => {
+      await authorizeImportOperation(trx,currentUser,'import.intake');
       const lockedBatch =
         await this.importWorkspaceRepository.findBatchByIdForUpdate(id, trx);
       if (!lockedBatch) throw this.notFound();
+      const eventBefore=await importEventState(trx,id);
       if (lockedBatch.status === 'applied') {
         throw conflictError(
           'IMPORT_BATCH_ALREADY_APPLIED',
@@ -586,6 +591,8 @@ export class ImportWorkspaceService {
 
       const updatedBatch = await this.importWorkspaceRepository.findBatchById(batch.id, trx);
       if (!updatedBatch) throw this.notFound();
+      await recordImportChange(trx,id,'review_requested',currentUser?.id??null,eventBefore,{raw_rows:workbook.rows.length,pending_product_groups:stagingResult.createdPendingProductGroups,pending_variants:stagingResult.createdPendingVariants});
+      if(stagingResult.createdConflicts>0)await recordImportChange(trx,id,'conflict_detected',currentUser?.id??null,eventBefore,{conflicts:stagingResult.createdConflicts});
       return {
         batch: updatedBatch,
         stats: await this.importWorkspaceRepository.getBatchStats(batch.id, trx),
@@ -720,7 +727,7 @@ export class ImportWorkspaceService {
     });
   }
 
-  async reviewTransition(importBatchId: string, input: ReviewTransitionDto) {
+  async reviewTransition(importBatchId: string, input: ReviewTransitionDto,currentUser?:CurrentUserContext|null) {
     const id = assertUuid('import_batch_id', importBatchId);
     const targetStatus = normalizeOptionalText('target_status', input.target_status ?? input.transition, 32);
     if (!targetStatus || !['validated', 'in_review', 'ready_to_apply'].includes(targetStatus)) {
@@ -730,10 +737,12 @@ export class ImportWorkspaceService {
     this.assertBatchEditableForReview(batch);
 
     return this.importWorkspaceRepository.transaction(async (trx) => {
+      await authorizeImportOperation(trx,currentUser,'import.review');
       const lockedBatch =
         await this.importWorkspaceRepository.findBatchByIdForUpdate(id, trx);
       if (!lockedBatch) throw this.notFound();
       this.assertBatchEditableForReview(lockedBatch);
+      const eventBefore=await importEventState(trx,id);
       let pendingProductGroupsUpdated = 0;
       let pendingVariantsUpdated = 0;
       for (const row of input.pending_product_groups ?? []) {
@@ -816,6 +825,7 @@ export class ImportWorkspaceService {
           this.buildImportNotReadyDetails(readiness)
         );
       }
+      await recordImportChange(trx,id,'review_decided',currentUser?.id??null,eventBefore,{previous_status:lockedBatch.status,next_status:updatedBatch.status,pending_product_groups_updated:pendingProductGroupsUpdated,pending_variants_updated:pendingVariantsUpdated});
       return {
         batch_id: id,
         previous_status: lockedBatch.status,
@@ -831,16 +841,16 @@ export class ImportWorkspaceService {
 
   async bulkApprovePendingProductGroups(
     importBatchId: string,
-    input: { target_status?: string }
+    input: { target_status?: string },currentUser?:CurrentUserContext|null
   ) {
-    return this.bulkApprovePendingRows(importBatchId, input, 'product_group');
+    return this.bulkApprovePendingRows(importBatchId, input, 'product_group',currentUser);
   }
 
   async bulkApprovePendingVariants(
     importBatchId: string,
-    input: { target_status?: string }
+    input: { target_status?: string },currentUser?:CurrentUserContext|null
   ) {
-    return this.bulkApprovePendingRows(importBatchId, input, 'variant');
+    return this.bulkApprovePendingRows(importBatchId, input, 'variant',currentUser);
   }
 
   async resolveConflict(
@@ -865,6 +875,7 @@ export class ImportWorkspaceService {
       });
     }
     return this.importWorkspaceRepository.transaction(async (trx) => {
+      await authorizeImportOperation(trx,currentUser,'import.conflict_resolve');
       const lockedBatch =
         await this.importWorkspaceRepository.findBatchByIdForUpdate(
           existingConflict.import_batch_id,
@@ -872,6 +883,7 @@ export class ImportWorkspaceService {
         );
       if (!lockedBatch) throw this.notFound();
       this.assertBatchEditableForReview(lockedBatch);
+      const eventBefore=await importEventState(trx,lockedBatch.id);
       const conflict =
         await this.importWorkspaceRepository.findConflictByIdForUpdate(id, trx);
       if (
@@ -920,6 +932,7 @@ export class ImportWorkspaceService {
         );
       }
       await this.importWorkspaceRepository.markConflictResolved(id, decision === 'skip' ? 'skipped' : 'resolved', trx);
+      await recordImportChange(trx,lockedBatch.id,'review_decided',currentUser?.id??null,eventBefore,{operation:'conflict_resolution',resolved_conflicts:1,decision});
       return { batch_id: conflict.import_batch_id, conflict: await this.importWorkspaceRepository.findConflictById(id, trx) };
     });
   }
@@ -1017,14 +1030,15 @@ export class ImportWorkspaceService {
 
   async applyImportBatch(
     importBatchId: string,
-    currentUser: CurrentUserContext | null
+    currentUser: CurrentUserContext | null,
+    fieldInput:ImportFieldApplyInput={}
   ) {
     const id = assertUuid('import_batch_id', importBatchId);
     const actorId =
       await this.logicUserReferenceRepository.requireLogicUserId(currentUser);
     await this.getBatchOrThrow(id);
     const readiness = await this.getImportBatchReadiness(id);
-    if (!readiness.passes_current_apply_checks) {
+    if (!readiness.passes_current_apply_checks&&!fieldInput.preview_id) {
       throw conflictError(
         'IMPORT_NOT_READY',
         'Import batch is not ready to apply.',
@@ -1045,6 +1059,9 @@ export class ImportWorkspaceService {
 
     try {
       return await this.importWorkspaceRepository.transaction(async (trx) => {
+        if(!currentUser)throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn cần đăng nhập để áp dụng lô nhập.',statusCode:403});
+        const fieldPlan=await prepareImportFieldApply(trx,id,currentUser.id,fieldInput);
+        if(fieldPlan?.replayed)return{batch_id:id,applied:true,replayed:true,result:fieldPlan.plan.result as Record<string,unknown>};
         const lockedBatch =
           await this.importWorkspaceRepository.findBatchByIdForUpdate(id, trx);
         if (!lockedBatch) throw this.notFound();
@@ -1060,6 +1077,7 @@ export class ImportWorkspaceService {
             this.buildImportNotReadyDetails(lockedReadiness)
           );
         }
+        const eventBefore=await importEventState(trx,id);
         const appliedGroupIds = new Map<string, string>();
         let createdGroups = 0;
         let updatedGroups = 0;
@@ -1069,7 +1087,7 @@ export class ImportWorkspaceService {
         const pendingGroups = await this.importWorkspaceRepository.getApprovedPendingProductGroups(id, trx);
         failureContext.failed_stage = 'ensure_taxonomy_baseline';
         const taxonomy = await this.ensureTaxonomyBaselineForPendingGroups(
-          pendingGroups,
+          pendingGroups.filter(pending=>!fieldPlan?.snapshot.targets.groups[pending.id]),
           actorId,
           trx
         );
@@ -1078,6 +1096,13 @@ export class ImportWorkspaceService {
           failureContext.entity_type = 'pending_product_group';
           failureContext.entity_id = pending.id;
           failureContext.entity_label = pending.product_name;
+          const existingGroup=fieldPlan?.snapshot.targets.groups[pending.id];
+          if(existingGroup){
+            appliedGroupIds.set(pending.id,existingGroup);
+            await this.importWorkspaceRepository.markPendingProductGroupApplied(pending.id,existingGroup,trx);
+            await this.importWorkspaceRepository.createImportMapping({import_batch_id:id,external_code:pending.external_code??pending.id,entity_type:'product_group',official_id:existingGroup,decision:'updated_existing'},trx);
+            continue;
+          }
           if (!pending.main_category_name) {
             throw conflictError(
               'IMPORT_MAIN_CATEGORY_REQUIRED',
@@ -1116,8 +1141,7 @@ export class ImportWorkspaceService {
           let officialId = mapping?.official_id ?? null;
           let decision: 'created_new' | 'updated_existing' = 'updated_existing';
           if (officialId) {
-            await this.importWorkspaceRepository.updateOfficialProductGroup(officialId, { name: pending.product_name, category_id: category.id, brand_id: brand?.id ?? null, short_description: pending.short_description }, actorId, trx);
-            updatedGroups += 1;
+            if(fieldPlan?.snapshot.targets.groups[pending.id]!==officialId)throw conflictError('IMPORT_FIELD_SOURCE_CHANGED','Liên kết nhóm đã đổi sau khi đối chiếu.');
           } else {
             officialId = await this.importWorkspaceRepository.createOfficialProductGroup({ name: pending.product_name, slug: await this.uniqueSlug('product_group', pending.product_name, trx), category_id: category.id, brand_id: brand?.id ?? null, short_description: pending.short_description }, actorId, trx);
             decision = 'created_new';
@@ -1136,14 +1160,7 @@ export class ImportWorkspaceService {
         const variantSpecAllowedHeaders = this.resolveImportedVariantAllowedHeaders(
           lockedBatch.column_mapping
         );
-        const rawDataByExternalCode =
-          await this.importWorkspaceRepository.listRawDataByExternalCodes(
-            id,
-            pendingVariants
-              .map((pendingVariant) => pendingVariant.external_code)
-              .filter((value): value is string => Boolean(value)),
-            trx
-          );
+        const rawDataByPending=await this.importWorkspaceRepository.listRawDataForPendingVariants(id,pendingVariants,trx);
         const variantSpecSourceRows: VariantSpecSyncSourceRow[] = [];
         for (const pending of pendingVariants) {
           failureContext.failed_stage = 'apply_pending_variant';
@@ -1162,11 +1179,13 @@ export class ImportWorkspaceService {
             model_code: pending.model_code,
             variant_name: pending.variant_name,
             public_price_mode: pending.public_price_mode,
-            public_price_amount: pending.public_price_amount
+            public_price_amount: pending.public_price_amount,
+            // Staging uses contact_for_quote for an empty Excel price. Preserve
+            // the source-cell intent instead of treating that default as clear.
+            price_provided: this.importedPriceWasProvided(lockedBatch.column_mapping,rawDataByPending.get(pending.id),pending)
           };
           if (officialId) {
-            await this.importWorkspaceRepository.updateOfficialVariant(officialId, payload, actorId, trx);
-            updatedVariants += 1;
+            if(fieldPlan?.snapshot.targets.variants[pending.id]!==officialId)throw conflictError('IMPORT_FIELD_SOURCE_CHANGED','Liên kết model đã đổi sau khi đối chiếu.');
           } else {
             officialId = await this.importWorkspaceRepository.createOfficialVariant(payload, actorId, trx);
             decision = 'created_new';
@@ -1174,15 +1193,13 @@ export class ImportWorkspaceService {
           }
           await this.importWorkspaceRepository.markPendingVariantApplied(pending.id, officialId, trx);
           await this.importWorkspaceRepository.createImportMapping({ import_batch_id: id, external_code: pending.external_code ?? pending.id, entity_type: 'product_variant', official_id: officialId, decision }, trx);
-          variantSpecSourceRows.push({
+          if(decision==='created_new')variantSpecSourceRows.push({
             source_kind: 'batch_staging',
             source_reference: id,
             official_variant_id: officialId,
             model_code: pending.model_code,
             variant_name: pending.variant_name,
-            raw_content: pending.external_code
-              ? rawDataByExternalCode.get(pending.external_code) ?? null
-              : null,
+            raw_content: rawDataByPending.get(pending.id)??null,
             allowed_headers: variantSpecAllowedHeaders,
             match_issue: null
           });
@@ -1205,18 +1222,44 @@ export class ImportWorkspaceService {
           trx
         );
 
+        const pendingRevisions:Array<{product_group_id:string;product_group_name:string;revision_id:string}>=[];
+        for(const edit of fieldPlan?.edits??[]){
+          const outcome=await submitImportProductRevision(trx,edit,currentUser.id);
+          if(outcome.kind==='pending_review')pendingRevisions.push({product_group_id:edit.group_id,product_group_name:String(outcome.revision.base_snapshot.group.name),revision_id:outcome.revision.id});
+          else{updatedGroups+=Object.keys(edit.values).length?1:0;updatedVariants+=edit.variants.length;}
+        }
+
         failureContext.failed_stage = 'finalize_batch';
         failureContext.entity_type = null;
         failureContext.entity_id = null;
         failureContext.entity_label = null;
         const appliedBatch = await this.importWorkspaceRepository.markBatchApplied(id, trx);
-        return { batch_id: id, applied: true, result: { batch_status: appliedBatch.status, applied_at: appliedBatch.applied_at, created_product_groups: createdGroups, updated_product_groups: updatedGroups, created_variants: createdVariants, updated_variants: updatedVariants } };
+        const result={batch_status:appliedBatch.status,applied_at:appliedBatch.applied_at,created_product_groups:createdGroups,updated_product_groups:updatedGroups,created_variants:createdVariants,updated_variants:updatedVariants,pending_product_revisions:pendingRevisions,selected_fields:fieldPlan?.plan.selected_keys.length??0,kept_fields:fieldPlan?fieldPlan.snapshot.fields.length-fieldPlan.plan.selected_keys.length:0};
+        await trx('audit_log').insert({entity_type:'import_batch',entity_id:id,actor_id:currentUser.id,action:'update',old_value:JSON.stringify({status:lockedBatch.status}),new_value:JSON.stringify({operation:'apply_batch',result}),changed_fields:['status','applied_at']});
+        if(fieldPlan)await finishImportFieldApply(trx,fieldPlan.plan,result);
+        await recordImportChange(trx,id,'applied',currentUser.id,eventBefore,{created_product_groups:createdGroups,updated_product_groups:updatedGroups,created_variants:createdVariants,updated_variants:updatedVariants,pending_product_revisions:pendingRevisions.length,selected_fields:result.selected_fields,kept_fields:result.kept_fields});
+        return { batch_id: id, applied: true, result };
       });
     } catch (error) {
       const applyError = this.createImportApplyError(id, failureContext, error);
-      await this.logImportApplyFailure(id, applyError);
+      await this.logImportApplyFailure(id, applyError,currentUser);
       throw applyError;
     }
+  }
+
+  async createFieldPreview(batchId:string,user:CurrentUserContext|null,requestKey:string){if(!user)throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn cần đăng nhập.',statusCode:403});return this.importWorkspaceRepository.transaction(trx=>createImportFieldPreview(trx,assertUuid('import_batch_id',batchId),user.id,requestKey));}
+  async readFieldPreview(batchId:string,user:CurrentUserContext|null,previewId:string,page=1,search=''){if(!user)throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn cần đăng nhập.',statusCode:403});return this.importWorkspaceRepository.transaction(trx=>readImportFieldPreview(trx,assertUuid('import_batch_id',batchId),user.id,previewId,page,search));}
+  async reviewFieldPreview(batchId:string,user:CurrentUserContext|null,previewId:string,expected:number,keys:string[]){if(!user)throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn cần đăng nhập.',statusCode:403});return this.importWorkspaceRepository.transaction(trx=>reviewImportFieldPreview(trx,assertUuid('import_batch_id',batchId),user.id,previewId,expected,keys));}
+
+  private importedPriceWasProvided(mapping:Record<string,unknown>|null,raw:unknown,pending:PendingVariantReadModel):boolean{
+    const column=mapping?.public_price_column;
+    if(typeof column==='string'&&column.trim()){
+      const value=parseVariantSpecRawContent(raw)?.cells[column];
+      return typeof value==='string'&&value.trim()!=='';
+    }
+    // Old reviewed staging can predate saved column mappings. A real positive
+    // amount is an update; a null amount supplies no evidence of deletion.
+    return pending.public_price_mode==='public_price'&&typeof pending.public_price_amount==='number'&&Number.isFinite(pending.public_price_amount)&&pending.public_price_amount>0;
   }
 
   async backfillVariantSpecs(
@@ -2846,7 +2889,7 @@ export class ImportWorkspaceService {
     return `STSKU-${slugify(seed).toUpperCase().slice(0, 80)}`;
   }
 
-  async archiveImportBatch(importBatchId: string) {
+  async archiveImportBatch(importBatchId: string,currentUser?:CurrentUserContext|null) {
     const id = assertUuid('import_batch_id', importBatchId);
     const batch = await this.getBatchOrThrow(id);
 
@@ -2866,6 +2909,7 @@ export class ImportWorkspaceService {
 
     const archivedBatch = await this.importWorkspaceRepository.transaction(
       async (trx) => {
+        await authorizeImportOperation(trx,currentUser,'import.review');
         const lockedBatch =
           await this.importWorkspaceRepository.findBatchByIdForUpdate(id, trx);
         if (!lockedBatch) throw this.notFound();
@@ -2881,7 +2925,7 @@ export class ImportWorkspaceService {
             'Only applied or cancelled import batches can be archived.'
           );
         }
-        return this.importWorkspaceRepository.archiveImportBatch(id, trx);
+        const before=await importEventState(trx,id),updated=await this.importWorkspaceRepository.archiveImportBatch(id,trx);await recordImportChange(trx,id,'archived',currentUser?.id??null,before,{previous_status:lockedBatch.status,next_status:updated.status});return updated;
       }
     );
 
@@ -2892,7 +2936,7 @@ export class ImportWorkspaceService {
     };
   }
 
-  async restoreImportBatch(importBatchId: string) {
+  async restoreImportBatch(importBatchId: string,currentUser?:CurrentUserContext|null) {
     const id = assertUuid('import_batch_id', importBatchId);
     const batch = await this.getBatchOrThrow(id);
 
@@ -2905,6 +2949,7 @@ export class ImportWorkspaceService {
 
     const restoredBatch = await this.importWorkspaceRepository.transaction(
       async (trx) => {
+        await authorizeImportOperation(trx,currentUser,'import.review');
         const lockedBatch =
           await this.importWorkspaceRepository.findBatchByIdForUpdate(id, trx);
         if (!lockedBatch) throw this.notFound();
@@ -2914,7 +2959,7 @@ export class ImportWorkspaceService {
             'Import batch is not archived.'
           );
         }
-        return this.importWorkspaceRepository.restoreImportBatch(id, trx);
+        const before=await importEventState(trx,id),updated=await this.importWorkspaceRepository.restoreImportBatch(id,trx);await recordImportChange(trx,id,'restored',currentUser?.id??null,before,{previous_status:lockedBatch.status,next_status:updated.status});return updated;
       }
     );
 
@@ -3301,7 +3346,7 @@ export class ImportWorkspaceService {
   private async bulkApprovePendingRows(
     importBatchId: string,
     input: { target_status?: string },
-    entity: 'product_group' | 'variant'
+    entity: 'product_group' | 'variant',currentUser?:CurrentUserContext|null
     ) {
       const id = assertUuid('import_batch_id', importBatchId);
       const batch = await this.getBatchOrThrow(id);
@@ -3321,10 +3366,12 @@ export class ImportWorkspaceService {
     }
 
     return this.importWorkspaceRepository.transaction(async (trx) => {
+      await authorizeImportOperation(trx,currentUser,'import.review');
       const lockedBatch =
         await this.importWorkspaceRepository.findBatchByIdForUpdate(id, trx);
       if (!lockedBatch) throw this.notFound();
       this.assertBatchEditableForReview(lockedBatch);
+      const eventBefore=await importEventState(trx,id);
       const updatedCount =
         entity === 'product_group'
           ? await this.importWorkspaceRepository.bulkApprovePendingProductGroups(id, trx)
@@ -3346,6 +3393,7 @@ export class ImportWorkspaceService {
         );
       }
 
+      await recordImportChange(trx,id,'review_decided',currentUser?.id??null,eventBefore,{previous_status:lockedBatch.status,next_status:updatedBatch.status,updated_count:updatedCount,entity_type:entity});
       return {
         batch_id: id,
         batch: updatedBatch,
@@ -3499,7 +3547,7 @@ export class ImportWorkspaceService {
 
   private async logImportApplyFailure(
     importBatchId: string,
-    error: AppError
+    error: AppError,currentUser:CurrentUserContext|null
   ): Promise<void> {
     try {
       const failedStage =
@@ -3528,11 +3576,17 @@ export class ImportWorkspaceService {
         .filter((part): part is string => Boolean(part))
         .join(' | ');
 
-      await this.importWorkspaceRepository.logImportError({
+      if(!currentUser||[401,403].includes(error.statusCode))return;
+      await this.importWorkspaceRepository.transaction(async trx=>{
+        await authorizeImportOperation(trx,currentUser,'import.apply');
+        const batch=await this.importWorkspaceRepository.findBatchByIdForUpdate(importBatchId,trx);if(!batch||batch.deleted_at)return;
+        await this.importWorkspaceRepository.logImportError({
         import_batch_id: importBatchId,
         error_code: String(error.code || 'IMPORT_APPLY_FAILED'),
         error_message: errorMessage,
         severity: error.statusCode >= HttpStatus.INTERNAL_SERVER_ERROR ? 'critical' : 'high'
+        },trx);
+        await recordImportFailure(trx,importBatchId,currentUser.id,String(error.code||'IMPORT_APPLY_FAILED'),failedStage);
       });
     } catch {
       // Preserve the original apply error even if import error logging fails.

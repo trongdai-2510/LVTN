@@ -204,7 +204,6 @@ export function buildBusinessPayload(
           form.public_price_mode === 'public_price' && form.public_price_amount.trim()
             ? Number(form.public_price_amount)
             : null,
-        sku: optionalText(form.sku),
         external_code: optionalText(form.external_code),
         model_code: optionalText(form.model_code),
         ...(form.sort_order.trim() ? { sort_order: Number(form.sort_order) } : {}),
@@ -284,7 +283,6 @@ export function businessFormFromRecord(
         image_file_id: stringValue(record.image_file_id),
         public_price_mode: stringValue(record.public_price_mode) || 'contact_for_quote',
         public_price_amount: stringValue(record.public_price_amount),
-        sku: stringValue(record.sku),
         external_code: stringValue(record.external_code),
         model_code: stringValue(record.model_code),
         sort_order: stringValue(record.sort_order),
@@ -357,7 +355,6 @@ export function createBusinessForm(kind: BusinessKind): Record<string, string> {
         image_file_id: '',
         public_price_mode: 'contact_for_quote',
         public_price_amount: '',
-        sku: '',
         external_code: '',
         model_code: '',
         sort_order: '',

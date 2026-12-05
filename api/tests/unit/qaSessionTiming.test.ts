@@ -1,0 +1,10 @@
+import {strict as assert} from 'node:assert';
+import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+const localRequire=createRequire(resolve('package.json'));
+const readTiming=(token:unknown,now:number)=>localRequire('../scripts/qa/qa-session-timing.cjs').qaSessionTiming(token,now)as {refreshRequired:boolean;cacheUntil:number};
+const now=1800000000000,token=(exp:unknown)=>`header.${Buffer.from(JSON.stringify({exp})).toString('base64url')}.fixture`;
+test('QA caches only five minutes of a real fifteen-minute session, leaving time for long browser journeys',()=>assert.deepEqual(readTiming(token(now/1000+900),now),{refreshRequired:false,cacheUntil:now+300000}));
+test('QA refreshes at five minutes remaining or after access expiry; it does not extend an expired access token',()=>{for(const seconds of [300,1,0,-60])assert.equal(readTiming(token(now/1000+seconds),now).refreshRequired,true);assert.deepEqual(readTiming(token(now/1000+301),now),{refreshRequired:false,cacheUntil:now+1000});});
+test('QA rejects malformed, nonnumeric or unsafe token expiry without reporting the credential',()=>{for(const value of ['invalid',null,token('1800000900'),token(null),token(1e20),token(-1)])assert.throws(()=>readTiming(value,now),{message:'Invalid QA session expiry'});});

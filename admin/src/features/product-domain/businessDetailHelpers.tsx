@@ -10,16 +10,16 @@ import { formatValue } from '@/lib/formatters';
 import { type RecordMap } from './businessPageShared';
 import { EMPTY_REFERENCE_DATA, fetchListReferences, fetchReferenceList } from './businessPageData';
 
-export async function fetchDetailReferences(kind: BusinessKind): Promise<ReferenceData> {
+export async function fetchDetailReferences(kind: BusinessKind,permissions?:readonly string[]): Promise<ReferenceData> {
   switch (kind) {
     case 'category':
     case 'brand': {
-      const categories = await fetchReferenceList(endpoints.songThanh.productCategories);
+      const categories = permissions&&!permissions.includes('product_category.read')?[]:await fetchReferenceList(endpoints.songThanh.productCategories);
       return { categories, brands: [], productGroups: [], productVariants: [] };
     }
     case 'productGroup':
     case 'technicalDocument':
-      return fetchListReferences(kind);
+      return fetchListReferences(kind,permissions);
     case 'productVariant':
       return EMPTY_REFERENCE_DATA;
   }

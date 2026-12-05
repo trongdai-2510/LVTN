@@ -140,6 +140,7 @@ const PAGE_TEMPLATE_BLOCKS: Partial<Record<PageContentMode, PageTemplateBlock[]>
     }
   ],
   products: [
+    {id:'products-tools',title:'Công cụ tra cứu và so sánh',owner:'template',ownerLabel:'Công cụ sản phẩm',description:'Lối vào so sánh theo model. Có thể ẩn hoặc sắp xếp cùng các phần khác của trang Sản phẩm.'},
     {
       id: 'products-hero',
       title: 'Banner chiến dịch sản phẩm',
@@ -472,7 +473,7 @@ export const SYSTEM_PAGE_TEMPLATES: PageContentTemplate[] = [
       { label: 'Danh mục sản phẩm', href: '/product-categories', description: 'Cây danh mục public' },
       { label: 'Thương hiệu', href: '/brands', description: 'Logo, tên hãng và trạng thái brand public' },
       { label: 'Sản phẩm', href: '/product-groups', description: 'Product group public, ảnh, mô tả và trạng thái hiển thị' },
-      { label: 'Biến thể / SKU', href: '/product-variants', description: 'Model, mã hàng và cấu hình cụ thể của từng sản phẩm' },
+      { label: 'Biến thể', href: '/product-variants', description: 'Model, mã hàng và cấu hình cụ thể của từng sản phẩm' },
       { label: 'Tài liệu kỹ thuật', href: '/technical-documents', description: 'Catalogue, datasheet và tài liệu gắn với sản phẩm' },
       { label: 'Nhập dữ liệu', href: '/import', description: 'Luồng import kiểm soát, không đưa raw data thẳng ra public' }
     ],

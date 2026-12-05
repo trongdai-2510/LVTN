@@ -220,8 +220,8 @@ export const moduleConfigs = {
   },
   productVariants: {
     key: 'productVariants',
-    title: 'Biến thể / SKU',
-    subtitle: 'Mã SKU, tên biến thể và thông tin giá của từng sản phẩm.',
+    title: 'Biến thể',
+    subtitle: 'Model hãng, tên biến thể và thông tin giá của từng sản phẩm.',
     listPath: '/product-variants',
     detailPath: '/product-variants',
     endpoint: endpoints.songThanh.productVariants,
@@ -233,7 +233,7 @@ export const moduleConfigs = {
     columns: [
       { key: 'variant_name', label: 'Biến thể' },
       { key: 'product_group_name', label: 'Nhóm sản phẩm' },
-      { key: 'sku', label: 'SKU' },
+      { key: 'model_code', label: 'Mã model' },
       { key: 'public_price_mode', label: 'Chế độ giá', kind: 'status' },
       { key: 'public_price_amount', label: 'Giá công khai' },
       { key: 'review_status', label: 'Duyệt', kind: 'status' },
@@ -243,7 +243,6 @@ export const moduleConfigs = {
     fields: [
       { key: 'product_group_id', label: 'Nhóm sản phẩm' },
       { key: 'variant_name', label: 'Tên biến thể' },
-      { key: 'sku', label: 'SKU' },
       { key: 'external_code', label: 'Mã ngoài' },
       { key: 'model_code', label: 'Mã model' },
       { key: 'public_price_mode', label: 'Chế độ giá' },

@@ -40,6 +40,9 @@ import { byId } from '@/lib/api-endpoints';
 import { formatAdminError } from '@/lib/admin-error-messages';
 import { formatDate, formatValue } from '@/lib/formatters';
 import { PERMISSIONS } from '@/lib/permissions';
+import { RequestTimeline } from './RequestTimeline';
+import { CustomerMatchPanel } from './CustomerMatchPanel';
+import type {RequestWriteGate} from './requestWriteGate';
 
 type WorkbenchType = 'contact' | 'quote';
 type WorkbenchRecord = Record<string, unknown>;
@@ -112,9 +115,25 @@ export function ContactQuoteDetailPage({
   const [assigneeSaving, setAssigneeSaving]   = useState(false);
   const [assigneeOptions, setAssigneeOptions] = useState<Array<{ id: number; label: string; email: string | null }>>([]);
   const [noteDraft, setNoteDraft]   = useState('');
+  const noteRequest = useRef<{ content: string; key: string } | null>(null);
   const [noteSaving, setNoteSaving] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving]           = useState(false);
+  const [relatedSaving,setRelatedSaving]=useState(false);
+  const [refreshRequired,setRefreshRequired]=useState(false);
+  const refreshRequiredRef=useRef(false);
+  const loadEpoch=useRef(0);
+  const scope=`${type}:${id}`,activeScope=useRef(scope),latestVersion=useRef<{scope:string;version:number}|null>(null);
+  activeScope.current=scope;
+  // These writes advance the same request version. A pending note response must
+  // finish before another control can submit the previous version.
+  const mutationRef=useRef<'status'|'assignee'|'note'|'archive'|'restore'|'related'|null>(null);
+  const activeMutation=statusSaving||assigneeSaving||noteSaving||archiving||relatedSaving;
+  const mutationBusy=activeMutation||refreshRequired;
+  const writeGate:RequestWriteGate={busy:mutationBusy,begin:()=>{
+    if(mutationRef.current||refreshRequiredRef.current)return false;
+    mutationRef.current='related';setRelatedSaving(true);return true;
+  },end:()=>{if(mutationRef.current==='related'){mutationRef.current=null;setRelatedSaving(false);}}};
 
   const text          = copy[type];
   const detailPath    = byId(endpoint, id);
@@ -127,14 +146,20 @@ export function ContactQuoteDetailPage({
   }, []);
 
   const showDetail = useCallback((result: unknown) => {
+    if(activeScope.current!==scope)return;
     const entity = extractEntity(result, type);
+    const version=Number(entity.version);
+    if(latestVersion.current?.scope===scope&&version<latestVersion.current.version)return;
+    if(Number.isSafeInteger(version)&&version>0)latestVersion.current={scope,version};
+    refreshRequiredRef.current=false;setRefreshRequired(false);
     setData(result);
     setStatusDraft(getString(entity, ['status']));
     setAssigneeDraft(entity.assigned_to != null ? String(entity.assigned_to) : '');
     setAssigneeOptions(extractAssigneeOptions(result));
-  }, [type]);
+  }, [type,scope]);
 
   const load = useCallback(async (refresh = false) => {
+    const epoch=++loadEpoch.current;
     if (!refresh) {
       setLoading(true);
       setError('');
@@ -142,15 +167,17 @@ export function ContactQuoteDetailPage({
     }
     try {
       const result = await apiClient.get<unknown>(detailPath);
+      if(epoch!==loadEpoch.current)return;
       showDetail(result);
     } catch (err) {
+      if(activeScope.current!==scope||epoch!==loadEpoch.current)return;
       const message = formatAdminError(err, refresh ? 'contact-quote-action' : 'contact-quote-load').message;
-      if (refresh) setActionError(message);
+      if (refresh) {refreshRequiredRef.current=true;setRefreshRequired(true);setActionError(message);}
       else setError(message);
     } finally {
-      if (!refresh) setLoading(false);
+      if (!refresh&&activeScope.current===scope&&epoch===loadEpoch.current) setLoading(false);
     }
-  }, [detailPath, showDetail]);
+  }, [detailPath, showDetail,scope]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -198,6 +225,7 @@ export function ContactQuoteDetailPage({
 
   async function applyStatus(nextStatus: string) {
     if (!nextStatus) return;
+    if(refreshRequiredRef.current||mutationRef.current&&mutationRef.current!=='status')return;
 
     if (!statusSavingRef.current && nextStatus === currentStatus) return;
 
@@ -211,16 +239,19 @@ export function ContactQuoteDetailPage({
     }
 
     statusSavingRef.current = true;
+    mutationRef.current='status';
     setStatusSaving(true);
     setActionError('');
     let lastPersistedStatus = currentStatus;
+    let lastPersistedVersion = Number(entity.version);
     try {
       while (true) {
         const queuedStatus = queuedStatusRef.current;
         queuedStatusRef.current = null;
         if (queuedStatus && queuedStatus !== lastPersistedStatus) {
-          const result = await apiClient.put<unknown>(`${detailPath}/status`, { status: queuedStatus });
+          const result = await apiClient.put<unknown>(`${detailPath}/status`, { status: queuedStatus, expected_version: lastPersistedVersion });
           showDetail(result);
+          lastPersistedVersion = Number(extractEntity(result, type).version);
           lastPersistedStatus = queuedStatus;
           continue;
         }
@@ -235,45 +266,56 @@ export function ContactQuoteDetailPage({
       setActionError(formatAdminError(err, 'contact-quote-action').message);
     } finally {
       statusSavingRef.current = false;
+      mutationRef.current=null;
       setStatusSaving(false);
     }
   }
 
   async function updateAssignee(nextValue: string) {
     const currentStr = entity.assigned_to != null ? String(entity.assigned_to) : '';
-    if (nextValue === currentStr || assigneeSaving) return;
+    if (nextValue === currentStr || mutationRef.current||refreshRequiredRef.current) return;
+    mutationRef.current='assignee';
     setAssigneeSaving(true);
     setActionError('');
     try {
-      const result = await apiClient.put<unknown>(`${detailPath}/assignee`, { assigned_to: nextValue ? Number(nextValue) : null });
+      const result = await apiClient.put<unknown>(`${detailPath}/assignee`, { assigned_to: nextValue ? Number(nextValue) : null, expected_version: Number(entity.version) });
       showDetail(result);
       showToast({ tone: 'success', title: 'Đã cập nhật người phụ trách.' });
     } catch (err) {
       setAssigneeDraft(currentStr);
+      await load(true);
       setActionError(formatAdminError(err, 'contact-quote-action').message);
     } finally {
+      mutationRef.current=null;
       setAssigneeSaving(false);
     }
   }
 
   async function createNote() {
     const note = noteDraft.trim();
-    if (!note || noteSaving) return;
+    if (!note || mutationRef.current||refreshRequiredRef.current) return;
+    mutationRef.current='note';
     setNoteSaving(true);
     setActionError('');
     try {
-      const result = await apiClient.post<unknown>(`${detailPath}/internal-notes`, { note_text: note });
+      const content = JSON.stringify([detailPath, note]);
+      if (noteRequest.current?.content !== content) noteRequest.current = { content, key: crypto.randomUUID() };
+      const result = await apiClient.post<unknown>(`${detailPath}/internal-notes`, { note_text: note, request_key: noteRequest.current.key });
       showDetail(result);
+      noteRequest.current = null;
       setNoteDraft('');
       showToast({ tone: 'success', title: 'Đã thêm ghi chú nội bộ.' });
     } catch (err) {
       setActionError(formatAdminError(err, 'contact-quote-action').message);
     } finally {
+      mutationRef.current=null;
       setNoteSaving(false);
     }
   }
 
   async function handleArchive() {
+    if(mutationRef.current||refreshRequiredRef.current)return;
+    mutationRef.current='archive';
     setArchiving(true);
     setActionError('');
     try {
@@ -284,11 +326,14 @@ export function ContactQuoteDetailPage({
       setActionError(formatAdminError(err, 'contact-quote-action').message);
       setConfirmArchive(false);
     } finally {
+      mutationRef.current=null;
       setArchiving(false);
     }
   }
 
   async function handleRestore() {
+    if(mutationRef.current||refreshRequiredRef.current)return;
+    mutationRef.current='restore';
     setArchiving(true);
     setActionError('');
     try {
@@ -298,6 +343,7 @@ export function ContactQuoteDetailPage({
     } catch (err) {
       setActionError(formatAdminError(err, 'contact-quote-action').message);
     } finally {
+      mutationRef.current=null;
       setArchiving(false);
     }
   }
@@ -307,6 +353,7 @@ export function ContactQuoteDetailPage({
 
   return (
     <section className="space-y-5">
+      {refreshRequired&&<div role="alert" className="rounded-sm border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>Chưa tải lại được yêu cầu. Hãy tải lại trước khi lưu tiếp.</p><Button type="button" variant="secondary" disabled={activeMutation} onClick={()=>void load(true)}>Tải lại yêu cầu</Button></div>}
 
       {/* ── Header ── */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -332,7 +379,7 @@ export function ContactQuoteDetailPage({
         {!isDone && !isArchived && canUpdateStatus && ['new', 'in_progress'].includes(currentStatus) && (
           <Button
             type="button"
-            disabled={statusSaving}
+            disabled={mutationBusy}
             onClick={() => applyStatus('done')}
           >
             <CheckCircle2 className="mr-1.5 h-4 w-4" />
@@ -343,10 +390,10 @@ export function ContactQuoteDetailPage({
 
 
       {/* ── Body: 2 cột ── */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
 
         {/* ── Cột trái ── */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
 
           {isQuote && hasProjectBrief ? (
             <ProjectBriefCard
@@ -384,6 +431,8 @@ export function ContactQuoteDetailPage({
 
           {/* Khách hàng — ưu tiên 2 */}
           <CustomerCard entity={entity} customerId={customerId} canViewCustomer={canViewCustomer} />
+          <CustomerMatchPanel source={type} id={id} version={entity.version} writeGate={writeGate} onResolved={()=>load(true)}/>
+          <RequestTimeline source={type} id={id} version={entity.version} writeGate={writeGate} archived={isArchived} canReadInteractions={permissions.includes(`${type}_interaction.read`)} canCreateInteraction={permissions.includes(`${type}_interaction.create`)} onRecorded={() => load(true)} />
 
           {/* Nội dung gửi kèm */}
           {messageText && (
@@ -423,8 +472,9 @@ export function ContactQuoteDetailPage({
                     aria-label="Trạng thái"
                     className="border-[#b9cddd] bg-white font-medium"
                     value={statusDraft}
-                    disabled={statusSaving}
+                    disabled={mutationBusy}
                     onChange={(e) => {
+                      if(refreshRequiredRef.current||mutationRef.current&&mutationRef.current!=='status')return;
                       setStatusDraft(e.target.value);
                       void applyStatus(e.target.value);
                     }}
@@ -456,8 +506,9 @@ export function ContactQuoteDetailPage({
                   aria-label="Người phụ trách"
                   className="border-[#b9cddd] bg-white font-medium"
                   value={assigneeDraft}
-                  disabled={assigneeSaving}
+                  disabled={mutationBusy}
                   onChange={(e) => {
+                    if(mutationRef.current||refreshRequiredRef.current)return;
                     setAssigneeDraft(e.target.value);
                     void updateAssignee(e.target.value);
                   }}
@@ -524,6 +575,7 @@ export function ContactQuoteDetailPage({
                 <div className="space-y-2">
                   <Textarea
                     value={noteDraft}
+                    disabled={noteSaving}
                     rows={3}
                     maxLength={10_000}
                     placeholder={text.notePlaceholder}
@@ -536,7 +588,7 @@ export function ContactQuoteDetailPage({
                     type="button"
                     size="sm"
                     className="w-full font-semibold disabled:bg-slate-200 disabled:text-slate-600 disabled:opacity-100"
-                    disabled={noteSaving || !noteDraft.trim()}
+                    disabled={mutationBusy || !noteDraft.trim()}
                     onClick={() => void createNote()}
                   >
                     <Send className="mr-1.5 h-3 w-3" />
@@ -571,6 +623,7 @@ export function ContactQuoteDetailPage({
                   variant="secondary"
                   size="sm"
                   onClick={() => setConfirmArchive(true)}
+                  disabled={mutationBusy}
                   className="mt-3 w-full border-slate-300 font-semibold text-slate-700"
                 >
                   Lưu trữ yêu cầu
@@ -581,7 +634,7 @@ export function ContactQuoteDetailPage({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  disabled={archiving}
+                  disabled={mutationBusy}
                   onClick={handleRestore}
                   className="mt-3 w-full border-slate-300 font-semibold text-primary"
                 >
@@ -601,6 +654,7 @@ export function ContactQuoteDetailPage({
         confirmLabel={archiving ? 'Đang xử lý...' : 'Lưu trữ'}
         tone="danger"
         onConfirm={handleArchive}
+        pending={mutationBusy}
         onClose={() => setConfirmArchive(false)}
       />
     </section>
@@ -727,7 +781,7 @@ function ProductRow({ item }: { item: WorkbenchRecord }) {
   const productDeleted = Boolean(item.product_group_deleted_at);
   const productName    = formatValue(item.product_group_name ?? item.product_name_snapshot);
   const variantName    = (item.product_variant_name ?? item.variant_name_snapshot) as string | null;
-  const sku            = (item.product_variant_sku ?? item.sku_snapshot) as string | null;
+  const modelCode      = item.product_variant_model_code as string | null | undefined;
   const brandName      = item.brand_name as string | null;
   const thumbnailId    = item.thumbnail_file_id as string | null | undefined;
   const qty            = item.quantity;
@@ -786,9 +840,9 @@ function ProductRow({ item }: { item: WorkbenchRecord }) {
               {brandName}
             </span>
           )}
-          {sku && (
-            <span className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-              {sku}
+          {modelCode && (
+            <span className="min-w-0 max-w-full break-all rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground" aria-label={`Mã model ${modelCode}`}>
+              {modelCode}
             </span>
           )}
         </div>

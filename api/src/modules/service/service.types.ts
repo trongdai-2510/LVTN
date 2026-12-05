@@ -31,6 +31,7 @@ export type ServiceDeletedScope = (typeof SERVICE_DELETED_SCOPES)[number];
 type ServiceIconKey = (typeof SERVICE_ALLOWED_ICON_KEYS)[number];
 
 export interface ServiceRecord {
+  write_version?: string;
   id: string;
   title: string;
   slug: string;

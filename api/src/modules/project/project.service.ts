@@ -1,3 +1,4 @@
+import {assertProjectPublishReadiness} from './project-publication';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
@@ -95,7 +96,7 @@ export class ProjectService {
     const mutation = await this.normalizeUpdateInput(id, input, currentUser?.roles.includes('super_admin') ?? false);
     const actorId =
       await this.logicUserReferenceRepository.requireLogicUserId(currentUser);
-    await this.projectRepository.update(id, mutation, actorId);
+    await this.projectRepository.update(id, mutation, actorId, input.expected_updated_at);
     return this.getProjectDetail(id);
   }
 
@@ -166,8 +167,7 @@ export class ProjectService {
         alt_text: normalizeNullableText(input.alt_text, 255) ?? null,
         sort_order: sortOrder
       },
-      actorId,
-      !currentUser?.roles.includes('super_admin')
+      actorId
     );
     return this.getGalleryItemForResponse(id, created.id);
   }
@@ -182,7 +182,7 @@ export class ProjectService {
     const mutation: ProjectGalleryMutationInput = {};
     if (typeof input.alt_text !== 'undefined') mutation.alt_text = normalizeNullableText(input.alt_text, 255) ?? null;
     if (typeof input.sort_order !== 'undefined') mutation.sort_order = this.normalizeGallerySortOrder(input.sort_order);
-    const updated = await this.projectRepository.updateGalleryItem(id, itemId, mutation, !currentUser?.roles.includes('super_admin'));
+    const updated = await this.projectRepository.updateGalleryItem(id, itemId, mutation, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!updated) throw this.notFound('Active project gallery image was not found.');
     return this.getGalleryItemForResponse(id, itemId);
   }
@@ -194,7 +194,7 @@ export class ProjectService {
     const existing = await this.projectRepository.findGalleryItem(id, itemId);
     if (!existing) throw this.notFound('Project gallery image was not found.');
     if (existing.deleted_at) throw this.conflict('Project gallery image is already archived.');
-    const archived = await this.projectRepository.archiveGalleryItem(id, itemId, !currentUser?.roles.includes('super_admin'));
+    const archived = await this.projectRepository.archiveGalleryItem(id, itemId, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!archived) throw this.notFound('Active project gallery image was not found.');
     return this.getGalleryItemForResponse(id, itemId);
   }
@@ -207,7 +207,7 @@ export class ProjectService {
     if (!existing) throw this.notFound('Project gallery image was not found.');
     if (!existing.deleted_at) throw this.conflict('Project gallery image is not archived.');
     await this.assertGalleryImageUsable(existing.file_id);
-    const restored = await this.projectRepository.restoreGalleryItem(id, itemId, !currentUser?.roles.includes('super_admin'));
+    const restored = await this.projectRepository.restoreGalleryItem(id, itemId, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!restored) throw this.notFound('Deleted project gallery image was not found.');
     return this.getGalleryItemForResponse(id, itemId);
   }
@@ -228,7 +228,7 @@ export class ProjectService {
     if (activeItemIds.size !== normalizedItems.length) {
       throw this.notFound('One or more active project gallery images were not found.');
     }
-    await this.projectRepository.reorderGalleryItems(id, normalizedItems, !currentUser?.roles.includes('super_admin'));
+    await this.projectRepository.reorderGalleryItems(id, normalizedItems, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     const itemsAfterReorder = await this.projectRepository.listGallery(id, 'active');
     return { items: itemsAfterReorder };
   }
@@ -247,14 +247,14 @@ export class ProjectService {
     if (relation?.deleted_at) throw this.conflict('Association is archived. Use restore route instead of attach.');
     const actorId =
       await this.logicUserReferenceRepository.requireLogicUserId(currentUser);
-    await this.projectRepository.attachProductGroup(id, groupId, actorId, !currentUser?.roles.includes('super_admin'));
+    await this.projectRepository.attachProductGroup(id, groupId, actorId);
     return this.getProjectDetail(id);
   }
 
   async detachProductGroup(projectId: string, productGroupId: string, currentUser: CurrentUserContext | null) {
     const id = assertUuid('project_id', projectId);
     const groupId = assertUuid('product_group_id', productGroupId);
-    const detached = await this.projectRepository.detachProductGroup(id, groupId, !currentUser?.roles.includes('super_admin'));
+    const detached = await this.projectRepository.detachProductGroup(id, groupId, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!detached) throw this.notFound('Active project product group association was not found.');
     return this.getProjectDetail(id);
   }
@@ -267,7 +267,7 @@ export class ProjectService {
     const relation = await this.projectRepository.findRelation(id, groupId);
     if (!relation) throw this.notFound('Deleted project product group association was not found.');
     if (!relation.deleted_at) throw this.conflict('Product group is already attached to project.');
-    const restored = await this.projectRepository.restoreProductGroup(id, groupId, !currentUser?.roles.includes('super_admin'));
+    const restored = await this.projectRepository.restoreProductGroup(id, groupId, await this.logicUserReferenceRepository.requireLogicUserId(currentUser));
     if (!restored) throw this.notFound('Deleted project product group association was not found.');
     return this.getProjectDetail(id);
   }
@@ -348,7 +348,7 @@ export class ProjectService {
     if (typeof input.seo_title !== 'undefined') mutation.seo_title = normalizeNullableText(input.seo_title, 255) ?? null;
     if (typeof input.seo_description !== 'undefined') mutation.seo_description = normalizeNullableText(input.seo_description, 512) ?? null;
     if (typeof input.seo_og_image_file_id !== 'undefined') mutation.seo_og_image_file_id = normalizeNullableUuid('seo_og_image_file_id', input.seo_og_image_file_id) ?? null;
-    if (isVisibilityOnlyUnpublish(input)) return mutation;
+    if (isVisibilityOnlyUnpublish(input, ['expected_updated_at'])) return mutation;
     reopenPublishedContentAfterMajorEdit(current, mutation, [
       'title',
       'slug',
@@ -366,12 +366,7 @@ export class ProjectService {
   }
 
   private async assertPublishReadiness(input: ProjectMutationInput): Promise<void> {
-    if (input.publish_status !== 'published') return;
-    if (input.review_status !== 'approved') throw this.conflict('Project must be approved before publish_status can be published.');
-    if (!input.location || input.location.trim() === '') throw this.conflict('Project cannot be published without location.');
-    if (!input.project_year) throw this.conflict('Project cannot be published without project_year.');
-    if (!input.description || input.description.trim() === '') throw this.conflict('Project cannot be published without description.');
-    if (!input.image_file_id) throw this.conflict('Project cannot be published without image_file_id.');
+    assertProjectPublishReadiness(input);
   }
 
   private normalizeGallerySortOrder(value: number | null | undefined, fallback = 0): number {

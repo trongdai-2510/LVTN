@@ -15,7 +15,7 @@ import { apiClient } from '@/lib/api-client';
 import { byId, endpoints } from '@/lib/api-endpoints';
 import { formatValue } from '@/lib/formatters';
 import { PERMISSIONS } from '@/lib/permissions';
-import { usePermissions } from '@/features/auth/useAuthState';
+import { usePermissions,useAuthState } from '@/features/auth/useAuthState';
 import { extractItems } from '@/features/shared/extract';
 import { asRecord, extractNestedRecord, recordCount, type RecordMap } from './businessPageShared';
 import {
@@ -57,7 +57,12 @@ import {
   TechnicalDocumentWorkspace
 } from './ProductWorkspacePanels';
 
-export function ProductGroupWorkspace({
+export function ProductGroupWorkspace(props:Parameters<typeof ProductGroupWorkspaceContent>[0]){
+  const auth=useAuthState();
+  return <ProductGroupWorkspaceContent key={`${auth.user?.id??''}:${[...auth.permissions].sort().join(',')}`} {...props}/>;
+}
+
+function ProductGroupWorkspaceContent({
   productGroup,
   activeSection,
   onRelatedChange
@@ -68,6 +73,8 @@ export function ProductGroupWorkspace({
 }) {
   const productGroupId = String(productGroup.id ?? '');
   const permissions = usePermissions();
+  const canReadVariant=permissions.includes(PERMISSIONS.productVariantRead);
+  const canReadDocument=permissions.includes(PERMISSIONS.technicalDocumentRead);
   const canCreateVariant = permissions.includes(PERMISSIONS.productVariantCreate);
   const canUpdateVariant = permissions.includes(PERMISSIONS.productVariantUpdate);
   const canArchiveVariant = permissions.includes(PERMISSIONS.productVariantArchive);
@@ -78,7 +85,9 @@ export function ProductGroupWorkspace({
   const [variants, setVariants] = useState<RecordMap[]>([]);
   const [documents, setDocuments] = useState<RecordMap[]>([]);
   const [attributes, setAttributes] = useState<Record<string, RecordMap[]>>({});
+  const [attributeVersions,setAttributeVersions]=useState<Record<string,string>>({});
   const [highlightSpecsByVariantId, setHighlightSpecsByVariantId] = useState<Record<string, RecordMap[]>>({});
+  const [highlightVersions,setHighlightVersions]=useState<Record<string,string>>({});
   const [variantDrafts, setVariantDrafts] = useState<Record<string, ProductVariantDraft>>({});
   const [attributeDrafts, setAttributeDrafts] = useState<Record<string, VariantAttributeDraft>>({});
   const [highlightDrafts, setHighlightDrafts] = useState<Record<string, ProductHighlightDraft>>({});
@@ -118,7 +127,7 @@ export function ProductGroupWorkspace({
       setLoading(true);
       setError(null);
       try {
-        const next = await loadProductGroupWorkspace(productGroupId);
+        const next = await loadProductGroupWorkspace(productGroupId,{variants:canReadVariant,documents:canReadDocument});
         if (!active) return;
         applyWorkspaceState(next);
       } catch (err) {
@@ -132,18 +141,22 @@ export function ProductGroupWorkspace({
     return () => {
       active = false;
     };
-  }, [productGroupId]);
+  }, [productGroupId,canReadVariant,canReadDocument]);
 
   function applyWorkspaceState(next: {
     variants: RecordMap[];
     documents: RecordMap[];
     attributes: Record<string, RecordMap[]>;
+    attributeVersions:Record<string,string>;
     highlightSpecs: Record<string, RecordMap[]>;
+    highlightVersions:Record<string,string>;
   }) {
     setVariants(next.variants);
     setDocuments(next.documents);
     setAttributes(next.attributes);
+    setAttributeVersions(next.attributeVersions);
     setHighlightSpecsByVariantId(next.highlightSpecs);
+    setHighlightVersions(next.highlightVersions);
     setVariantDetailStates(
       Object.fromEntries(
         Object.keys(next.attributes).map((variantId) => [variantId, 'ready' as const])
@@ -180,7 +193,7 @@ export function ProductGroupWorkspace({
   }
 
   async function reloadWorkspace(successMessage?: string) {
-    const next = await loadProductGroupWorkspace(productGroupId);
+    const next = await loadProductGroupWorkspace(productGroupId,{variants:canReadVariant,documents:canReadDocument});
     if (
       activeVariantId &&
       next.variants.some((variant) => String(variant.id ?? '') === activeVariantId)
@@ -190,7 +203,10 @@ export function ProductGroupWorkspace({
         activeVariantId
       );
       next.attributes[activeVariantId] = detail.attributes;
+      next.attributeVersions[activeVariantId]=detail.attributeFingerprint;
       next.highlightSpecs[activeVariantId] = detail.highlightSpecs;
+      next.highlightVersions[activeVariantId]=detail.highlightFingerprint;
+      next.variants=next.variants.map(variant=>variant.id===activeVariantId?detail.variant:variant);
     }
     applyWorkspaceState(next);
     if (successMessage) setMessage(successMessage);
@@ -216,11 +232,15 @@ export function ProductGroupWorkspace({
     setVariantDetailStates((current) => ({ ...current, [variantId]: 'loading' }));
     try {
       const detail = await loadProductVariantWorkspaceDetails(productGroupId, variantId);
+      setVariants(current=>current.map(variant=>variant.id===variantId?detail.variant:variant));
+      setVariantDrafts(current=>({...current,[variantId]:productVariantDraftFromRecord(detail.variant)}));
       setAttributes((current) => ({ ...current, [variantId]: detail.attributes }));
+      setAttributeVersions(current=>({...current,[variantId]:detail.attributeFingerprint}));
       setHighlightSpecsByVariantId((current) => ({
         ...current,
         [variantId]: detail.highlightSpecs
       }));
+      setHighlightVersions(current=>({...current,[variantId]:detail.highlightFingerprint}));
       setAttributeDrafts((current) => ({
         ...current,
         ...Object.fromEntries(
@@ -343,7 +363,7 @@ export function ProductGroupWorkspace({
 
   async function runWorkspaceAction(
     key: string,
-    action: () => Promise<void>,
+    action: () => Promise<unknown>,
     successMessage: string
   ): Promise<boolean> {
     if (workspaceMutationInFlightRef.current) {
@@ -354,8 +374,9 @@ export function ProductGroupWorkspace({
     setError(null);
     setMessage('');
     try {
-      await action();
-      await reloadWorkspace(successMessage);
+      const outcome=await action();
+      const pending=asRecord(asRecord(outcome).revision).status==='pending_review';
+      await reloadWorkspace(pending?'Đã gửi thay đổi chờ duyệt. Bản công bố giữ nguyên; xem bản sửa ở mục Thông tin.':successMessage);
       await onRelatedChange();
       return true;
     } catch (err) {
@@ -448,7 +469,7 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `variant:update:${variantId}`,
       async () => {
-        await apiClient.put<unknown>(
+        return await apiClient.put<unknown>(
           byId(endpoints.songThanh.productVariants, variantId),
           {
             ...buildVariantDraftPayload(productGroupId, draft),
@@ -489,7 +510,8 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `attribute:create:${variantId}`,
       async () => {
-        await apiClient.post<unknown>(variantAttributesPath(variantId), {
+        const outcome=await apiClient.post<unknown>(variantAttributesPath(variantId), {
+          expected_fingerprint:attributeVersions[variantId]||undefined,
           attribute_name: draft.attribute_name.trim(),
           attribute_value: draft.attribute_value.trim(),
           ...(draft.display_order.trim()
@@ -500,6 +522,7 @@ export function ProductGroupWorkspace({
           ...current,
           [variantId]: emptyVariantAttributeDraft()
         }));
+        return outcome;
       },
       'Đã thêm thông số biến thể.'
     );
@@ -515,9 +538,10 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `attribute:update:${attributeId}`,
       async () => {
-        await apiClient.put<unknown>(
+        return apiClient.put<unknown>(
           `${variantAttributesPath(variantId)}/${encodeURIComponent(attributeId)}`,
           {
+            expected_fingerprint:attributeVersions[variantId]||undefined,
             attribute_name: draft.attribute_name.trim(),
             attribute_value: draft.attribute_value.trim(),
             ...(draft.display_order.trim()
@@ -534,9 +558,9 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `attribute:archive:${attributeId}`,
       async () => {
-        await apiClient.post<unknown>(
+        return apiClient.post<unknown>(
           `${variantAttributesPath(variantId)}/${encodeURIComponent(attributeId)}/archive`,
-          {}
+          {expected_fingerprint:attributeVersions[variantId]||undefined}
         );
       },
       'Đã lưu trữ thông số biến thể.'
@@ -547,10 +571,15 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `highlight:create-source:${attributeId}`,
       async () => {
-        await apiClient.post<unknown>(productHighlightSpecsPath(productGroupId), {
+        const suggestions=await apiClient.get<unknown>(`${productHighlightSpecSuggestionsPath(productGroupId)}?${new URLSearchParams({variant_id:variantId})}`);
+        const source=extractItems(suggestions).find(item=>item.source_type==='variant_attribute'&&item.source_id===attributeId);
+        if(!source)throw new Error('Nguồn thông số đã thay đổi. Hãy tải lại biến thể.');
+        return apiClient.post<unknown>(productHighlightSpecsPath(productGroupId), {
           product_variant_id: variantId,
           source_type: 'variant_attribute',
-          source_id: attributeId
+          source_id: attributeId,
+          source_fingerprint:String(source.source_fingerprint??''),
+          expected_fingerprint:highlightVersions[variantId]||undefined
         });
       },
       'Đã đưa thông số lên vùng nổi bật.'
@@ -567,16 +596,18 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `highlight:create-manual:${variantId}`,
       async () => {
-        await apiClient.post<unknown>(productHighlightSpecsPath(productGroupId), {
+        const outcome=await apiClient.post<unknown>(productHighlightSpecsPath(productGroupId), {
           product_variant_id: variantId,
           source_type: 'manual',
           display_label: draft.display_label.trim(),
-          display_value: draft.display_value.trim()
+          display_value: draft.display_value.trim(),
+          expected_fingerprint:highlightVersions[variantId]||undefined
         });
         setNewHighlightDrafts((current) => ({
           ...current,
           [variantId]: emptyProductHighlightDraft()
         }));
+        return outcome;
       },
       'Đã thêm thông số nổi bật thủ công.'
     );
@@ -607,18 +638,22 @@ export function ProductGroupWorkspace({
 
       try {
         let sortOrder = highlightSpecsByVariantId[variantId]?.length ?? 0;
+        let pending=false;
         for (const suggestion of suggestions) {
-          await apiClient.post<unknown>(productHighlightSpecsPath(productGroupId), {
+          const context=await apiClient.get<unknown>(`${productHighlightSpecsPath(productGroupId)}?${suggestionParams.toString()}`);
+          const outcome=await apiClient.post<unknown>(productHighlightSpecsPath(productGroupId), {
             product_variant_id: variantId,
             source_type: String(suggestion.source_type),
             source_id: String(suggestion.source_id),
-            display_label: String(suggestion.suggested_label ?? suggestion.source_label ?? ''),
-            display_value: String(suggestion.suggested_value ?? suggestion.source_value ?? ''),
+            source_fingerprint:String(suggestion.source_fingerprint??''),
+            expected_fingerprint:String(asRecord(context).edit_fingerprint??''),
             sort_order: sortOrder
           });
+          pending=asRecord(asRecord(outcome).revision).status==='pending_review';
+          if(pending)break;
           sortOrder += 1;
         }
-        await reloadWorkspace('Đã áp dụng gợi ý thông số nổi bật.');
+        await reloadWorkspace(pending?'Đã gửi một gợi ý chờ duyệt. Bản công bố giữ nguyên; duyệt xong trước khi thêm gợi ý tiếp theo.':'Đã áp dụng gợi ý thông số nổi bật.');
         await onRelatedChange();
       } catch (err) {
         setError(err);
@@ -641,11 +676,12 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `highlight:update:${highlightId}`,
       async () => {
-        await apiClient.put<unknown>(
+        return apiClient.put<unknown>(
           productHighlightSpecPath(productGroupId, highlightId),
           {
             display_label: draft.display_label.trim(),
-            display_value: draft.display_value.trim()
+            display_value: draft.display_value.trim(),
+            expected_fingerprint:highlightVersions[activeVariantId]||undefined
           }
         );
       },
@@ -657,9 +693,9 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `highlight:archive:${highlightId}`,
       async () => {
-        await apiClient.post<unknown>(
+        return apiClient.post<unknown>(
           `${productHighlightSpecPath(productGroupId, highlightId)}/archive`,
-          {}
+          {expected_fingerprint:highlightVersions[activeVariantId]||undefined}
         );
       },
       'Đã gỡ thông số khỏi vùng nổi bật.'
@@ -688,9 +724,10 @@ export function ProductGroupWorkspace({
     await runWorkspaceAction(
       `highlight:move:${highlightId}:${direction}`,
       async () => {
-        await apiClient.post<unknown>(
+        return apiClient.post<unknown>(
           `${productHighlightSpecsPath(productGroupId)}/reorder`,
           {
+            expected_fingerprint:highlightVersions[variantId]||undefined,
             items: nextItems.map((item, index) => ({
               id: String(item.id),
               sort_order: index
@@ -747,6 +784,9 @@ export function ProductGroupWorkspace({
     );
   }
 
+  if(activeSection==='variants'&&!canReadVariant)return <ErrorState message="Bạn không có quyền xem biến thể sản phẩm." context="module-load"/>;
+  if(activeSection==='documents'&&!canReadDocument)return <ErrorState message="Bạn không có quyền xem tài liệu kỹ thuật." context="module-load"/>;
+
   return (
     <div className="space-y-4" data-product-group-workspace="true">
       <FormFeedback successMessage={message} error={error} context="module-action" />
@@ -756,13 +796,13 @@ export function ProductGroupWorkspace({
           <section id="product-group-variants" className="rounded-sm border border-border bg-panel">
             <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <div>
-                <h2 className="text-base font-semibold text-text">Biến thể / SKU</h2>
+                <h2 className="text-base font-semibold text-text">Biến thể</h2>
                 {!loading ? <p className="mt-0.5 text-sm text-muted-foreground">{variants.length} cấu hình</p> : null}
               </div>
               {canCreateVariant ? (
                 <Button type="button" size="sm" onClick={openCreateVariantModal}>
                   <Plus className="h-4 w-4" />
-                  Thêm biến thể / SKU
+                  Thêm biến thể
                 </Button>
               ) : null}
             </div>
@@ -773,7 +813,7 @@ export function ProductGroupWorkspace({
             ) : variants.length === 0 ? (
               <div className="p-4 sm:p-5">
                 <EmptyState
-                  title="Chưa có biến thể / SKU"
+                  title="Chưa có biến thể"
                   description="Tạo ít nhất một cấu hình bán được cho sản phẩm."
                 />
               </div>
@@ -800,7 +840,7 @@ export function ProductGroupWorkspace({
 
           <Modal
         open={variantModal?.mode === 'create'}
-        title="Thêm biến thể / SKU"
+        title="Thêm biến thể"
         onClose={closeVariantModal}
         panelClassName="max-w-[960px]"
         bodyClassName="bg-[#f7f8fb] p-0"

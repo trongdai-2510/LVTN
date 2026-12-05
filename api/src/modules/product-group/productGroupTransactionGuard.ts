@@ -79,7 +79,8 @@ export async function lockUsableProductGroupForChildMutation(
  */
 export async function lockProductGroupReferenceRows(
   trx: Knex.Transaction,
-  references: ProductGroupReference[]
+  references: ProductGroupReference[],
+  additional:{parent_ids?:readonly string[];brand_ids?:readonly string[]}={}
 ): Promise<{
   categories: Map<string, LockedProductCategoryReference>;
   parents: Map<string, LockedProductCategoryReference>;
@@ -104,9 +105,9 @@ export async function lockProductGroupReferenceRows(
 
   const parentIds = Array.from(
     new Set(
-      categoryRows
+      [...(additional.parent_ids??[]),...categoryRows
         .map((row) => row.parent_id)
-        .filter((id): id is string => Boolean(id))
+        .filter((id): id is string => Boolean(id))]
     )
   ).sort();
   const parentRows = parentIds.length > 0
@@ -125,9 +126,9 @@ export async function lockProductGroupReferenceRows(
 
   const brandIds = Array.from(
     new Set(
-      references
+      [...(additional.brand_ids??[]),...references
         .map((reference) => reference.brand_id)
-        .filter((id): id is string => Boolean(id))
+        .filter((id): id is string => Boolean(id))]
     )
   ).sort();
   const brandRows = brandIds.length > 0

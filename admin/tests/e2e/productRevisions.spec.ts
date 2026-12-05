@@ -1,0 +1,88 @@
+import { test, expect } from '@playwright/test';
+import { getQaAuth,loginQaActor, type QaAuth } from './qaAuth';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+
+const api = process.env.API_BASE_URL!;
+function browserAuth(auth: QaAuth) { return { accessToken: auth.access_token, refreshToken: auth.refresh_token, user: auth.user, roles: auth.roles, permissions: auth.permissions }; }
+
+test('Product Admin submits a revision; public stays stable until a different Super Admin reviews the diff', async ({ page, browser, request }) => {
+  const admin = await getQaAuth(request, api);
+  const adminHeaders = { Authorization: `Bearer ${admin.access_token}` };
+  const source = await request.get(`${api}/public/product-groups?page_size=1`);
+  expect(source.ok()).toBeTruthy();
+  const original = (await source.json()).data.items[0] as { id: string; name: string; slug: string };
+  expect(original.id).toBeTruthy();
+  const roleOptions = await request.get(`${api}/song-thanh/admin-users?page_size=1`, { headers: adminHeaders });
+  expect(roleOptions.ok()).toBeTruthy();
+  const editorRole = (await roleOptions.json()).data.available_roles.find((role: { code: string }) => role.code === 'product_admin');
+  expect(editorRole).toBeTruthy();
+  const email = `revision-e2e-${randomUUID()}@qa.invalid`;
+  const password = `Fixture!${randomUUID()}`;
+  const created = await request.post(`${api}/song-thanh/admin-users`, { headers: adminHeaders, data: { display_name: 'QA Product Revision Editor', email, temporary_password: password, role_ids: [editorRole.id] } });
+  expect(created.status()).toBe(201);
+  const signedIn = await loginQaActor(request,api,email,password);
+  expect(signedIn.ok()).toBeTruthy();
+  const editor = (await signedIn.json()).data as QaAuth;
+  expect(editor.roles).toEqual(['product_admin']);
+  const editorHeaders = { Authorization: `Bearer ${editor.access_token}` };
+  await page.addInitScript((auth) => sessionStorage.setItem('song-thanh-admin-auth', JSON.stringify(auth)), browserAuth(editor));
+  await page.goto(`/admin/product-groups/${original.id}`);
+  const nextName = `QA revised public ${Date.now()}`;
+  await page.getByLabel('Tên sản phẩm', { exact: true }).fill(nextName);
+  await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+  await expect(page.getByText('Đã gửi bản sửa chờ duyệt. Bản đang công bố vẫn hiển thị nguyên vẹn trên website.', { exact: true })).toBeVisible();
+  const revisions = page.getByRole('region', { name: 'Bản sửa sản phẩm' });
+  await expect(revisions.getByText(nextName, { exact: true })).toBeVisible();
+  await expect(revisions.getByRole('button', { name: 'Duyệt và công bố bản sửa', exact: true })).toHaveCount(0);
+  const stillPublic = await request.get(`${api}/public/product-groups/${original.slug}`);
+  expect(stillPublic.status()).toBe(200);
+  expect((await stillPublic.json()).data.product_group.name).toBe(original.name);
+  const pending = await request.get(`${api}/song-thanh/product-groups/${original.id}/revisions`, { headers: editorHeaders });
+  const revision = (await pending.json()).data.items.find((item: { patch: { name?: string } }) => item.patch.name === nextName);
+  expect(revision.status).toBe('pending_review');
+  const denied = await request.post(`${api}/song-thanh/product-groups/${original.id}/revisions/${revision.id}/decision`, { headers: editorHeaders, data: { decision: 'publish' } });
+  expect(denied.status()).toBe(403);
+
+  const reviewerContext = await browser.newContext({ baseURL: process.env.ADMIN_BASE_URL });
+  try {
+    await reviewerContext.addInitScript((auth) => sessionStorage.setItem('song-thanh-admin-auth', JSON.stringify(auth)), browserAuth(admin));
+    const reviewer = await reviewerContext.newPage();
+    await reviewer.goto(`/admin/product-groups/${original.id}`);
+    const review = reviewer.getByRole('region', { name: 'Bản sửa sản phẩm' }).locator('details').filter({ hasText: nextName });
+    await expect(review.getByText(original.name, { exact: true })).toBeVisible();
+    await expect(review.getByText(nextName, { exact: true })).toBeVisible();
+    await expect(review.getByText('Tác giả: QA Product Revision Editor', { exact: true })).toBeVisible();
+    await review.screenshot({ path: resolve('../tmp/nia-qa/product-revision-diff.png') });
+    await review.getByRole('button', { name: 'Duyệt và công bố bản sửa', exact: true }).click();
+    await reviewer.getByRole('button', { name: 'Xác nhận công bố bản sửa', exact: true }).click();
+    await expect(review.getByText('Đã công bố bản sửa', { exact: false })).toBeVisible();
+    await expect(reviewer.getByLabel('Tên sản phẩm', { exact: true })).toHaveValue(nextName);
+    await expect.poll(async () => (await (await request.get(`${api}/public/product-groups/${original.slug}`)).json()).data.product_group.name).toBe(nextName);
+    const publicPage = await reviewerContext.newPage();
+    await publicPage.goto(`${process.env.FRONTEND_BASE_URL}/san-pham/${original.slug}`);
+    await expect(publicPage.getByRole('heading', { level: 1, name: nextName, exact: true })).toBeVisible();
+    expect(await publicPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.reload();
+    const rejectedName = `QA rejected revision ${Date.now()}`;
+    await page.getByLabel('Tên sản phẩm', { exact: true }).fill(rejectedName);
+    await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Bản sửa sản phẩm' }).getByText(rejectedName, { exact: true })).toBeVisible();
+    await reviewer.reload();
+    const rejection = reviewer.getByRole('region', { name: 'Bản sửa sản phẩm' }).locator('details').filter({ hasText: rejectedName });
+    await rejection.getByLabel('Lý do xử lý bản sửa', { exact: true }).fill('Cần sửa cách diễn đạt');
+    await rejection.getByRole('button', { name: 'Từ chối bản sửa', exact: true }).click();
+    await reviewer.getByRole('button', { name: 'Xác nhận từ chối', exact: true }).click();
+    await expect(rejection.getByText('Bản sửa bị từ chối', { exact: false })).toBeVisible();
+    expect((await (await request.get(`${api}/public/product-groups/${original.slug}`)).json()).data.product_group.name).toBe(nextName);
+    await page.reload();
+    const correction = page.getByRole('region', { name: 'Bản sửa sản phẩm' }).locator('details').filter({ hasText: rejectedName });
+    await correction.locator('summary').click();
+    await expect(correction.getByText('Lý do: Cần sửa cách diễn đạt', { exact: true })).toBeVisible();
+    await correction.getByRole('button', { name: 'Nạp bản sửa để chỉnh lại', exact: true }).click();
+    await expect(page.getByLabel('Tên sản phẩm', { exact: true })).toHaveValue(rejectedName);
+    await reviewer.setViewportSize({ width: 390, height: 844 });
+    expect(await reviewer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await rejection.screenshot({ path: resolve('../tmp/nia-qa/product-revision-mobile.png') });
+  } finally { await reviewerContext.close(); }
+});

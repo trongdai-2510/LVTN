@@ -19,6 +19,10 @@ type RequestWithUser = Request & {
   user?: CurrentUser;
 };
 
+export function hasPrivilegedWorkflowAuthority(user: CurrentUser | null | undefined): boolean {
+  return Boolean(user?.roles.includes('super_admin'));
+}
+
 export function requiresPrivilegedWorkflowTransition(
   body: WorkflowMutation | null | undefined
 ): boolean {
@@ -39,7 +43,7 @@ export class WorkflowApprovalGuard implements CanActivate {
       return true;
     }
 
-    if (request.user?.roles.includes('super_admin')) {
+    if (hasPrivilegedWorkflowAuthority(request.user)) {
       return true;
     }
 

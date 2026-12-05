@@ -6,6 +6,7 @@ import { FileService } from './file.service';
 
 @Module({
   controllers: [FileController],
-  providers: [FileRepository, FileService]
+  providers: [FileRepository, FileService],
+  exports: [FileService]
 })
 export class FileModule {}

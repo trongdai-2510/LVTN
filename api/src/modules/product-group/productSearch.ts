@@ -30,9 +30,9 @@ export function rankProductMatches(
   }
   for (const variant of variants) {
     collectScore(variant.product_group_id, variant.variant_name, 'variant_name', 75);
-    collectScore(variant.product_group_id, variant.sku, 'sku', 105);
+    collectScore(variant.product_group_id, variant.model_code, 'model_code', 120);
     collectScore(variant.product_group_id, variant.external_code, 'external_code', 95);
-    collectScore(variant.product_group_id, variant.model_code, 'model_code', 90);
+    collectScore(variant.product_group_id, variant.sku, 'sku', 70);
   }
   for (const group of groups) {
     if (exact.has(group.id)) continue;

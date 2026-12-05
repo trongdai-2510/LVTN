@@ -105,7 +105,6 @@ const OPTIONAL_FIELDS: Array<{
   { key: 'short_description_column', label: 'Mô tả ngắn' },
   { key: 'group_external_code_column', label: 'Mã nhóm chung' },
   { key: 'variant_external_code_column', label: 'Mã liên kết riêng' },
-  { key: 'sku_column', label: 'SKU' },
   { key: 'model_code_column', label: 'Mã sản phẩm' },
   { key: 'public_price_column', label: 'Giá công khai' }
 ];
@@ -229,7 +228,10 @@ export function ImportColumnMappingPanel({
     Boolean(form.product_group_column) &&
     form.product_variant_column === form.product_group_column;
   const assignedRequiredCount = REQUIRED_FIELDS.filter((field) => Boolean(form[field.key])).length;
-  const selectedOptionalFields = OPTIONAL_FIELDS.filter((field) => Boolean(form[field.key]));
+  // A legacy workbook mapping is source provenance, not an editable database SKU.
+  // Keep its column visible only when inherited so staff can explicitly clear or remap it.
+  const optionalFields = form.sku_column ? OPTIONAL_FIELDS.concat([{ key: 'sku_column', label: 'Cột mã nguồn kế thừa' }]) : OPTIONAL_FIELDS;
+  const selectedOptionalFields = optionalFields.filter((field) => Boolean(form[field.key]));
   const unresolvedHeaders = flexibleHeaders.filter(
     (header) => getFlexibleRole(form, header) === 'unmapped'
   );
@@ -399,7 +401,7 @@ export function ImportColumnMappingPanel({
         <section className="space-y-3">
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-primary" />
-            <h3 className="text-sm font-semibold text-text">Sản phẩm và biến thể / SKU</h3>
+            <h3 className="text-sm font-semibold text-text">Sản phẩm và biến thể</h3>
           </div>
           <div className="grid overflow-hidden rounded-sm border border-border bg-slate-50 sm:grid-cols-2">
             <div className="border-b border-border px-3 py-2.5 sm:border-b-0 sm:border-r">
@@ -407,7 +409,7 @@ export function ImportColumnMappingPanel({
               <p className="mt-0.5 text-[11px] text-muted-foreground">Tên, danh mục, thương hiệu và nội dung dùng chung.</p>
             </div>
             <div className="px-3 py-2.5">
-              <p className="text-xs font-semibold text-text">Biến thể / SKU</p>
+              <p className="text-xs font-semibold text-text">Biến thể</p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">Mã hàng, model, giá và thông số của cấu hình bán được.</p>
             </div>
           </div>
@@ -487,10 +489,10 @@ export function ImportColumnMappingPanel({
           </summary>
           <div className="border-t border-border px-4 py-4">
             <p className="mb-4 text-sm text-muted-foreground">
-              Nhập lại file: ghép cột Mã sản phẩm của từng mặt hàng nếu có. SKU hoặc mã liên kết riêng cũng giúp nhận diện; khi không có mã, đổi tên sẽ cần đối chiếu lại.
+              Nhập lại file: đối chiếu cột model hãng hoặc mã liên kết riêng của từng mặt hàng. Khi không có mã, đổi tên sẽ cần kiểm tra lại; không dùng mã sinh nội bộ làm model hãng.
             </p>
             <div className="grid gap-4 lg:grid-cols-2">
-              {OPTIONAL_FIELDS.map((field) => (
+              {optionalFields.map((field) => (
                 <label key={field.key} className="block space-y-2">
                   <span className="text-sm font-medium text-text">{field.label}</span>
                   <Select
@@ -959,7 +961,7 @@ function validateForm(
     ['Mô tả ngắn', form.short_description_column, 'short_description_column'],
     ['Mã nhóm chung', form.group_external_code_column, 'group_external_code_column'],
     ['Mã liên kết riêng', form.variant_external_code_column, 'variant_external_code_column'],
-    ['SKU', form.sku_column, 'sku_column'],
+    ['Mã nguồn kế thừa', form.sku_column, 'sku_column'],
     ['Mã sản phẩm', form.model_code_column, 'model_code_column'],
     ['Giá công khai', form.public_price_column, 'public_price_column']
   ];

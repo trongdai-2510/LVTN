@@ -659,16 +659,17 @@ function renderProductVariantSections({
   const productGroupId = buildFieldControlId('product-variant', 'product_group_id');
   const detailedDescriptionId = buildFieldControlId('product-variant', 'detailed_description');
   const publicPriceAmountId = buildFieldControlId('product-variant', 'public_price_amount');
+  const modelCodeId = buildFieldControlId('product-variant', 'model_code');
 
   return (
     <>
       <SectionCard
         id="product-variant-main"
-        title={isCreate ? 'Thêm biến thể / SKU' : 'Thông tin biến thể / SKU'}
+        title={isCreate ? 'Thêm biến thể' : 'Thông tin biến thể'}
       >
         <TwoColumnGrid>
           <Field
-            label="Tên biến thể / SKU"
+            label="Tên biến thể"
             htmlFor={variantNameId}
             readOnly={!canSave}
             required
@@ -801,17 +802,6 @@ function renderProductVariantSections({
         dataAttrs={{ 'data-product-variant-advanced': 'true' }}
       >
         <TwoColumnGrid>
-          <Field
-            label="SKU"
-            readOnly={!canSave}
-          >
-            <Input
-              value={form.sku}
-              placeholder="Tự tạo nếu để trống"
-              readOnly={!canSave}
-              onChange={(event) => setForm({ ...form, sku: event.target.value })}
-            />
-          </Field>
           <Field label="Mã ngoài" readOnly={!canSave}>
             <Input
               value={form.external_code}
@@ -821,8 +811,9 @@ function renderProductVariantSections({
               }
             />
           </Field>
-          <Field label="Mã model" readOnly={!canSave}>
+          <Field label="Mã model" htmlFor={modelCodeId} readOnly={!canSave}>
             <Input
+              id={modelCodeId}
               value={form.model_code}
               readOnly={!canSave}
               onChange={(event) =>
@@ -1185,7 +1176,7 @@ function renderTechnicalDocumentSections({
             </Select>
           </Field>
           <Field
-            label="Biến thể / SKU"
+            label="Biến thể"
             hint="Tùy chọn. Chỉ hiển thị các biến thể thuộc sản phẩm đã chọn."
             readOnly={!canSave}
           >

@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import ExcelJS from 'exceljs';
+import { getQaAuth,loginQaActor } from './qaAuth';
+import {postPublicQaFixture} from './publicQa';
 
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ||
@@ -7,11 +9,8 @@ const API_BASE_URL = (
   'http://localhost:4000'
 ).replace(/\/$/, '');
 const FRONTEND_BASE_URL = (process.env.FRONTEND_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-const ADMIN_EMAIL = process.env.ADMIN_QA_EMAIL || 'admin@songthanh.local';
-const ADMIN_PASSWORD = process.env.ADMIN_QA_PASSWORD || 'ChangeMe123!';
 const ADMIN_BASE_PATH = normalizeAdminBasePath(process.env.ADMIN_BASE_PATH || '/admin');
 const STORAGE_KEY = 'song-thanh-admin-auth';
-let qaLoginSequence = 100;
 
 type RecordMap = Record<string, unknown>;
 type AdminSession = {
@@ -35,7 +34,7 @@ test('khách tìm sản phẩm, kiểm tra thông tin và gửi báo giá gắn 
   page,
   request
 }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   assertSafeTarget();
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -108,14 +107,20 @@ test('khách tìm sản phẩm, kiểm tra thông tin và gửi báo giá gắn 
       const createResponse = page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
-          /\/public\/quote-requests(?:\?|$)/.test(response.url()) &&
-          response.status() === 201
+          /\/public\/quote-requests(?:\?|$)/.test(response.url())
       );
       await page
         .getByRole('dialog', { name: 'Danh sách yêu cầu' })
         .getByRole('button', { name: 'Gửi yêu cầu', exact: true })
         .click();
-      const response = await createResponse;
+      let response = await createResponse;
+      if(response.status()===429){
+        const dialog=page.getByRole('dialog',{name:'Danh sách yêu cầu'});await expect(dialog).toContainText('Bạn đã gửi quá nhiều lần.');await expect(dialog.getByLabel('Email')).toHaveValue(email);
+        const seconds=Number(response.headers()['retry-after']),wait=Number.isFinite(seconds)&&seconds>0?Math.min(60,seconds):60;
+        await new Promise(done=>setTimeout(done,wait*1000));
+        const retried=page.waitForResponse(candidate=>candidate.request().method()==='POST'&&/\/public\/quote-requests(?:\?|$)/.test(candidate.url()));await dialog.getByRole('button',{name:'Gửi yêu cầu',exact:true}).click();response=await retried;
+      }
+      expect(response.status(),await response.text()).toBe(201);
       const body = (await response.json()) as unknown;
       const quote = nestedRecord(body, 'quote_request');
       quoteId = String(quote.id || '');
@@ -253,15 +258,15 @@ test('nhân viên chỉ xem liên hệ chỉ thấy đúng phần việc, không
   let contactId = '';
 
   try {
-    const publicResponse = await request.post(`${API_BASE_URL}/public/contact-requests`, {
-      headers: { 'X-Forwarded-For': nextQaLoginAddress() },
-      data: {
+    const fixture = {
         full_name: contactName,
         phone: '0901234567',
         email,
         message: 'Bản ghi dùng để xác nhận trải nghiệm chỉ xem của nhân viên.'
-      }
-    });
+    };
+    const publicResponse = process.env.NIA_QA_DATABASE
+      ? await postPublicQaFixture(request,'/public/contact-requests',fixture)
+      : await request.post(`${API_BASE_URL}/public/contact-requests`,{data:fixture});
     expect(publicResponse.status()).toBe(201);
     contactId = String(nestedRecord(await publicResponse.json(), 'contact_request').id || '');
     expect(contactId).not.toBe('');
@@ -306,8 +311,8 @@ test('nhân viên chỉ xem liên hệ chỉ thấy đúng phần việc, không
     await expect(sidebar.getByRole('link', { name: 'Liên hệ', exact: true })).toBeVisible();
     await expect(sidebar.getByRole('link', { name: 'Sản phẩm', exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Trạng thái')).toHaveCount(0);
-    await expect(page.getByText('Vai trò hiện tại chỉ có quyền xem, không thể cập nhật trạng thái.')).toBeVisible();
-    await expect(page.getByText('Vai trò hiện tại không có quyền thêm ghi chú nội bộ.')).toBeVisible();
+    await expect(page.getByText('Bạn có thể xem nhưng không có quyền đổi trạng thái.')).toBeVisible();
+    await expect(page.getByText('Bạn có thể xem nhưng không có quyền thêm ghi chú nội bộ.')).toBeVisible();
     await expect(page.getByPlaceholder('Ghi chú nội bộ...')).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -435,9 +440,9 @@ test('quản trị sản phẩm tạo bản nháp, thêm biến thể và không
 
     await test.step('Thêm biến thể có giá công khai bằng form có nhãn truy cập được', async () => {
       await page.getByRole('navigation', { name: 'Khu vực sản phẩm' })
-        .getByRole('link', { name: 'Biến thể / SKU', exact: true }).click();
+        .getByRole('link', { name: 'Biến thể', exact: true }).click();
       await expect(page).toHaveURL(/(?:\?|&)view=variants(?:&|$)/);
-      await page.getByRole('button', { name: 'Thêm biến thể / SKU', exact: true }).click();
+      await page.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
       let dialog = page.getByRole('dialog', { name: 'Thêm biến thể' });
       await expect(dialog).toBeVisible();
 
@@ -448,7 +453,7 @@ test('quản trị sản phẩm tạo bản nháp, thêm biến thể và không
       await discardDialog.getByRole('button', { name: 'Bỏ thay đổi', exact: true }).click();
       await expect(dialog).toBeHidden();
 
-      await page.getByRole('button', { name: 'Thêm biến thể / SKU', exact: true }).click();
+      await page.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
       dialog = page.getByRole('dialog', { name: 'Thêm biến thể' });
       await expect(dialog).toBeVisible();
       await dialog.getByLabel('Tên biến thể').fill(variantName);
@@ -460,7 +465,7 @@ test('quản trị sản phẩm tạo bản nháp, thêm biến thể và không
       await dialog.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
       await expect(dialog).toBeHidden();
 
-      await page.getByRole('button', { name: 'Thêm biến thể / SKU', exact: true }).click();
+      await page.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
       dialog = page.getByRole('dialog', { name: 'Thêm biến thể' });
       await dialog.getByLabel('Tên biến thể').fill(variantName);
       await dialog.getByLabel('Mã model').fill(`MODEL-ALT-${runId}`);
@@ -803,7 +808,7 @@ async function firstPublishedProduct(request: APIRequestContext): Promise<Record
 }
 
 async function login(request: APIRequestContext): Promise<AdminSession> {
-  return loginWithCredentials(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+  return getQaAuth(request, API_BASE_URL);
 }
 
 async function loginWithCredentials(
@@ -811,13 +816,7 @@ async function loginWithCredentials(
   email: string,
   password: string
 ): Promise<AdminSession> {
-  const response = await request.post(`${API_BASE_URL}/auth/login`, {
-    // Each journey models a separate internal user session. Reusing one test
-    // address would intentionally trigger the production login rate limit and
-    // make unrelated cross-browser tests fail for the wrong reason.
-    headers: { 'X-Forwarded-For': nextQaLoginAddress() },
-    data: { email, password }
-  });
+  const response = await loginQaActor(request,API_BASE_URL,email,password);
   expect(response.ok(), `Login failed with HTTP ${response.status()}`).toBe(true);
   const payload = unwrap(await response.json());
   const session = payload as Omit<AdminSession, 'roles'>;
@@ -830,11 +829,6 @@ async function loginWithCredentials(
     ...session,
     roles: Array.isArray(me.roles) ? me.roles.map(String) : []
   };
-}
-
-function nextQaLoginAddress(): string {
-  qaLoginSequence += 1;
-  return `192.0.2.${qaLoginSequence}`;
 }
 
 async function seedAuth(page: Page, session: AdminSession): Promise<void> {
@@ -898,12 +892,12 @@ async function cleanupRequestAndCustomer(
       .map(async (customer) => {
         const id = String(customer.id || '');
         if (!id) return;
+        let version=String(customer.customer_edit_fingerprint??'');
         if (!customer.deleted_at) {
-          await adminRequest(request, session, 'POST', `/song-thanh/customers/${id}/archive`, {}).catch(
-            () => undefined
-          );
+          const archived=await adminRequest(request, session, 'POST', `/song-thanh/customers/${id}/archive`, {expected_fingerprint:version});
+          if(!archived.ok())return;version=String(unwrap(await archived.json()).customer_edit_fingerprint??'');
         }
-        await adminRequest(request, session, 'DELETE', `/song-thanh/customers/${id}/permanent`).catch(
+        await adminRequest(request, session, 'DELETE', `/song-thanh/customers/${id}/permanent?expected_fingerprint=${encodeURIComponent(version)}`).catch(
           () => undefined
         );
       })

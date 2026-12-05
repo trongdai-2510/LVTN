@@ -51,7 +51,7 @@ export type SidebarGroup = {
 export const sidebarGroups: SidebarGroup[] = [
   {
     label: 'Tổng quan',
-    items: [{ label: 'Tổng quan', href: '/dashboard', icon: BarChart3 }]
+    items: [{ label: 'Tổng quan', href: '/dashboard', icon: BarChart3 },{label:'Công việc',href:'/work',icon:FileCheck2}]
   },
   {
     label: 'Nội dung website',
@@ -140,7 +140,7 @@ export const sidebarGroups: SidebarGroup[] = [
         icon: PackageSearch,
         children: [
           {
-            label: 'Biến thể / SKU',
+            label: 'Biến thể',
             href: '/product-variants',
             permission: PERMISSIONS.productVariantRead
           },
@@ -230,6 +230,7 @@ export const sidebarGroups: SidebarGroup[] = [
   {
     label: 'Hệ thống',
     items: [
+      { label: 'NIA', href: '/nia', permission: 'ai.use', icon: Sparkles },
       {
         label: 'Nhật ký hệ thống',
         href: '/audit-logs',

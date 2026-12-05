@@ -174,6 +174,7 @@ export interface ProductHighlightSpecPatchInput {
 }
 
 export interface ProductHighlightSpecSourceCandidate {
+  source_fingerprint:string;
   source_type: Exclude<ProductHighlightSpecSourceType, 'manual'>;
   source_id: string;
   product_group_id: string;

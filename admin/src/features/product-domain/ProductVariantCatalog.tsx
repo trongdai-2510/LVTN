@@ -56,14 +56,14 @@ export function ProductVariantFilterToolbar({
     <div className="border-b border-border bg-panel px-4 py-4 md:px-5" data-variant-filter-toolbar="true">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 md:grid-cols-[minmax(240px,1fr)_205px_auto] md:items-end xl:grid-cols-[minmax(300px,1fr)_220px_auto_auto]">
         <label className="col-span-2 block min-w-0 md:col-auto">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600">Tìm biến thể, SKU hoặc sản phẩm</span>
+          <span className="mb-1.5 block text-xs font-semibold text-slate-600">Tìm biến thể, model hoặc sản phẩm</span>
           <span className="relative block">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="w-full pl-9"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Nhập tên, SKU hoặc model..."
+              placeholder="Tìm tên biến thể, model hoặc sản phẩm..."
             />
           </span>
         </label>
@@ -139,11 +139,11 @@ export function ProductVariantEmptyState({ hasFilters, canCreate, onClear }: { h
   return (
     <div className="flex min-h-64 flex-col items-center justify-center px-5 py-10 text-center">
       <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-md bg-muted text-muted-foreground"><PackageSearch className="h-5 w-5" /></div>
-      <h2 className="text-base font-semibold text-text">{hasFilters ? 'Không có biến thể phù hợp' : 'Chưa có biến thể / SKU'}</h2>
+      <h2 className="text-base font-semibold text-text">{hasFilters ? 'Không có biến thể phù hợp' : 'Chưa có biến thể'}</h2>
       <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
         {hasFilters ? 'Thử từ khóa khác hoặc bỏ bớt bộ lọc để xem thêm kết quả.' : 'Tạo biến thể đầu tiên để quản lý model, thông số và cách báo giá riêng.'}
       </p>
-      {hasFilters ? <Button type="button" variant="secondary" className="mt-4" onClick={onClear}>Xóa bộ lọc</Button> : canCreate ? <LinkButton href="/product-variants/new" className="mt-4"><Plus className="h-4 w-4" />Thêm biến thể / SKU</LinkButton> : null}
+      {hasFilters ? <Button type="button" variant="secondary" className="mt-4" onClick={onClear}>Xóa bộ lọc</Button> : canCreate ? <LinkButton href="/product-variants/new" className="mt-4"><Plus className="h-4 w-4" />Thêm biến thể</LinkButton> : null}
     </div>
   );
 }
@@ -199,8 +199,8 @@ export function ProductVariantCatalog({
           </colgroup>
           <thead className="border-b border-border bg-[#f5f8fb] text-left text-xs font-semibold text-slate-600">
             <tr>
-              {canBulkUpdate ? <th className="h-11 px-3"><Checkbox checked={allSelectableSelected} disabled={selectableIds.length === 0} aria-label="Chọn tất cả biến thể trên trang này" onChange={(event) => onToggleSelectAll(event.target.checked)} /></th> : null}
-              <HeaderCell>Biến thể / SKU</HeaderCell>
+              {canBulkUpdate ? <th className="h-11 px-3"><Checkbox checked={allSelectableSelected} indeterminate={!allSelectableSelected && selectableIds.some(id => selectedIds.includes(id))} disabled={selectableIds.length === 0} aria-label="Chọn tất cả biến thể trên trang này" onChange={(event) => onToggleSelectAll(event.target.checked)} /></th> : null}
+              <HeaderCell>Biến thể</HeaderCell>
               <HeaderCell>Sản phẩm</HeaderCell>
               <HeaderCell>Nội dung riêng</HeaderCell>
               <HeaderCell>Báo giá</HeaderCell>
@@ -218,8 +218,8 @@ export function ProductVariantCatalog({
                 <tr key={id || index} className={cn('transition-colors hover:bg-[#f5f9fd]', selected && 'bg-[#f1f7fc]')} aria-selected={canBulkUpdate ? selected : undefined}>
                   {canBulkUpdate ? <td className="px-3 py-3 align-middle">{selectableIds.includes(id) ? <Checkbox checked={selected} aria-label={`Chọn ${formatValue(row.variant_name)}`} onChange={() => onToggleSelected(id)} /> : <span className="text-muted-foreground">–</span>}</td> : null}
                   <td className="px-4 py-3 align-middle">
-                    <Link href={detailHref} className="line-clamp-3 break-words font-semibold leading-5 text-text hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title={formatValue(row.variant_name)}>{formatValue(row.variant_name)}</Link>
-                    {identity ? <p className="mt-1 line-clamp-2 break-all text-xs leading-4 text-muted-foreground" title={identity}>{identity}</p> : null}
+                    <Link href={detailHref} className="break-words font-semibold leading-5 text-text hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title={formatValue(row.variant_name)}>{formatValue(row.variant_name)}</Link>
+                    {identity ? <p className="mt-1 break-all text-xs leading-4 text-muted-foreground" title={identity}>{identity}</p> : null}
                   </td>
                   <td className="px-4 py-3 align-middle">
                     {row.product_group_id ? <Link href={`/product-groups/${String(row.product_group_id)}`} className="line-clamp-2 break-words font-medium leading-5 text-primary hover:underline" title={formatValue(row.product_group_name)}>{formatValue(row.product_group_name)}</Link> : <span className="text-muted-foreground">Chưa có sản phẩm</span>}
@@ -272,13 +272,10 @@ function HeaderCell({ children, className }: { children: ReactNode; className?: 
 
 function variantIdentity(row: RecordMap) {
   const model = String(row.model_code ?? '').trim();
-  const sku = String(row.sku ?? '').trim();
   const name = String(row.variant_name ?? '').trim();
   const normalize = (value: string) => value.replace(/[\s;.,]+$/u, '').toLocaleLowerCase('vi-VN');
-  if (name && model && normalize(model) === normalize(name) && (!sku || normalize(sku) === normalize(name))) return '';
-  if (model && sku && model !== sku) return `SKU ${sku} · Model ${model}`;
+  if (name && model && normalize(model) === normalize(name)) return '';
   if (model) return `Model ${model}`;
-  if (sku) return `SKU ${sku}`;
   const external = String(row.external_code ?? '').trim();
   return external ? `Mã ngoài ${external}` : 'Chưa có mã hiển thị';
 }

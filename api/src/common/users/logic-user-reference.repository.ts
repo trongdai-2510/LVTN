@@ -40,8 +40,10 @@ export class LogicUserReferenceRepository {
     }));
   }
 
-  async listAssignableUsers(readPermission: string, processPermission: string): Promise<LogicUserOption[]> {
-    const rows = await this.assignableUsersQuery(readPermission, processPermission)
+  async listAssignableUsers(readPermission: string, processPermission: string, logicUserIds?: readonly number[]): Promise<LogicUserOption[]> {
+    const query = this.assignableUsersQuery(readPermission, processPermission);
+    if (logicUserIds) query.whereIn('user.logic_user_id', [...logicUserIds]);
+    const rows = await query
       .orderBy('user.display_name', 'asc')
       .orderBy('user.email', 'asc');
 
@@ -137,12 +139,17 @@ export class LogicUserReferenceRepository {
       .whereNotNull('user.logic_user_id')
       .where('role.status', 'active')
       .whereNull('role.deleted_at')
+      .whereRaw('(select count(*) from admin_user_role ur2 join admin_role r2 on r2.id=ur2.admin_role_id where ur2.admin_user_id="user".id and r2.status=\'active\' and r2.deleted_at is null)=1')
       .andWhere((query) => {
         query.where('role.code', 'super_admin').orWhere((grants) => {
           grants.whereExists(hasPermission(readPermission))
             .whereExists(hasPermission(processPermission));
         });
       });
+  }
+
+  assignableLogicIds(readPermission:string,processPermission:string,trx:Knex.Transaction) {
+    return this.assignableUsersQuery(readPermission,processPermission,trx).clearSelect().select('user.logic_user_id');
   }
 
   private labelFor(row: Pick<LogicUserRow, 'display_name' | 'email'>): string {

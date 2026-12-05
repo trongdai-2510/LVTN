@@ -5,13 +5,39 @@ import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
 import { RequirePermissions } from '../../common/permissions/permission.decorator';
 import { PermissionGuard } from '../../common/permissions/permission.guard';
-import { AddMediaItemDto, AskMediaBatchDto, ConfirmMediaItemDto, CreateMediaBatchDto } from './mediaIntakeDto';
+import { AddMediaItemDto, ConfirmMediaItemDto, CreateMediaBatchDto } from './mediaIntakeDto';
 import { MediaIntakeService } from './mediaIntakeService';
+import { MediaAiQueue } from './mediaAiQueue';
+import { IsUUID } from 'class-validator';
+
+class MediaAiJobDto { @IsUUID() request_key!: string; }
 
 @Controller('song-thanh/media-batches')
 @UseGuards(AuthGuard, PermissionGuard)
 export class MediaIntakeController {
-  constructor(private readonly service: MediaIntakeService) {}
+  constructor(private readonly service: MediaIntakeService, private readonly queue: MediaAiQueue) {}
+
+  @Post(':id/items/:itemId/analysis-jobs')
+  @RequirePermissions('ai.use', 'product_group.read', 'product_variant.read', 'file.read')
+  createAnalysis(@Param('id') id: string, @Param('itemId') itemId: string, @Body() body: MediaAiJobDto, @CurrentUser() user: CurrentUserContext) {
+    return this.queue.create(id, itemId, user.id, body.request_key);
+  }
+
+  @Get(':id/analysis-jobs')
+  @RequirePermissions('ai.use', 'product_group.read', 'product_variant.read', 'file.read')
+  listAnalysis(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) { return this.queue.list(id, user.id); }
+
+  @Post('analysis-jobs/:jobId/cancel')
+  @RequirePermissions('ai.use', 'product_group.read', 'product_variant.read', 'file.read')
+  cancelAnalysis(@Param('jobId') id: string, @CurrentUser() user: CurrentUserContext) { return this.queue.cancel(id, user.id); }
+
+  @Post('analysis-jobs/:jobId/retry')
+  @RequirePermissions('ai.use', 'product_group.read', 'product_variant.read', 'file.read')
+  retryAnalysis(@Param('jobId') id: string, @CurrentUser() user: CurrentUserContext) { return this.queue.retry(id, user.id); }
+
+  @Get(':id/items/:itemId/analysis-history')
+  @RequirePermissions('ai.use', 'product_group.read', 'product_variant.read', 'file.read')
+  history(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() user: CurrentUserContext) { return this.queue.revisions(id, itemId, user.id); }
 
   @Get()
   @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
@@ -45,33 +71,10 @@ export class MediaIntakeController {
     return this.service.analyzeBatch(id, user);
   }
 
-  @Get('local-ai/status')
+  @Get('ai/status')
   @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
   localAiStatus() {
     return this.service.localAiStatus();
-  }
-
-  @Post('assistant/ask')
-  @HttpCode(HttpStatus.OK)
-  @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
-  askProject(@Body() body: AskMediaBatchDto) {
-    return body.mode === 'interpret_task'
-      ? this.service.interpretTask(body.question)
-      : this.service.askProject(body.question, body.history);
-  }
-
-  @Post(':id/items/:itemId/analyze-local')
-  @HttpCode(HttpStatus.OK)
-  @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
-  analyzeItemLocally(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() user: CurrentUserContext | null) {
-    return this.service.analyzeItemLocally(id, itemId, user);
-  }
-
-  @Post(':id/ask')
-  @HttpCode(HttpStatus.OK)
-  @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
-  ask(@Param('id') id: string, @Body() body: AskMediaBatchDto, @CurrentUser() user: CurrentUserContext | null) {
-    return this.service.ask(id, body.question, user, body.focus_item_ids, body.history);
   }
 
   @Post(':id/items/:itemId/confirm')

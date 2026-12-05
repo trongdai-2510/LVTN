@@ -22,14 +22,14 @@ const editor: CurrentUser = {
 };
 const superAdmin: CurrentUser = { ...editor, id: 'super', roles: ['super_admin'] };
 
-test('product group editor save leaves public approval and enters pending review', async () => {
+test('published product edits create an immutable revision for both editor and Super Admin without writing live fields', async () => {
   const saved: Record<string, unknown>[] = [];
   const current = {
     id, name: 'Old', slug: 'old', category_id: categoryId, brand_id: null,
     short_description: 'Description', detailed_description: null,
     thumbnail_file_id: fileId, seo_title: null, seo_description: null,
     seo_og_image_file_id: null, review_status: 'approved', publish_status: 'published',
-    status: 'active', sort_order: 0, deleted_at: null
+    status: 'active', sort_order: 0, deleted_at: null, updated_at: '2026-11-21T00:00:00.000Z'
   };
   const repository = {
     findById: async () => current,
@@ -38,65 +38,32 @@ test('product group editor save leaves public approval and enters pending review
       level_1_status: 'active', level_1_deleted_at: null, level_1_parent_id: null
     }),
     activeFileExists: async () => true,
-    update: async (_id: string, mutation: Record<string, unknown>) => {
-      saved.push(mutation);
+    update: async () => {
+      assert.fail('Published edits must not directly update live fields');
       return { status: 'updated' };
     },
+    submitRevision: async (_id: string, mutation: Record<string, unknown>) => { saved.push(mutation); return { id, status: 'pending_review' }; },
     findAdminById: async () => current,
     publicPriceSummary: async () => ({}),
     dependencyCounts: async () => ({})
   };
   const service = new ProductGroupService(repository as unknown as ProductGroupRepository);
 
-  await service.updateProductGroup(id, { name: 'New' }, editor);
-  assert.equal(saved[0].review_status, 'pending_review');
-  assert.equal(saved[0].publish_status, 'unpublished');
+  const result = await service.updateProductGroup(id, { name: 'New', expected_updated_at: current.updated_at }, editor);
+  assert.ok('revision' in result);
+  assert.equal(saved[0].review_status, undefined);
+  assert.equal(saved[0].publish_status, undefined);
 
-  await service.updateProductGroup(id, { name: 'New' }, superAdmin);
+  await service.updateProductGroup(id, { name: 'New', expected_updated_at: current.updated_at }, superAdmin);
   assert.equal(saved[1].review_status, undefined);
   assert.equal(saved[1].publish_status, undefined);
 });
 
-test('variant editor save enters review while a Super Admin edit remains public', async () => {
-  const saved: Record<string, unknown>[] = [];
-  const current = {
-    id, product_group_id: id, external_code: null, sku: 'SKU-1', model_code: null,
-    variant_name: 'Old', detailed_description: null,
-    public_price_mode: 'contact_for_quote', public_price_amount: null,
-    review_status: 'approved', publish_status: 'published', status: 'active',
-    sort_order: 0, deleted_at: null
-  };
-  const repository = {
-    findById: async () => current,
-    activeImageFileExists: async () => true,
-    update: async (_id: string, mutation: Record<string, unknown>) => {
-      saved.push(mutation);
-      return { status: 'updated' };
-    },
-    findAdminById: async () => current,
-    dependencyCounts: async () => ({})
-  };
-  const groupService = {
-    assertProductGroupUsableForBusiness: async () => undefined
-  };
-  const service = new ProductVariantService(
-    repository as unknown as ProductVariantRepository,
-    groupService as unknown as ProductGroupService
-  );
-
-  await service.updateProductVariant(id, { variant_name: 'New' }, editor);
-  assert.equal(saved[0].review_status, 'pending_review');
-  assert.equal(saved[0].publish_status, 'unpublished');
-
-  await service.updateProductVariant(id, { variant_name: 'New' }, superAdmin);
-  assert.equal(saved[1].review_status, undefined);
-  assert.equal(saved[1].publish_status, undefined);
-
-  await service.updateProductVariant(id, { image_file_id: fileId }, editor);
-  assert.equal(saved[2].review_status, 'pending_review');
-  assert.equal(saved[2].publish_status, 'unpublished');
+test('variant edits without an authenticated actor fail before reading or writing business data', async () => {
+  const repository = new Proxy({}, {get:()=>{throw new Error('Unauthenticated writes must not access a repository');}});
+  const service = new ProductVariantService(repository as ProductVariantRepository, {} as ProductGroupService);
+  await assert.rejects(service.updateProductVariant(id,{variant_name:'New'},null),{code:'AUTH_FORBIDDEN'});
 });
-
 test('brand page editor save enters review while a Super Admin edit remains public', async () => {
   const saved: Record<string, unknown>[] = [];
   const current = {
@@ -130,9 +97,11 @@ test('brand page editor save enters review while a Super Admin edit remains publ
   assert.equal(saved[2].publish_status, 'unpublished');
 });
 
-test('public product highlights and variant attributes carry the actor review policy into child writes', async () => {
+test('highlight and attribute edits remain pending for both editor and Super Admin', async () => {
   const highlightPolicies: boolean[] = [];
+  const highlightActors:string[]=[];
   const attributePolicies: boolean[] = [];
+  const attributeActors:string[]=[];
   const groupRecord = { id, deleted_at: null, review_status: 'approved', publish_status: 'published' };
   const groupRepository = {
     findById: async () => groupRecord,
@@ -140,16 +109,21 @@ test('public product highlights and variant attributes carry the actor review po
       highlightPolicies.push(reopen);
       return { id, product_variant_id: null };
     },
-    listHighlightSpecs: async () => []
+    listHighlightSpecs: async () => [],
+    withHighlightEditContext:async(_id:string,_actorId:string,_variantId:string|null,edit:(repository:unknown)=>Promise<unknown>)=>edit(groupRepository),
+    mutateChild:async(_id:string,actorId:string)=>{highlightActors.push(actorId);return{kind:'pending_review',revision:{id,product_group_id:id,status:'pending_review'}};}
   };
   const groupService = new ProductGroupService(groupRepository as unknown as ProductGroupRepository);
   const highlight = { source_type: 'manual' as const, display_label: 'Power', display_value: '9W', sort_order: 0 };
   await groupService.createProductHighlightSpec(id, highlight, editor);
   await groupService.createProductHighlightSpec(id, highlight, superAdmin);
-  assert.deepEqual(highlightPolicies, [true, false]);
+  assert.deepEqual(highlightActors,['editor','super']);
+  assert.deepEqual(highlightPolicies, []);
 
   const variantRepository = {
-    findById: async () => ({ id, product_group_id: id, deleted_at: null }),
+    findById: async () => ({ id, product_group_id: id, deleted_at: null,review_status:'approved',publish_status:'published' }),
+    mutateChild:async(_id:string,actorId:string)=>{attributeActors.push(actorId);return{kind:'pending_review',revision:{id,product_group_id:id,status:'pending_review'}};},
+    readChildContext:async(_id:string,_scope:string,read:(repository:unknown,source:unknown,fingerprint:string)=>Promise<unknown>)=>read(variantRepository,{},'fixture-version'),
     createAttribute: async (_id: string, _input: unknown, reopen: boolean) => {
       attributePolicies.push(reopen);
       return { id };
@@ -162,22 +136,25 @@ test('public product highlights and variant attributes carry the actor review po
     usableGroup as unknown as ProductGroupService
   );
   const attribute = { attribute_name: 'Power', attribute_value: '9W' };
-  await variantService.createVariantAttribute(id, attribute, editor);
-  await variantService.createVariantAttribute(id, attribute, superAdmin);
-  assert.deepEqual(attributePolicies, [true, false]);
+  for(const actor of [editor,superAdmin]){
+    const result=await variantService.createVariantAttribute(id,attribute,actor);
+    assert.ok('revision'in result);assert.equal(result.revision.status,'pending_review');
+  }
+  assert.deepEqual(attributeActors,['editor','super']);
+  assert.deepEqual(attributePolicies, []);
 });
 
-test('project gallery and service product links apply the same review policy as their parent pages', async () => {
-  const galleryPolicies: boolean[] = [];
-  const linkPolicies: boolean[] = [];
+test('project gallery and service product links forward the authenticated actor for current transaction policy', async () => {
+  const galleryPolicies: number[] = [];
+  const linkPolicies: number[] = [];
   const project = { id, review_status: 'approved', publish_status: 'published', deleted_at: null };
   const serviceRecord = { ...project };
   const gallery = { id: fileId, project_id: id, deleted_at: null, alt_text: 'Old', sort_order: 0 };
   const projectRepository = {
     findById: async () => project,
     findGalleryItem: async () => gallery,
-    updateGalleryItem: async (_projectId: string, _galleryId: string, _input: unknown, reopen: boolean) => {
-      galleryPolicies.push(reopen);
+    updateGalleryItem: async (_projectId: string, _galleryId: string, _input: unknown, actorId: number) => {
+      galleryPolicies.push(actorId);
       return true;
     },
     listGallery: async () => [gallery]
@@ -185,16 +162,16 @@ test('project gallery and service product links apply the same review policy as 
   const projectService = new ProjectService(
     projectRepository as unknown as ProjectRepository,
     {} as ProductGroupService,
-    {} as never
+    { requireLogicUserId: async (user: CurrentUser) => user.id==='editor'?12:13 } as never
   );
   await projectService.updateGalleryImage(id, fileId, { alt_text: 'New' }, editor);
   await projectService.updateGalleryImage(id, fileId, { alt_text: 'New' }, superAdmin);
-  assert.deepEqual(galleryPolicies, [true, false]);
+  assert.deepEqual(galleryPolicies, [12, 13]);
 
   const serviceRepository = {
     findById: async () => serviceRecord,
-    detachProductGroup: async (_serviceId: string, _groupId: string, reopen: boolean) => {
-      linkPolicies.push(reopen);
+    detachProductGroup: async (_serviceId: string, _groupId: string, actorId: number) => {
+      linkPolicies.push(actorId);
       return true;
     },
     relatedProductGroups: async () => []
@@ -202,9 +179,9 @@ test('project gallery and service product links apply the same review policy as 
   const serviceService = new SongThanhServiceService(
     serviceRepository as unknown as ServiceRepository,
     {} as ProductGroupService,
-    {} as never
+    { requireLogicUserId: async (user: CurrentUser) => user.id==='editor'?12:13 } as never
   );
   await serviceService.detachProductGroup(id, categoryId, editor);
   await serviceService.detachProductGroup(id, categoryId, superAdmin);
-  assert.deepEqual(linkPolicies, [true, false]);
+  assert.deepEqual(linkPolicies, [12, 13]);
 });

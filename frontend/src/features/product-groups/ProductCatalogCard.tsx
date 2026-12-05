@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
+import { ComparisonAction } from '@/features/product-comparison/ComparisonAction';
 import { resolvePublicFileSource } from '@/lib/public-file';
 import type { PublicProductGroupListItem } from '@/types/contracts/public-product-groups';
 import { ProductCodeSummary } from './ProductCodeSummary';
@@ -57,7 +58,7 @@ export function ProductCatalogCard({
           {product.brand_name || 'Song Thanh'}
         </p>
         <Link className="mt-1 block text-secondary transition-colors hover:text-primaryStrong sm:mt-2" href={href}>
-          <h2 className="line-clamp-2 text-[15px] font-semibold leading-5 sm:min-h-[48px] sm:text-base sm:leading-6" title={product.name}>
+          <h2 className="break-words text-[15px] font-semibold leading-5 [overflow-wrap:anywhere] sm:min-h-[48px] sm:text-base sm:leading-6" title={product.name}>
             {product.name}
           </h2>
         </Link>
@@ -68,6 +69,7 @@ export function ProductCatalogCard({
           <Link className={'inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-[11px] font-semibold hover:brightness-95 ' + tagToneClass(tag.tone_key)} href={`/san-pham/nhan/${encodeURIComponent(tag.slug)}`} key={tag.id}><TagGlyph className="h-3.5 w-3.5" icon={tag.icon_key} />{tag.name}</Link>
         )}</div> : null}
         <ProductCodeSummary product={product} />
+        <ComparisonAction group={product}/>
 
         <div className="mt-auto pt-2 sm:pt-3">
           <ProductPrice summary={product.public_price_summary} />

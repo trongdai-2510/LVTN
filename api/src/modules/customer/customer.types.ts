@@ -27,7 +27,7 @@ export interface CustomerSummaryRecord {
   last_interaction_kind: 'contact' | 'quote' | 'both' | null;
 }
 
-export interface CustomerListItem extends CustomerProfileRecord, CustomerSummaryRecord {}
+export interface CustomerListItem extends CustomerProfileRecord, CustomerSummaryRecord {customer_edit_fingerprint:string;}
 
 export interface CustomerMutationInput {
   full_name?: string;

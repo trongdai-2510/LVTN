@@ -28,14 +28,11 @@ export function recordCount(value: unknown) {
 }
 
 export function variantCodeSummary(row: RecordMap) {
-  const modelCode = compactCode(row.model_code);
+  const modelCode = String(row.model_code ?? '').trim();
   if (modelCode) return `Model ${modelCode}`;
 
-  const externalCode = compactCode(row.external_code);
+  const externalCode = String(row.external_code ?? '').trim();
   if (externalCode) return `Mã ngoài ${externalCode}`;
-
-  const sku = compactCode(row.sku);
-  if (sku) return `SKU ${sku}`;
 
   return undefined;
 }
@@ -44,35 +41,23 @@ export function formatVariantOption(row: RecordMap) {
   const name = formatValue(row.variant_name);
   const modelCode = String(row.model_code ?? '').trim();
   const externalCode = String(row.external_code ?? '').trim();
-  const sku = String(row.sku ?? '').trim();
   const identity = modelCode
     ? `Model ${modelCode}`
     : externalCode
       ? `Mã ngoài ${externalCode}`
-      : sku
-        ? `SKU ${sku}`
-        : undefined;
+      : undefined;
   return identity ? `${name} · ${identity}` : name;
 }
 
 export function variantAccessibleIdentity(row: RecordMap) {
   const parts = [formatValue(row.variant_name)];
   const modelCode = String(row.model_code ?? '').trim();
-  const sku = String(row.sku ?? '').trim();
   const externalCode = String(row.external_code ?? '').trim();
 
   if (modelCode) parts.push(`model ${modelCode}`);
-  if (sku) parts.push(`SKU ${sku}`);
   if (externalCode) parts.push(`mã ngoài ${externalCode}`);
 
   return parts.join(', ');
-}
-
-function compactCode(value: unknown) {
-  const text = String(value || '').trim();
-  if (!text) return '';
-  if (text.length <= 18) return text;
-  return `${text.slice(0, 10)}...${text.slice(-4)}`;
 }
 
 export function formatPriceMode(value: unknown) {

@@ -15,6 +15,7 @@ import type { AdminRoleRepository } from '../../src/modules/admin-role/admin-rol
 import { AdminUserService } from '../../src/modules/admin-user/admin-user.service';
 import type { AdminUserRepository } from '../../src/modules/admin-user/admin-user.repository';
 import type { KnexService } from '../../src/db/knex.service';
+import * as effectiveAccess from '../../src/common/permissions/effective-access';
 
 const manager: CurrentUser = {
   id: 'manager-id',
@@ -56,7 +57,10 @@ test('service writes reject a non-Super Admin before reading or changing data', 
   }
 });
 
-test('user update stops when role assignments changed while it was waiting', async () => {
+test('user update stops when role assignments changed while it was waiting', async context => {
+  // Real principal locking/revocation is covered by accountSecurityConcurrency.
+  // This unit isolates the existing target role snapshot guard after authorization.
+  context.mock.method(effectiveAccess,'authorizeAccessMutation',async()=>({...superAdmin,logic_user_id:1}));
   const existing = { id: 'target-id', status: 'active', deleted_at: null };
   const repository = {
     findById: async () => existing,

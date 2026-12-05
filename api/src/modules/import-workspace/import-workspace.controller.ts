@@ -6,6 +6,7 @@ import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
 import { RequirePermissions } from '../../common/permissions/permission.decorator';
 import { PermissionGuard } from '../../common/permissions/permission.guard';
+import {TransactionalAudit} from '../../common/audit/transactional-audit.decorator';
 import {
   BulkApprovePendingRowsDto,
   ConfirmImportMappingDto,
@@ -18,6 +19,7 @@ import {
   ResolveConflictDto,
   ReviewTransitionDto
 } from './import-workspace.dto';
+import {CreateImportFieldPreviewDto,ReviewImportFieldPreviewDto,ApplyImportBatchDto} from './import-workspace.dto';
 import type { UploadedImportWorkbookFile } from './import-workbook-upload';
 import { MAX_IMPORT_WORKBOOK_BYTES } from './import-workbook-limits';
 import { ImportWorkspaceService } from './import-workspace.service';
@@ -64,9 +66,10 @@ export class ImportWorkspaceController {
   @RequirePermissions('import.intake')
   confirmImportBatchMapping(
     @Param('id') id: string,
-    @Body() body: ConfirmImportMappingDto
+    @Body() body: ConfirmImportMappingDto,
+    @CurrentUser() user:CurrentUserContext
   ) {
-    return this.importWorkspaceService.confirmImportBatchMapping(id, body);
+    return this.importWorkspaceService.confirmImportBatchMapping(id, body,user);
   }
 
   @Get(':id/pending-product-groups')
@@ -89,9 +92,10 @@ export class ImportWorkspaceController {
   @RequirePermissions('import.review')
   bulkApprovePendingProductGroups(
     @Param('id') id: string,
-    @Body() body: BulkApprovePendingRowsDto
+    @Body() body: BulkApprovePendingRowsDto,
+    @CurrentUser() user:CurrentUserContext
   ) {
-    return this.importWorkspaceService.bulkApprovePendingProductGroups(id, body);
+    return this.importWorkspaceService.bulkApprovePendingProductGroups(id, body,user);
   }
 
   @Get(':id/pending-variants')
@@ -114,9 +118,10 @@ export class ImportWorkspaceController {
   @RequirePermissions('import.review')
   bulkApprovePendingVariants(
     @Param('id') id: string,
-    @Body() body: BulkApprovePendingRowsDto
+    @Body() body: BulkApprovePendingRowsDto,
+    @CurrentUser() user:CurrentUserContext
   ) {
-    return this.importWorkspaceService.bulkApprovePendingVariants(id, body);
+    return this.importWorkspaceService.bulkApprovePendingVariants(id, body,user);
   }
 
   @Get(':id/conflicts')
@@ -156,32 +161,50 @@ export class ImportWorkspaceController {
   @Post(':id/review-transition')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('import.review')
-  reviewTransition(@Param('id') id: string, @Body() body: ReviewTransitionDto) {
-    return this.importWorkspaceService.reviewTransition(id, body);
+  reviewTransition(@Param('id') id: string, @Body() body: ReviewTransitionDto,@CurrentUser() user:CurrentUserContext) {
+    return this.importWorkspaceService.reviewTransition(id, body,user);
   }
 
   @Post(':id/apply')
+  @TransactionalAudit()
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('import.apply')
   applyImportBatch(
     @Param('id') id: string,
+    @Body() body:ApplyImportBatchDto,
     @CurrentUser() currentUser: CurrentUserContext | null
   ) {
-    return this.importWorkspaceService.applyImportBatch(id, currentUser);
+    return this.importWorkspaceService.applyImportBatch(id, currentUser,body);
   }
+
+  @Post(':id/field-previews')
+  @TransactionalAudit()
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('import.read','product_group.read','product_variant.read')
+  createFieldPreview(@Param('id') id:string,@Body() body:CreateImportFieldPreviewDto,@CurrentUser() user:CurrentUserContext|null){return this.importWorkspaceService.createFieldPreview(id,user,body.request_key);}
+
+  @Get(':id/field-previews/:previewId')
+  @RequirePermissions('import.read','product_group.read','product_variant.read')
+  readFieldPreview(@Param('id') id:string,@Param('previewId') previewId:string,@Query() query:ImportStagingListQueryDto,@CurrentUser() user:CurrentUserContext|null){return this.importWorkspaceService.readFieldPreview(id,user,previewId,query.page??1,query.q??'');}
+
+  @Post(':id/field-previews/:previewId/review')
+  @TransactionalAudit()
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('import.review','product_group.read','product_variant.read')
+  reviewFieldPreview(@Param('id') id:string,@Param('previewId') previewId:string,@Body() body:ReviewImportFieldPreviewDto,@CurrentUser() user:CurrentUserContext|null){return this.importWorkspaceService.reviewFieldPreview(id,user,previewId,body.expected_version,body.selected_field_keys);}
 
   @Post(':id/archive')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('import.review')
-  archiveImportBatch(@Param('id') id: string) {
-    return this.importWorkspaceService.archiveImportBatch(id);
+  archiveImportBatch(@Param('id') id: string,@CurrentUser() user:CurrentUserContext) {
+    return this.importWorkspaceService.archiveImportBatch(id,user);
   }
 
   @Post(':id/restore')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('import.review')
-  restoreImportBatch(@Param('id') id: string) {
-    return this.importWorkspaceService.restoreImportBatch(id);
+  restoreImportBatch(@Param('id') id: string,@CurrentUser() user:CurrentUserContext) {
+    return this.importWorkspaceService.restoreImportBatch(id,user);
   }
 
   @Delete(':id')

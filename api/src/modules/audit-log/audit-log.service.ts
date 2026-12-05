@@ -23,7 +23,11 @@ const AUDIT_PAYLOAD_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   brand: 'brand.read',
   brand_page: 'page_content.read',
   product_group: 'product_group.read',
+  product_group_revision: 'product_group.read',
+  technical_spec_review: 'product_variant.read',
+  technical_spec_alias_rule: 'product_group.read',
   product_variant: 'product_variant.read',
+  product_variant_attribute_bulk:'product_variant.read',
   technical_document: 'technical_document.read',
   service: 'service.read',
   project: 'project.read',
@@ -41,6 +45,13 @@ function isImportFile(value: unknown): boolean {
     !Array.isArray(value) &&
     (value as Record<string, unknown>).purpose === 'import_file';
 }
+function record(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
+function importAuditReadPermissions(value:unknown):string[]{
+  const row=record(value),edit=record(record(row.patch).import_edit??row.import_edit??row.selected);
+  if(typeof row.id==='string'&&Array.isArray(row.fields)&&row.pagination&&row.summary)return['import.read','product_group.read','product_variant.read'];
+  if(edit.version!==1||typeof edit.source_batch_id!=='string'||!Array.isArray(edit.variants))return[];
+  return['import.read',...(edit.variants.length?['product_variant.read']:[])];
+}
 
 function canReadAuditPayload(
   user: CurrentUser | null,
@@ -49,9 +60,11 @@ function canReadAuditPayload(
   newValue: unknown
 ): boolean {
   if (!user) return false;
+  if(['product_group','product_group_revision','import_batch'].includes(entityType)&&[...importAuditReadPermissions(oldValue),...importAuditReadPermissions(newValue)].some(permission=>!user.permissions.includes(permission)))return false;
   if (user.roles.length === 1 && user.roles[0] === 'super_admin') return true;
   const requiredPermission = AUDIT_PAYLOAD_READ_PERMISSIONS[entityType];
   if (!requiredPermission || !user.permissions.includes(requiredPermission)) return false;
+  if (['technical_spec_review', 'technical_spec_alias_rule'].includes(entityType) && !['product_group.read', 'product_variant.read'].every((permission) => user.permissions.includes(permission))) return false;
   if (entityType === 'file_metadata' && (isImportFile(oldValue) || isImportFile(newValue))) {
     return user.permissions.includes('import.read');
   }

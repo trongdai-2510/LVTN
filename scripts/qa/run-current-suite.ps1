@@ -210,6 +210,9 @@ if (-not (Test-Path $apiEnvPath)) {
 }
 
 Import-DotEnv -Path $apiEnvPath
+$env:AI_PROVIDER = 'mock'
+$env:AI_LIVE_REQUESTS_ENABLED = 'false'
+$env:OPENAI_API_KEY = ''
 Assert-PortsAvailable
 
 $requiredEnvironmentKeys = @(

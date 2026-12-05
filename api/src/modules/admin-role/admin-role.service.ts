@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type {Knex} from 'knex';
 import type { CurrentUser } from '../../common/auth/auth.types';
 import { assertSuperAdmin } from '../../common/auth/superAdmin';
 
@@ -18,6 +19,8 @@ import {
   UpdateAdminRolePermissionsDto
 } from './admin-role.dto';
 import { AdminRoleRepository } from './admin-role.repository';
+import {authorizeAccessMutation} from '../../common/permissions/effective-access';
+import {appendAccountSecurityEvents} from '../operations/operationsEvents';
 
 @Injectable()
 export class AdminRoleService {
@@ -88,6 +91,7 @@ export class AdminRoleService {
     const roleId = randomUUID();
 
     await this.knexService.db.transaction(async (trx) => {
+      assertSuperAdmin(await authorizeAccessMutation(trx,currentUser.id,[]));
       await this.adminRoleRepository.createRole(trx, {
         id: roleId,
         code,
@@ -117,6 +121,7 @@ export class AdminRoleService {
       });
     }
     await this.knexService.db.transaction(async (trx) => {
+      await this.authorizeRoleMutation(trx,roleId,currentUser.id);
       const lockedRole = await this.adminRoleRepository.lockRole(trx, roleId);
       if (!lockedRole) throw this.notFound('Vai trò không tồn tại.');
       if (input.status === 'inactive' && lockedRole.status !== 'inactive') {
@@ -197,13 +202,15 @@ export class AdminRoleService {
       .map((permission) => permission.id);
 
     await this.knexService.db.transaction(async (trx) => {
+      const subjects=await this.authorizeRoleMutation(trx,roleId,currentUser.id);
       const lockedRole = await this.adminRoleRepository.lockRole(trx, roleId);
       if (!lockedRole) throw this.notFound('Vai trò không tồn tại.');
-      this.assertNoNewSuperAdminPermissions(
-        requestedCodes,
-        await this.adminRoleRepository.listAssignedPermissionCodes(roleId, trx)
-      );
-      await this.adminRoleRepository.replaceRolePermissions(trx, roleId, permissionIds);
+      const previous=await this.adminRoleRepository.listAssignedPermissionCodes(roleId,trx);
+      this.assertNoNewSuperAdminPermissions(requestedCodes,previous);
+      if(JSON.stringify([...previous].sort())!==JSON.stringify([...requestedCodes].sort())){
+        await this.adminRoleRepository.replaceRolePermissions(trx,roleId,permissionIds);
+        await appendAccountSecurityEvents(trx,subjects,'account_permissions_changed',currentUser.id,{changed_fields:['permissions'],previous_permission_count:previous.length,next_permission_count:requestedCodes.length});
+      }
     });
 
     return this.getRoleDetail(roleId);
@@ -224,6 +231,7 @@ export class AdminRoleService {
       });
     }
     await this.knexService.db.transaction(async (trx) => {
+      await this.authorizeRoleMutation(trx,roleId,currentUser.id);
       const lockedRole = await this.adminRoleRepository.lockRole(trx, roleId);
       if (!lockedRole) throw this.notFound('Vai trò không tồn tại.');
       const { total } = await this.adminRoleRepository.countAssignedUsers(role.id, trx);
@@ -241,6 +249,14 @@ export class AdminRoleService {
     });
 
     return { archived: true };
+  }
+
+  private async authorizeRoleMutation(trx:Knex.Transaction,roleId:string,actorId:string){
+    const members=()=>trx('admin_user_role as m').join('admin_user as u','u.id','m.admin_user_id').where('m.admin_role_id',roleId).whereNull('u.deleted_at').orderBy('m.admin_user_id').select('m.admin_user_id');
+    const before=await members(),ids=before.map(row=>row.admin_user_id);
+    assertSuperAdmin(await authorizeAccessMutation(trx,actorId,ids,[roleId]));
+    if(JSON.stringify(await members())!==JSON.stringify(before))throw new AppError({code:'ACCESS_CHANGED',message:'Danh sách tài khoản của vai trò vừa thay đổi. Nạp lại trước khi lưu.',statusCode:HttpStatus.CONFLICT});
+    return ids;
   }
 
   private normalizeName(value: string): string {

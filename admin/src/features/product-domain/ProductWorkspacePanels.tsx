@@ -28,8 +28,10 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { cn } from '@/lib/cn';
+import { TechnicalFactsPanel } from './TechnicalFactsPanel';
 import { formatValue } from '@/lib/formatters';
 import { formatStatusLabel } from '@/lib/status-labels';
+import {formatAdminError} from '@/lib/admin-error-messages';
 import {
   TwoColumnGrid,
   canPreviewPublicPrice,
@@ -91,7 +93,7 @@ export function VariantCreatePanel({
             <Plus className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-text">Tạo biến thể / SKU cho sản phẩm</div>
+            <div className="text-sm font-semibold text-text">Tạo biến thể cho sản phẩm</div>
             <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">
               Đây là cấu hình bán được cụ thể; tên sản phẩm, danh mục và nội dung chung vẫn được giữ nguyên.
             </p>
@@ -163,7 +165,7 @@ export function VariantSummaryCard({
           <span className="text-sm font-semibold leading-5 text-text sm:text-base">{formatValue(variant.variant_name)}</span>
           <Badge tone={statusTone(variant.status)}>{formatStatusLabel(variant.status)}</Badge>
         </span>
-        <span className="mt-1 block text-sm text-muted-foreground">
+        <span className="mt-1 block break-all text-sm text-muted-foreground">
           {variantCodeSummary(variant) ?? 'Chưa có mã model hoặc mã ngoài'} ·{' '}
           {variant.public_price_mode === 'public_price'
               ? formatCurrency(variant.public_price_amount)
@@ -283,16 +285,12 @@ export function VariantEditorPanel({
   onClose: () => void;
 }) {
   const variantId = String(variant.id);
+  const feedback=feedbackError?formatAdminError(feedbackError,'module-action'):null;
 
   return (
     <div data-variant-editor-modal="true">
       <div className="border-b border-border bg-panel px-5 py-4">
-        <FormFeedback
-          className="mb-3"
-          successMessage={successMessage}
-          error={feedbackError}
-          context="module-action"
-        />
+        {feedback?<div role="alert" className="mb-3 space-y-1 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-800"><p className="font-semibold">{feedback.title}</p><p>{feedback.message}</p>{feedback.suggestedAction&&<p>{feedback.suggestedAction}</p>}</div>:successMessage?<p role="status" className="mb-3 rounded-sm border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">{successMessage}</p>:null}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-blue-100 bg-blue-50 text-primary">
@@ -310,7 +308,7 @@ export function VariantEditorPanel({
                   {formatPriceMode(variant.public_price_mode)}
                 </Badge>
               </div>
-              <div className="mt-1 text-xs text-muted-foreground">
+              <div className="mt-1 break-all text-xs text-muted-foreground">
                 {variantCodeSummary(variant) ?? 'Chưa có mã model hoặc mã ngoài'} ·{' '}
                 {variant.public_price_mode === 'public_price'
                   ? formatCurrency(variant.public_price_amount)
@@ -435,6 +433,7 @@ export function VariantEditorPanel({
             </div>
           ) : null}
         </VariantModalSection>
+        <TechnicalFactsPanel variantId={variantId} refreshKey={JSON.stringify([variant.updated_at, attributes])} />
       </div>
 
       <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-border bg-panel/95 px-5 py-3 shadow-[0_-10px_28px_rgba(15,23,42,0.06)] backdrop-blur">
@@ -569,6 +568,7 @@ function VariantHighlightWorkspace({
           <div className="grid gap-2 rounded-md border border-dashed border-blue-200 bg-blue-50/50 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <Input
               value={newHighlight.display_label}
+              aria-label="Nhãn thông số nổi bật mới"
               placeholder="Nhãn hiển thị"
               onChange={(event) =>
                 onNewHighlightChange({
@@ -579,6 +579,7 @@ function VariantHighlightWorkspace({
             />
             <Input
               value={newHighlight.display_value}
+              aria-label="Giá trị thông số nổi bật mới"
               placeholder="Giá trị"
               onChange={(event) =>
                 onNewHighlightChange({
@@ -622,6 +623,8 @@ function VariantHighlightWorkspace({
                 return (
                   <div
                     className="rounded-md border border-border bg-surface p-3"
+                    role="group"
+                    aria-label={`Nổi bật ${formatValue(item.display_label)}`}
                     key={highlightId}
                   >
                     <div className="flex flex-wrap items-start gap-3">
@@ -691,6 +694,7 @@ function VariantHighlightWorkspace({
                       <div className="mt-3 grid gap-2 border-t border-border pt-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                         <Input
                           value={draft.display_label}
+                          aria-label="Nhãn thông số nổi bật"
                           disabled={!canManage}
                           placeholder="Nhãn hiển thị"
                           onChange={(event) =>
@@ -702,6 +706,7 @@ function VariantHighlightWorkspace({
                         />
                         <Input
                           value={draft.display_value}
+                          aria-label="Giá trị thông số nổi bật"
                           disabled={!canManage}
                           placeholder="Giá trị"
                           onChange={(event) =>
@@ -751,10 +756,13 @@ function VariantBasicFields({
   onDraftChange: (draft: ProductVariantDraft) => void;
 }) {
   const publicPriceId = useId();
+  const modelCodeId = useId();
+  const variantNameId = useId();
   return (
     <TwoColumnGrid>
-      <Field label="Tên biến thể / SKU">
+      <Field label="Tên biến thể" htmlFor={variantNameId}>
         <Input
+          id={variantNameId}
           value={draft.variant_name}
           onChange={(event) =>
             onDraftChange({ ...draft, variant_name: event.target.value })
@@ -838,13 +846,6 @@ function VariantBasicFields({
           ) : null}
         </div>
       </Field>
-      <Field label="SKU">
-        <Input
-          placeholder="Để trống để hệ thống tự tạo"
-          value={draft.sku}
-          onChange={(event) => onDraftChange({ ...draft, sku: event.target.value })}
-        />
-      </Field>
       <Field label="Mã ngoài">
         <Input
           value={draft.external_code}
@@ -853,8 +854,9 @@ function VariantBasicFields({
           }
         />
       </Field>
-      <Field label="Mã model">
+      <Field label="Mã model" htmlFor={modelCodeId}>
         <Input
+          id={modelCodeId}
           value={draft.model_code}
           onChange={(event) =>
             onDraftChange({ ...draft, model_code: event.target.value })
@@ -876,7 +878,7 @@ function VariantBasicFields({
 
 function VariantReadonlyFields({ draft }: { draft: ProductVariantDraft }) {
   const rows: Array<[string, string, boolean?]> = [
-    ['Tên biến thể / SKU', draft.variant_name],
+    ['Tên biến thể', draft.variant_name],
     ['Ảnh biến thể', draft.image_file_id || 'Dùng ảnh sản phẩm', true],
     ['Nhánh giá', formatPriceMode(draft.public_price_mode)],
     [
@@ -885,7 +887,6 @@ function VariantReadonlyFields({ draft }: { draft: ProductVariantDraft }) {
         ? formatCurrency(draft.public_price_amount)
         : 'Không hiển thị giá công khai'
     ],
-    ['SKU', draft.sku || 'Để trống'],
     ['Mã ngoài', draft.external_code || 'Để trống'],
     ['Mã model', draft.model_code || 'Để trống'],
     ['Trạng thái', formatStatusLabel(draft.status)]
@@ -954,6 +955,8 @@ function VariantAttributeRow({
 
   return (
     <div
+      role="group"
+      aria-label={`Thông số ${draft.attribute_name || 'chưa có tên'}`}
       className={cn(
         'grid gap-2 rounded-md border border-border bg-surface p-2',
         layout === 'grid'
@@ -968,6 +971,7 @@ function VariantAttributeRow({
       />
       <Input
         value={draft.attribute_value}
+        aria-label="Giá trị thông số"
         disabled={disabled}
         placeholder="Giá trị"
         onChange={(event) => onChange({ ...draft, attribute_value: event.target.value })}

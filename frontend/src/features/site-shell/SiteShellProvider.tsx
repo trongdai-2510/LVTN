@@ -1,4 +1,6 @@
 'use client';
+import { ComparisonProvider } from '@/features/product-comparison/ComparisonProvider';
+import {parseSelectionQuoteContext,type SelectionQuoteContext} from '@/features/quote-request/selectionQuoteContext';
 
 import {
   createContext,
@@ -29,6 +31,7 @@ export type QuoteContextItem = {
   quantity?: number;
   request_kind?: QuoteRequestKind;
   public_price_amount?: number;
+  selection_context?: SelectionQuoteContext;
 };
 
 export type QuoteRequestItem = QuoteContextItem & {
@@ -67,6 +70,7 @@ function normalizeQuoteRequestItem(item: QuoteContextItem): QuoteRequestItem {
     product_variant_id: item.product_variant_id,
     product_name: item.product_name,
     variant_name: item.variant_name,
+    selection_context:parseSelectionQuoteContext(item.selection_context),
     request_kind: item.request_kind,
     public_price_amount:
       typeof item.public_price_amount === 'number' &&
@@ -95,6 +99,7 @@ function mergeQuoteRequestItem(
   const nextItem: QuoteRequestItem = {
     ...existingItem,
     ...normalizedItem,
+    selection_context:normalizedItem.selection_context??existingItem.selection_context,
     quantity:
       mode === 'increment'
         ? normalizeQuoteRequestQuantity(
@@ -169,6 +174,7 @@ function readStoredQuoteRequestItems() {
               ? candidate.public_price_amount
               : undefined,
           quantity: 'quantity' in candidate ? candidate.quantity : 1
+          ,selection_context:parseSelectionQuoteContext('selection_context' in candidate?candidate.selection_context:undefined)
         })
       ];
     });
@@ -277,7 +283,7 @@ export function SiteShellProvider({ children }: PropsWithChildren) {
     ]
   );
 
-  return <SiteShellContext.Provider value={value}>{children}</SiteShellContext.Provider>;
+  return <SiteShellContext.Provider value={value}><ComparisonProvider quoteModalOpen={isQuoteModalOpen}>{children}</ComparisonProvider></SiteShellContext.Provider>;
 }
 
 export function useSiteShell() {

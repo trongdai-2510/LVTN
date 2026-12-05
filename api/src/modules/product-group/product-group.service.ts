@@ -37,6 +37,9 @@ import {
   normalizeStatus
 } from './product-group.guardrails';
 import { ProductGroupRepository } from './product-group.repository';
+import { revisionDiff, revisionError } from './productRevisionPolicy';
+import {ProductChildVersionDto} from './productChildRevision.dto';
+import {productChildRevisionSummary,type ProductChildEdit} from './productChildRevisionPolicy';
 import type {
   ProductHighlightSpecPatchInput,
   ProductHighlightSpecRecord,
@@ -151,7 +154,7 @@ export class ProductGroupService {
     return this.getProductGroupDetail(created.id);
   }
 
-  async updateProductGroup(productGroupId: string, input: UpdateProductGroupDto, currentUser: CurrentUserContext | null) {
+  async updateProductGroup(productGroupId: string, input: UpdateProductGroupDto, currentUser: CurrentUserContext | null, publishingRevision = false) {
     const id = assertUuid('product_group_id', productGroupId);
     const existing = await this.productGroupRepository.findById(id);
     if (!existing) {
@@ -160,7 +163,15 @@ export class ProductGroupService {
     if (existing.deleted_at) {
       throw this.conflict('Product group is archived.');
     }
-    const mutation = await this.normalizeUpdateInput(id, input, existing, currentUser?.roles.includes('super_admin') ?? false);
+    const currentlyPublished = existing.review_status === 'approved' && existing.publish_status === 'published';
+    const mutation = await this.normalizeUpdateInput(id, input, existing, currentlyPublished || (currentUser?.roles.includes('super_admin') ?? false));
+    const publishedEdit = currentlyPublished && Object.keys(revisionDiff(existing, mutation)).length > 0;
+    if (publishedEdit && !publishingRevision) {
+      if (!currentUser) throw revisionError('AUTH_FORBIDDEN', 'Cần tài khoản hiện tại để gửi bản sửa.', 403);
+      if ((input.publish_status && input.publish_status !== 'published') || (input.review_status && input.review_status !== 'approved')) throw revisionError('PRODUCT_REVISION_MIXED_TRANSITION', 'Lưu bản sửa nội dung riêng với thao tác đổi trạng thái công bố.', 400);
+      const revision = await this.productGroupRepository.submitRevision(id, mutation, currentUser.id, input.expected_updated_at);
+      return { ...await this.getProductGroupDetail(id), revision };
+    }
     const outcome = await this.productGroupRepository.update(
       id,
       mutation,
@@ -293,11 +304,14 @@ export class ProductGroupService {
     return this.getProductGroupDetail(id);
   }
 
-  async listProductHighlightSpecs(productGroupId: string, query: ProductHighlightSpecQueryDto) {
+  async listProductHighlightSpecs(productGroupId: string, query: ProductHighlightSpecQueryDto,actorId?:string) {
     const id = assertUuid('product_group_id', productGroupId);
     await this.assertProductGroupExists(id);
     const productVariantId = await this.normalizeHighlightVariantId(id, query.variant_id ?? null, 'variant_id');
-    return this.highlightSpecListResponse(id, productVariantId);
+    return this.productGroupRepository.readHighlightContext(id,productVariantId,async(repository,fingerprint)=>({
+      items:await repository.listHighlightSpecs(id,productVariantId),edit_fingerprint:fingerprint,
+      filters:{product_group_id:id,product_variant_id:productVariantId}
+    }),actorId);
   }
 
   private assertWriteOutcome(
@@ -333,15 +347,14 @@ export class ProductGroupService {
 
   async listProductHighlightSpecSuggestions(
     productGroupId: string,
-    query: ProductHighlightSpecSuggestionsQueryDto
+    query: ProductHighlightSpecSuggestionsQueryDto,
+    actorId?:string
   ) {
     const id = assertUuid('product_group_id', productGroupId);
     await this.assertProductGroupExists(id);
     const productVariantId = await this.normalizeHighlightVariantId(id, query.variant_id ?? null, 'variant_id');
-    const [candidates, currentSpecs] = await Promise.all([
-      this.productGroupRepository.listHighlightSourceCandidates(id, productVariantId),
-      this.productGroupRepository.listHighlightSpecs(id, productVariantId)
-    ]);
+    return this.productGroupRepository.readHighlightContext(id,productVariantId,async(repository,fingerprint)=>{
+    const [candidates,currentSpecs]=await Promise.all([repository.listHighlightSourceCandidates(id,productVariantId),repository.listHighlightSpecs(id,productVariantId)]);
     const selectedSourceKeys = new Set(
       currentSpecs
         .filter((item) => item.source_id)
@@ -372,55 +385,68 @@ export class ProductGroupService {
 
     return {
       items,
+      edit_fingerprint:fingerprint,
       filters: {
         product_group_id: id,
         product_variant_id: productVariantId
       }
     };
+    },actorId);
   }
 
-  async createProductHighlightSpec(productGroupId: string, input: CreateProductHighlightSpecDto, currentUser: CurrentUserContext | null) {
+  async createProductHighlightSpec(productGroupId: string, input: CreateProductHighlightSpecDto, currentUser: CurrentUserContext | null,approvedRevision=false) {
     const id = assertUuid('product_group_id', productGroupId);
-    await this.assertProductGroupEditable(id);
-    const mutation = await this.normalizeCreateHighlightSpecInput(id, input);
-    const created = await this.productGroupRepository.createHighlightSpec(mutation, !currentUser?.roles.includes('super_admin'));
-    return {
-      highlight_spec: created,
-      ...(await this.highlightSpecListResponse(id, created.product_variant_id))
-    };
+    const actorId=this.requireHighlightActor(currentUser);
+    const sourceType=this.normalizeHighlightSourceType(input.source_type);
+    const candidate=sourceType!=='manual'&&input.source_id?await this.productGroupRepository.findHighlightSource(id,sourceType,assertUuid('source_id',input.source_id)):null;
+    const variantId=normalizeNullableUuid('product_variant_id',input.product_variant_id)??candidate?.product_variant_id??null;
+    return this.productGroupRepository.withHighlightEditContext(id,actorId,variantId,async(repository)=>{
+      const service=new ProductGroupService(repository);
+      if(sourceType!=='manual'&&input.source_id){
+        const currentFingerprint=await repository.highlightSourceFingerprint(id,sourceType,input.source_id,true);
+        if(currentFingerprint!==input.source_fingerprint)throw revisionError('PRODUCT_REVISION_STALE','Nguồn thông số đã thay đổi hoặc thiếu phiên bản nguồn. Hãy tải lại gợi ý.');
+      }
+      const mutation=await service.normalizeCreateHighlightSpecInput(id,input);
+      if(mutation.product_variant_id!==variantId)throw revisionError('PRODUCT_REVISION_SOURCE_CHANGED','Nguồn thông số đã đổi biến thể. Hãy tải lại.');
+      const {product_group_id:_groupId,...values}=mutation;
+      const edit:ProductChildEdit={kind:'highlight.create',...(variantId?{variant_id:variantId}:{}),values,...(sourceType!=='manual'?{source_fingerprint:input.source_fingerprint}:{})};
+      return service.saveHighlightEdit(id,actorId,edit,input.expected_fingerprint,approvedRevision,async bound=>{
+        const created=await bound.createHighlightSpec(mutation,false);
+        return{highlight_spec:created,items:await bound.listHighlightSpecs(id,variantId)};
+      });
+    });
   }
 
   async updateProductHighlightSpec(
     productGroupId: string,
     highlightSpecId: string,
     input: UpdateProductHighlightSpecDto,
-    currentUser: CurrentUserContext | null
+    currentUser: CurrentUserContext | null,
+    approvedRevision=false
   ) {
     const id = assertUuid('product_group_id', productGroupId);
     const specId = assertUuid('highlight_spec_id', highlightSpecId);
-    await this.assertProductGroupEditable(id);
     const current = await this.assertActiveHighlightSpec(id, specId);
     const patch = this.normalizeHighlightSpecPatch(input);
-    await this.productGroupRepository.updateHighlightSpec(id, specId, patch, !currentUser?.roles.includes('super_admin'));
-    const updated = await this.productGroupRepository.findHighlightSpecById(id, specId);
-    return {
-      highlight_spec: updated ?? current,
-      ...(await this.highlightSpecListResponse(id, current.product_variant_id))
-    };
+    const actorId=this.requireHighlightActor(currentUser);
+    return this.productGroupRepository.withHighlightEditContext(id,actorId,current.product_variant_id,repository=>new ProductGroupService(repository).saveHighlightEdit(id,actorId,{kind:'highlight.update',...(current.product_variant_id?{variant_id:current.product_variant_id}:{}),record_id:specId,values:patch as Record<string,string|number>},input.expected_fingerprint,approvedRevision,async bound=>{
+      await bound.updateHighlightSpec(id,specId,patch,false);
+      return{highlight_spec:await bound.findHighlightSpecById(id,specId),items:await bound.listHighlightSpecs(id,current.product_variant_id)};
+    }));
   }
 
-  async archiveProductHighlightSpec(productGroupId: string, highlightSpecId: string, currentUser: CurrentUserContext | null) {
+  async archiveProductHighlightSpec(productGroupId: string, highlightSpecId: string, currentUser: CurrentUserContext | null,input:ProductChildVersionDto={},approvedRevision=false) {
     const id = assertUuid('product_group_id', productGroupId);
     const specId = assertUuid('highlight_spec_id', highlightSpecId);
-    await this.assertProductGroupEditable(id);
     const current = await this.assertActiveHighlightSpec(id, specId);
-    await this.productGroupRepository.archiveHighlightSpec(id, specId, !currentUser?.roles.includes('super_admin'));
-    return this.highlightSpecListResponse(id, current.product_variant_id);
+    const actorId=this.requireHighlightActor(currentUser);
+    return this.productGroupRepository.withHighlightEditContext(id,actorId,current.product_variant_id,repository=>new ProductGroupService(repository).saveHighlightEdit(id,actorId,{kind:'highlight.archive',...(current.product_variant_id?{variant_id:current.product_variant_id}:{}),record_id:specId},input.expected_fingerprint,approvedRevision,async bound=>{
+      await bound.archiveHighlightSpec(id,specId,false);return{items:await bound.listHighlightSpecs(id,current.product_variant_id)};
+    }));
   }
 
-  async reorderProductHighlightSpecs(productGroupId: string, input: ReorderProductHighlightSpecsDto, currentUser: CurrentUserContext | null) {
+  async reorderProductHighlightSpecs(productGroupId: string, input: ReorderProductHighlightSpecsDto, currentUser: CurrentUserContext | null,approvedRevision=false) {
     const id = assertUuid('product_group_id', productGroupId);
-    await this.assertProductGroupEditable(id);
     const seen = new Set<string>();
     const items = input.items.map((item) => {
       const highlightSpecId = assertUuid('highlight_spec_id', item.id);
@@ -441,8 +467,21 @@ export class ProductGroupService {
       throw this.validationError('Highlight specs in one reorder payload must belong to the same display scope.');
     }
 
-    await this.productGroupRepository.reorderHighlightSpecs(id, items, !currentUser?.roles.includes('super_admin'));
-    return this.highlightSpecListResponse(id, targetVariantId);
+    const actorId=this.requireHighlightActor(currentUser);
+    return this.productGroupRepository.withHighlightEditContext(id,actorId,targetVariantId,repository=>new ProductGroupService(repository).saveHighlightEdit(id,actorId,{kind:'highlight.reorder',...(targetVariantId?{variant_id:targetVariantId}:{}),items},input.expected_fingerprint,approvedRevision,async bound=>{
+      await bound.reorderHighlightSpecs(id,items,false);return{items:await bound.listHighlightSpecs(id,targetVariantId)};
+    }));
+  }
+
+  private requireHighlightActor(actor:CurrentUserContext|null){
+    if(!actor)throw revisionError('AUTH_FORBIDDEN','Cần đăng nhập để sửa thông số nổi bật.',403);
+    return actor.id;
+  }
+  private async saveHighlightEdit<T>(id:string,actorId:string,edit:ProductChildEdit,expected:string|undefined,approved:boolean,apply:(repository:ProductGroupRepository)=>Promise<T>){
+    // Only the actor/source-locked review service passes approved=true.
+    if(approved){await this.productGroupRepository.assertChildReviewer(actorId);return apply(this.productGroupRepository);}
+    const result=await this.productGroupRepository.mutateChild(id,actorId,edit,expected,apply);
+    return result.kind==='applied'?result.result:{highlight_spec:null,items:await this.productGroupRepository.listHighlightSpecs(id,edit.variant_id??null),revision:productChildRevisionSummary(result.revision)};
   }
 
   async assertProductGroupUsableForBusiness(productGroupId: string): Promise<void> {
@@ -596,28 +635,10 @@ export class ProductGroupService {
     return patch;
   }
 
-  private async highlightSpecListResponse(productGroupId: string, productVariantId: string | null) {
-    return {
-      items: await this.productGroupRepository.listHighlightSpecs(productGroupId, productVariantId),
-      filters: {
-        product_group_id: productGroupId,
-        product_variant_id: productVariantId
-      }
-    };
-  }
-
   private async assertProductGroupExists(productGroupId: string): Promise<ProductGroupRecord> {
     const group = await this.productGroupRepository.findById(productGroupId);
     if (!group) {
       throw this.notFound('Product group was not found.');
-    }
-    return group;
-  }
-
-  private async assertProductGroupEditable(productGroupId: string): Promise<ProductGroupRecord> {
-    const group = await this.assertProductGroupExists(productGroupId);
-    if (group.deleted_at) {
-      throw this.conflict('Product group is archived.');
     }
     return group;
   }
@@ -1053,18 +1074,28 @@ export class ProductGroupService {
     return new AppError({ code: ErrorCodes.NOT_FOUND, message, statusCode: HttpStatus.NOT_FOUND });
   }
 
-  async listProductImages(productGroupId: string) {
+  async listProductImages(productGroupId: string,actorId?:string) {
     const id = assertUuid('product_group_id', productGroupId);
     const exists = await this.productGroupRepository.findById(id);
     if (!exists) throw this.notFound('Product group was not found.');
-    const images = await this.productGroupRepository.listProductImages(id);
-    return { items: images };
+    return this.productGroupRepository.readGalleryContext(id,actorId,async(repository,fingerprint)=>({items:await repository.listProductImages(id),edit_fingerprint:fingerprint}));
   }
 
-  async replaceProductImages(productGroupId: string, input: ReplaceProductGalleryDto, currentUser: CurrentUserContext | null) {
+  async replaceProductImages(productGroupId: string, input: ReplaceProductGalleryDto, currentUser: CurrentUserContext | null,approvedRevision=false) {
     const id = assertUuid('product_group_id', productGroupId);
-    const exists = await this.productGroupRepository.findById(id);
-    if (!exists) throw this.notFound('Product group was not found.');
+    const actorId=this.requireHighlightActor(currentUser);
+    return this.productGroupRepository.withGalleryEditContext(id,actorId,async repository=>{
+      const service=new ProductGroupService(repository),images=await service.normalizeGalleryInput(id,input);
+      const variantIds=[...new Set(images.flatMap(image=>image.product_variant_id?[image.product_variant_id]:[]))];
+      await repository.lockGalleryInputs(id,variantIds,images.map(image=>image.file_id),actorId);
+      if(approvedRevision){await repository.assertChildReviewer(actorId);return{items:await repository.replaceProductImages(id,images,false)};}
+      const result=await repository.mutateChild(id,actorId,{kind:'gallery.replace',images},input.expected_fingerprint,bound=>bound.replaceProductImages(id,images,false));
+      if(result.kind==='pending_review')return{items:await repository.listProductImages(id),edit_fingerprint:input.expected_fingerprint,revision:productChildRevisionSummary(result.revision)};
+      return service.listProductImages(id,actorId);
+    });
+  }
+
+  private async normalizeGalleryInput(id:string,input:ReplaceProductGalleryDto){
 
     if (input.images.length > PRODUCT_IMAGE_GALLERY_MAX_IMAGES) {
       throw this.validationError(`A product group may have at most ${PRODUCT_IMAGE_GALLERY_MAX_IMAGES} gallery images.`, {
@@ -1109,8 +1140,7 @@ export class ProductGroupService {
       throw this.notFound('Product variant was not found for this product group.');
     }
 
-    const images = await this.productGroupRepository.replaceProductImages(id, normalizedImages, !currentUser?.roles.includes('super_admin'));
-    return { items: images };
+    return normalizedImages.map(image=>({file_id:assertUuid('file_id',image.file_id),product_variant_id:image.product_variant_id??null,alt_text:normalizeNullableText('alt_text',image.alt_text,4000)??null}));
   }
 
   private conflict(message: string): AppError {

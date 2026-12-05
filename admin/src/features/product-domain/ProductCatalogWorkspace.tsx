@@ -90,7 +90,7 @@ export function ProductCatalogWorkspace({
                 ) : null}
                 <HeaderCell>Sản phẩm</HeaderCell>
                 <HeaderCell>Phân loại</HeaderCell>
-                <HeaderCell>Biến thể / SKU</HeaderCell>
+                <HeaderCell>Biến thể</HeaderCell>
                 <HeaderCell>Trạng thái</HeaderCell>
                 <HeaderCell>Dữ liệu chính</HeaderCell>
                 <HeaderCell className="text-right">Thao tác</HeaderCell>
@@ -160,7 +160,7 @@ export function ProductCatalogWorkspace({
                         href={`${detailHref(rowId, currentListHref)}&view=variants`}
                         className="inline-flex min-h-9 flex-col justify-center rounded-sm px-1 font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                       >
-                        <span>{count(row.variant_count)} biến thể / SKU</span>
+                        <span>{count(row.variant_count)} biến thể</span>
                         <span className="text-[11px] font-normal text-muted-foreground">{count(row.document_count)} tài liệu</span>
                       </Link>
                     </td>
@@ -246,7 +246,7 @@ export function ProductCatalogWorkspace({
                 <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 text-[12px]">
                   <Meta label="Danh mục" value={row.category_level_2_name || row.category_level_1_name} />
                   <Meta label="Thương hiệu" value={row.brand_name || 'Chưa chọn'} />
-                  <Meta label="Biến thể / SKU" value={count(row.variant_count)} />
+                  <Meta label="Biến thể" value={count(row.variant_count)} />
                   <Meta label="Tài liệu" value={count(row.document_count)} />
                 </dl>
                 <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
@@ -398,15 +398,15 @@ function statusLabel(value: unknown) {
 }
 
 function productCode(row: RecordMap) {
-  return text(row.product_code) || text(row.sku) || text(row.slug) || 'Chưa có mã';
+  return text(row.product_code) || text(row.slug) || 'Chưa có mã';
 }
 
 function productMatchLabel(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null;
   const match = value as RecordMap;
+  if (match.field === 'sku') return 'Khớp mã liên kết cũ';
   const label: Record<string, string> = {
     variant_name: 'tên biến thể',
-    sku: 'SKU',
     external_code: 'mã ngoài',
     model_code: 'model'
   };

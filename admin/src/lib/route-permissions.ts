@@ -1,6 +1,7 @@
 import { PERMISSIONS } from './permissions';
 
 const routePermissions: Array<{ prefix: string; permission?: string }> = [
+  { prefix: '/nia', permission: 'ai.use' },
   { prefix: '/home-page', permission: PERMISSIONS.homePageRead },
   { prefix: '/website-settings', permission: PERMISSIONS.websiteSettingsRead },
   { prefix: '/menu', permission: PERMISSIONS.menuRead },

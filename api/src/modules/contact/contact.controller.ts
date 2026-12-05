@@ -28,29 +28,29 @@ export class ContactController {
   @Put(':id/status')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('contact.update_status')
-  updateStatus(@Param('id') id: string, @Body() body: ContactStatusDto) {
-    return this.contactService.updateStatus(id, body);
+  updateStatus(@Param('id') id: string, @Body() body: ContactStatusDto, @CurrentUser() user: CurrentUserContext) {
+    return this.contactService.updateStatus(id, body, user);
   }
 
   @Put(':id/assignee')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('contact.assign')
-  updateAssignee(@Param('id') id: string, @Body() body: ContactAssigneeDto) {
-    return this.contactService.updateAssignee(id, body);
+  updateAssignee(@Param('id') id: string, @Body() body: ContactAssigneeDto, @CurrentUser() user: CurrentUserContext) {
+    return this.contactService.updateAssignee(id, body, user);
   }
 
   @Post(':id/archive')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('contact.archive')
-  archiveContact(@Param('id') id: string) {
-    return this.contactService.archiveContact(id);
+  archiveContact(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.contactService.archiveContact(id, user);
   }
 
   @Post(':id/restore')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('contact.restore')
-  restoreContact(@Param('id') id: string) {
-    return this.contactService.restoreContact(id);
+  restoreContact(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.contactService.restoreContact(id, user);
   }
 
   @Delete(':id/permanent')

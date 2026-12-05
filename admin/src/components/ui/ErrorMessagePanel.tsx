@@ -25,18 +25,22 @@ export function ErrorMessagePanel({
   revealOnMount?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const shownActionError = useRef('');
   const showToast = useAdminToast();
   const presentation = formatAdminError(error, context);
   const isActionResult = ['save', 'action', 'module-save', 'module-action', 'import-upload', 'import-action', 'file-upload', 'file-action', 'website-settings', 'social-links', 'contact-quote-action'].includes(context);
 
   useEffect(() => {
     if (!isActionResult) return;
+    const key = JSON.stringify([context, presentation.title, presentation.message, presentation.suggestedAction]);
+    if (shownActionError.current === key) return;
+    shownActionError.current = key;
     showToast({
       tone: 'error',
       title: presentation.title,
       description: [presentation.message, presentation.suggestedAction].filter(Boolean).join(' ')
     });
-  }, [isActionResult, presentation.message, presentation.suggestedAction, presentation.title, showToast]);
+  }, [context, isActionResult, presentation.message, presentation.suggestedAction, presentation.title, showToast]);
 
   useEffect(() => {
     if (!revealOnMount || isActionResult) return;

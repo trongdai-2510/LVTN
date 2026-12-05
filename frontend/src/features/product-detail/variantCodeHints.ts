@@ -10,7 +10,7 @@ import {
   type VariantPickerContext,
   type DerivedVariantValues
 } from './variantConfigTypes.ts';
-import { toAttributeValue, normalizePowerDisplay, inferVariantPickerDomain } from './variantFacts.ts';
+import { toAttributeValue, inferVariantPickerDomain } from './variantFacts.ts';
 
 function splitModelCodeTokens(value: string | null | undefined): string[] {
   if (!hasText(value)) {
@@ -47,28 +47,6 @@ function isLightingColorCodeToken(token: string): boolean {
 
 function isLightingMultiColorCodeToken(token: string): boolean {
   return token === 'DM' || token === 'V/TT/T';
-}
-
-function extractLightingPowerFromCode(tokens: string[]): DerivedAttributeValue | null {
-  const powerToken = tokens.find(isLightingPowerCodeToken);
-  if (!powerToken) {
-    return null;
-  }
-
-  const wattMatch = powerToken.match(/^(\d{1,3}(?:[.,]\d+)?)W$/);
-  if (wattMatch) {
-    return toAttributeValue(normalizePowerDisplay(`${wattMatch[1]}W`), 'power');
-  }
-
-  const codeMatch = powerToken.match(/^(\d{1,3})(?:SS|BR)$/);
-  if (codeMatch) {
-    return toAttributeValue(normalizePowerDisplay(`${codeMatch[1]}W`), 'power');
-  }
-
-  const compactMatch = powerToken.match(/^(\d{1,3})(?:[TNV])?$/);
-  return compactMatch
-    ? toAttributeValue(normalizePowerDisplay(`${compactMatch[1]}W`), 'power')
-    : null;
 }
 
 function formatLightingCompactSizeToken(token: string): string | null {
@@ -238,7 +216,6 @@ export function buildVariantCodeHints(
     lightColor: extractLightingColorFromCode(tokens),
     mode: extractLightingModeFromCode(variant.model_code),
     modelSeries: extractLightingModelSeriesFromCode(tokens) ?? modelSeries,
-    power: extractLightingPowerFromCode(tokens),
     size: extractLightingSizeFromCode(tokens),
     typeColor: extractLightingFinishFromCode(tokens)
   };

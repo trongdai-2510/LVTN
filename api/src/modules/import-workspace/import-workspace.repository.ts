@@ -7,6 +7,9 @@ import {
   type VariantAttributeRecord
 } from '../product-variant/product-variant.types';
 import { syncVariantGroupReferences } from '../product-variant/variantGroupReferences';
+import {bindPendingVariantSource} from './importSourceBinding';
+import {conflictError} from './import-workspace.guardrails';
+import {appendBusinessEvent} from '../operations/operationsEvents';
 import type { ImportColumnMappingConfig } from './import-column-mapping';
 import {
   CONFLICT_RESOLUTION_TABLE,
@@ -642,6 +645,8 @@ export class ImportWorkspaceRepository {
           : null
     }).returning('*');
     await this.linkImportSourceFileUsage(input.source_file_id, row.id, db);
+    const actor=await db('admin_user').where({logic_user_id:input.uploaded_by}).first('id');
+    await appendBusinessEvent(db,'import',row.id,'created',actor?.id??null,{total_rows:input.total_rows});
     return row;
   }
 
@@ -796,6 +801,19 @@ export class ImportWorkspaceRepository {
     return rawDataByExternalCode;
   }
 
+  async listRawDataForPendingVariants(importBatchId:string,pending:readonly Pick<PendingVariantReadModel,'id'|'external_code'>[],db:Knex.Transaction):Promise<Map<string,unknown>>{
+    const rows:Array<{id:string;external_code:string|null;raw_content:unknown}>=await db(RAW_DATA_TABLE).where({import_batch_id:importBatchId}).whereNull('deleted_at').orderBy('id').select('id','external_code','raw_content');
+    const links:Array<{pending_variant_id:string;raw_data_id:string}>=await db('import_pending_source').where({import_batch_id:importBatchId}).select('pending_variant_id','raw_data_id');
+    const byId=new Map(rows.map(row=>[row.id,row])),byCode=new Map<string,typeof rows>(),linked=new Map(links.map(row=>[row.pending_variant_id,row.raw_data_id])),result=new Map<string,unknown>();
+    for(const row of rows)if(row.external_code)byCode.set(row.external_code,[...(byCode.get(row.external_code)??[]),row]);
+    for(const variant of pending){const sourceId=linked.get(variant.id),sources=sourceId?[byId.get(sourceId)].filter((row):row is typeof rows[number]=>Boolean(row)):byCode.get(variant.external_code??'')??[];
+      if(sourceId&&!sources.length)throw conflictError('IMPORT_FIELD_SOURCE_CHANGED','Dòng Excel đã liên kết không còn khả dụng.');
+      if(sources.length>1)throw conflictError('IMPORT_FIELD_SOURCE_AMBIGUOUS','Không thể chọn một dòng Excel từ nhiều mã nguồn trùng.');
+      if(sources[0])result.set(variant.id,sources[0].raw_content);
+    }
+    return result;
+  }
+
   async listVariantSpecImportSourceRows(
     importBatchId: string,
     statuses: PendingRowStatus[],
@@ -896,6 +914,7 @@ export class ImportWorkspaceRepository {
       conflict_id: input.conflict_id ?? null,
       mapped_official_id: input.mapped_official_id ?? null
     }).returning(['id']);
+    await bindPendingVariantSource(db,{id:row.id,import_batch_id:input.import_batch_id,external_code:input.external_code});
     return row.id as string;
   }
 
@@ -1085,6 +1104,8 @@ export class ImportWorkspaceRepository {
     if (typeof input.sku !== 'undefined') patch.sku = input.sku;
     if (typeof input.model_code !== 'undefined') patch.model_code = input.model_code;
     if (Object.keys(patch).length === 0) return 0;
+    const pending=await db(PENDING_VARIANT_TABLE).where({id:input.id,import_batch_id:input.import_batch_id}).whereNull('deleted_at').forUpdate().first('id','import_batch_id','external_code');
+    if(pending)await bindPendingVariantSource(db,pending);
     return db(PENDING_VARIANT_TABLE).where({ id: input.id, import_batch_id: input.import_batch_id }).whereNull('deleted_at').update(patch);
   }
 
@@ -1585,11 +1606,19 @@ export class ImportWorkspaceRepository {
 
   async updateOfficialVariant(
     id: string,
-    input: { product_group_id: string; external_code: string | null; sku: string; model_code: string | null; variant_name: string; public_price_mode: 'public_price' | 'contact_for_quote'; public_price_amount: number | null },
+    input: { product_group_id: string; external_code: string | null; sku: string; model_code: string | null; variant_name: string; public_price_mode: 'public_price' | 'contact_for_quote'; public_price_amount: number | null;price_provided?:boolean },
     actorId: number,
     db: Knex.Transaction
   ): Promise<void> {
-    // Skip-empty — xem updateOfficialProductGroup phía trên.
+    const current = await db(PRODUCT_VARIANT_TABLE)
+      .where({ id }).whereNull('deleted_at').forUpdate()
+      .first<{ product_group_id:string;model_code:string|null }>('product_group_id','model_code');
+    if(!current)return;
+    // A mapped target does not authorize replacing a manufacturer's identity.
+    // Case and leading zeros distinguish real models; no fuzzy normalization.
+    if(current.model_code&&input.model_code&&current.model_code!==input.model_code)throw conflictError('IMPORT_VARIANT_IDENTITY_CHANGED','Model trong Excel khác model của bản ghi đã ghép. Hãy kiểm tra lại liên kết trước khi áp dụng.');
+    // Skip-empty — xem updateOfficialProductGroup phía trên. Internal SKU belongs
+    // to the existing record; a generated intake key must never replace it.
     const payload: Record<string, unknown> = { updated_by: actorId };
     if (typeof input.product_group_id === 'string' && input.product_group_id !== '') {
       payload.product_group_id = input.product_group_id;
@@ -1597,14 +1626,13 @@ export class ImportWorkspaceRepository {
     if (typeof input.external_code === 'string' && input.external_code.trim() !== '') {
       payload.external_code = input.external_code;
     }
-    if (typeof input.sku === 'string' && input.sku.trim() !== '') payload.sku = input.sku;
     if (typeof input.model_code === 'string' && input.model_code.trim() !== '') {
       payload.model_code = input.model_code;
     }
     if (typeof input.variant_name === 'string' && input.variant_name.trim() !== '') {
       payload.variant_name = input.variant_name;
     }
-    if (input.public_price_mode === 'public_price' || input.public_price_mode === 'contact_for_quote') {
+    if (input.price_provided===true&&(input.public_price_mode === 'public_price' || input.public_price_mode === 'contact_for_quote')) {
       payload.public_price_mode = input.public_price_mode;
       payload.public_price_amount =
         input.public_price_mode === 'contact_for_quote'
@@ -1612,19 +1640,13 @@ export class ImportWorkspaceRepository {
           : input.public_price_amount;
     }
     if (
-      input.public_price_mode !== 'contact_for_quote' &&
+      input.price_provided===true&&input.public_price_mode !== 'contact_for_quote' &&
       typeof input.public_price_amount === 'number' &&
       Number.isFinite(input.public_price_amount)
     ) {
       payload.public_price_amount = input.public_price_amount;
     }
     if (Object.keys(payload).length === 1) return;
-    const current = await db(PRODUCT_VARIANT_TABLE)
-      .where({ id })
-      .whereNull('deleted_at')
-      .forUpdate()
-      .first<{ product_group_id: string }>('product_group_id');
-    if (!current) return;
     await db(PRODUCT_VARIANT_TABLE).where({ id }).whereNull('deleted_at').update(payload);
     if (typeof payload.product_group_id === 'string' && payload.product_group_id !== current.product_group_id) {
       await syncVariantGroupReferences(db, id, payload.product_group_id);

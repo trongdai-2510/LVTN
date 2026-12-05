@@ -27,10 +27,8 @@ test('real PostgreSQL public writes reject identical contacts/quotes and preserv
       await repository.createPublicContactRequest({ ...contact, message: 'Different legitimate request' });
 
       const quote = { ...base, address: null, project_name: null, project_context: null, project_requirements: [], items: [] };
-      const first = await repository.createPublicQuoteRequest(quote);
-      assert.equal(first.status, 'created');
-      await assert.rejects(repository.createPublicQuoteRequest(quote), { code: 'PUBLIC_REQUEST_DUPLICATE' });
-      assert.equal(Number((await trx('quote_request').where({ full_name: base.full_name }).count('* as count').first())!.count), 1);
+      await assert.rejects(repository.createPublicQuoteRequest(quote), { code: 'VALIDATION_ERROR' });
+      assert.equal(Number((await trx('quote_request').where({ full_name: base.full_name }).count('* as count').first())!.count), 0);
       assert.equal(Number((await trx('customer_profile').where({ full_name: base.full_name }).count('* as count').first())!.count), 1);
       // Check that item comparison protects the product quote flow and doesn't
       // conflate changed quantities. Missing catalogue fixtures fail explicitly.

@@ -5,7 +5,7 @@ import type { BusinessKind } from './businessTypes';
 import { apiClient } from '@/lib/api-client';
 import { byId, endpoints } from '@/lib/api-endpoints';
 import { extractItems } from '@/features/shared/extract';
-import { type RecordMap } from './businessPageShared';
+import { asRecord,type RecordMap } from './businessPageShared';
 import {
   type ProductVariantDraft,
   type VariantAttributeDraft,
@@ -34,7 +34,7 @@ export function renderReviewSurfaceNotice(kind: BusinessKind) {
   return null;
 }
 
-export async function loadProductGroupWorkspace(productGroupId: string) {
+export async function loadProductGroupWorkspace(productGroupId: string,capabilities={variants:true,documents:true}) {
   const variantParams = new URLSearchParams({
     product_group_id: productGroupId,
     page_size: '100',
@@ -46,12 +46,12 @@ export async function loadProductGroupWorkspace(productGroupId: string) {
     deleted_scope: 'active'
   });
   const [variantResult, documentResult] = await Promise.all([
-    apiClient.get<unknown>(
+    capabilities.variants?apiClient.get<unknown>(
       `${endpoints.songThanh.productVariants}?${variantParams.toString()}`
-    ),
-    apiClient.get<unknown>(
+    ):Promise.resolve({items:[]}),
+    capabilities.documents?apiClient.get<unknown>(
       `${endpoints.songThanh.technicalDocuments}?${documentParams.toString()}`
-    )
+    ):Promise.resolve({items:[]})
   ]);
   const variants = extractItems(variantResult);
   const documents = extractItems(documentResult);
@@ -60,7 +60,9 @@ export async function loadProductGroupWorkspace(productGroupId: string) {
     variants,
     documents,
     attributes: {} as Record<string, RecordMap[]>,
-    highlightSpecs: {} as Record<string, RecordMap[]>
+    attributeVersions: {} as Record<string,string>,
+    highlightSpecs: {} as Record<string, RecordMap[]>,
+    highlightVersions:{} as Record<string,string>
   };
 }
 
@@ -69,15 +71,19 @@ export async function loadProductVariantWorkspaceDetails(
   variantId: string
 ) {
   const params = new URLSearchParams({ variant_id: variantId });
-  const [attributeResult, highlightResult] = await Promise.all([
+  const [attributeResult, highlightResult,variantResult] = await Promise.all([
     apiClient.get<unknown>(variantAttributesPath(variantId)),
     apiClient.get<unknown>(
       `${productHighlightSpecsPath(productGroupId)}?${params.toString()}`
-    )
+    ),
+    apiClient.get<unknown>(byId(endpoints.songThanh.productVariants,variantId))
   ]);
   return {
     attributes: extractItems(attributeResult),
-    highlightSpecs: extractItems(highlightResult)
+    attributeFingerprint:String(asRecord(attributeResult).edit_fingerprint??''),
+    highlightSpecs: extractItems(highlightResult),
+    highlightFingerprint:String(asRecord(highlightResult).edit_fingerprint??''),
+    variant:asRecord(asRecord(variantResult).product_variant)
   };
 }
 
@@ -107,7 +113,6 @@ export function emptyProductVariantDraft(): ProductVariantDraft {
     image_file_id: '',
     public_price_mode: 'contact_for_quote',
     public_price_amount: '',
-    sku: '',
     external_code: '',
     model_code: '',
     status: 'active'
@@ -150,7 +155,6 @@ export function productVariantDraftsEqual(
     left.image_file_id === right.image_file_id &&
     left.public_price_mode === right.public_price_mode &&
     left.public_price_amount === right.public_price_amount &&
-    left.sku === right.sku &&
     left.external_code === right.external_code &&
     left.model_code === right.model_code &&
     left.status === right.status
@@ -193,7 +197,6 @@ export function productVariantDraftFromRecord(record: RecordMap): ProductVariant
     image_file_id: stringValue(record.image_file_id),
     public_price_mode: stringValue(record.public_price_mode) || 'contact_for_quote',
     public_price_amount: stringValue(record.public_price_amount),
-    sku: stringValue(record.sku),
     external_code: stringValue(record.external_code),
     model_code: stringValue(record.model_code),
     status: stringValue(record.status) || 'active'
@@ -288,7 +291,6 @@ export function buildVariantDraftPayload(productGroupId: string, draft: ProductV
       draft.public_price_mode === 'public_price' && draft.public_price_amount.trim()
         ? Number(draft.public_price_amount)
         : null,
-    ...(draft.sku.trim() ? { sku: draft.sku.trim() } : {}),
     external_code: optionalText(draft.external_code),
     model_code: optionalText(draft.model_code),
     status: draft.status || 'active'

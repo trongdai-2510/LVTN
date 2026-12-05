@@ -1,5 +1,10 @@
+import {assertServicePublishReadiness} from './service-publication';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
+import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
+import {reopenPublishedContentAfterMajorEdit} from '../../common/workflow/public-content-review';
+import {authorizeContentOperation,authorizeContentChildOperation,recordContentTransitions,assertContentWriteVersion} from '../operations/contentEvents';
+
 
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
@@ -95,6 +100,7 @@ export class ServiceRepository {
   async findById(id: string): Promise<ServiceRecord | null> {
     const row = await this.knexService.db<ServiceRecord>(SERVICE_TABLE)
       .select(
+        this.knexService.db.raw(`to_char(updated_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as write_version`),
         'id',
         'title',
         'slug',
@@ -159,6 +165,8 @@ export class ServiceRepository {
     actorId: number
   ): Promise<ServiceRecord> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'create',input,'service');
+      assertServicePublishReadiness(input);
       const [row] = await trx<ServiceRecord>(SERVICE_TABLE)
         .insert({
           title: input.title,
@@ -185,6 +193,7 @@ export class ServiceRepository {
       await this.syncFileUsage(trx, row.id, SERVICE_IMAGE_FIELD_NAME, null, row.image_file_id);
       await this.syncFileUsage(trx, row.id, SERVICE_OG_IMAGE_FIELD_NAME, null, row.seo_og_image_file_id);
       await this.syncContentHtmlFileUsage(trx, row.id, null, row.content_html);
+      await recordContentTransitions(trx,row.id,actor.id,null,'service');
       return { ...row, deliverables: normalizeDeliverables(row.deliverables) };
     });
   }
@@ -192,14 +201,21 @@ export class ServiceRepository {
   async update(
     id: string,
     input: ServiceMutationInput,
-    actorId: number
+    actorId: number,
+    expectedUpdatedAt?: string
   ): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'update',input,'service');
       const existing = await trx<ServiceRecord>(SERVICE_TABLE)
         .where({ id })
         .forUpdate()
         .first();
       if (!existing) return;
+      if(existing.deleted_at)throw new AppError({code:'CONTENT_ARCHIVED',message:'Nội dung đã được lưu trữ. Hãy tải lại dữ liệu mới.',statusCode:409});
+      await assertContentWriteVersion(trx,'service',id,expectedUpdatedAt);
+      input={...input};
+      reopenPublishedContentAfterMajorEdit(existing,input,["title","slug","subtitle","description","content_html","when_to_contact","deliverables","typical_duration","image_file_id","icon_key"],hasPrivilegedWorkflowAuthority(actor));
+      assertServicePublishReadiness({...existing,...input});
       const nextImageId = typeof input.image_file_id === 'undefined' ? existing.image_file_id : input.image_file_id;
       const nextOgImageId =
         typeof input.seo_og_image_file_id === 'undefined' ? existing.seo_og_image_file_id : input.seo_og_image_file_id;
@@ -245,11 +261,13 @@ export class ServiceRepository {
         existing.content_html,
         nextContentHtml
       );
+      await recordContentTransitions(trx,id,actor.id,existing,'service');
     });
   }
 
   async archive(id: string, actorId: number): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'archive',{},'service');
       const existing = await trx<ServiceRecord>(SERVICE_TABLE)
         .where({ id })
         .forUpdate()
@@ -266,11 +284,13 @@ export class ServiceRepository {
         existing?.content_html ?? null,
         null
       );
+      if(existing)await recordContentTransitions(trx,id,actor.id,existing,'service');
     });
   }
 
   async restore(id: string, actorId: number): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentOperation(trx,actorId,'restore',{},'service');
       const existing = await trx<ServiceRecord>(SERVICE_TABLE)
         .where({ id })
         .forUpdate()
@@ -287,6 +307,7 @@ export class ServiceRepository {
         null,
         existing?.content_html ?? null
       );
+      if(existing)await recordContentTransitions(trx,id,actor.id,existing,'service');
     });
   }
 
@@ -351,10 +372,10 @@ export class ServiceRepository {
   async attachProductGroup(
     serviceId: string,
     productGroupId: string,
-    actorId: number,
-    reopenReview = false
+    actorId: number
   ): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'service','service_product_group.update');
       const service = await this.lockEditableService(trx, serviceId);
       await lockUsableProductGroupForChildMutation(trx, productGroupId);
       await trx(SERVICE_PRODUCT_GROUP_TABLE).insert({
@@ -362,30 +383,32 @@ export class ServiceRepository {
         product_group_id: productGroupId,
         created_by: actorId
       });
-      await this.reopenServiceReview(trx, service, reopenReview);
+      await this.reopenServiceReview(trx, service, actor);
     });
   }
 
-  async detachProductGroup(serviceId: string, productGroupId: string, reopenReview = false): Promise<boolean> {
+  async detachProductGroup(serviceId: string, productGroupId: string, actorId: number): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'service','service_product_group.update');
       const service = await this.lockEditableService(trx, serviceId);
       const count = await trx(SERVICE_PRODUCT_GROUP_TABLE)
         .where({ service_id: serviceId, product_group_id: productGroupId })
         .whereNull('deleted_at').update({ deleted_at: trx.fn.now() });
-      if (count) await this.reopenServiceReview(trx, service, reopenReview);
+      if (count) await this.reopenServiceReview(trx, service, actor);
       return count > 0;
     });
   }
 
-  async restoreProductGroup(serviceId: string, productGroupId: string, reopenReview = false): Promise<boolean> {
+  async restoreProductGroup(serviceId: string, productGroupId: string, actorId: number): Promise<boolean> {
     return this.knexService.db.transaction(async (trx) => {
+      const actor=await authorizeContentChildOperation(trx,actorId,'service','service_product_group.update');
       const service = await this.lockEditableService(trx, serviceId);
       await lockUsableProductGroupForChildMutation(trx, productGroupId);
       const count = await trx(SERVICE_PRODUCT_GROUP_TABLE)
         .where({ service_id: serviceId, product_group_id: productGroupId })
         .whereNotNull('deleted_at')
         .update({ deleted_at: null });
-      if (count) await this.reopenServiceReview(trx, service, reopenReview);
+      if (count) await this.reopenServiceReview(trx, service, actor);
       return count > 0;
     });
   }
@@ -400,12 +423,13 @@ export class ServiceRepository {
     return service;
   }
 
-  private async reopenServiceReview(trx: Knex.Transaction, service: ServiceRecord, requested: boolean): Promise<void> {
-    if (!requested || service.review_status !== 'approved' || service.publish_status !== 'published') return;
+  private async reopenServiceReview(trx: Knex.Transaction, service: ServiceRecord, actor: Awaited<ReturnType<typeof authorizeContentChildOperation>>): Promise<void> {
+    const reopen=!hasPrivilegedWorkflowAuthority(actor)&&service.review_status==='approved'&&service.publish_status==='published';
     await trx(SERVICE_TABLE).where({ id: service.id }).update({
-      review_status: 'pending_review', publish_status: 'unpublished', approved_by: null,
-      updated_at: trx.fn.now()
+      ...(reopen?{review_status:'pending_review',publish_status:'unpublished',approved_by:null}:{}),
+      updated_by: actor.logic_user_id, updated_at: trx.fn.now()
     });
+    await recordContentTransitions(trx,service.id,actor.id,service,'service');
   }
 
   private async syncFileUsage(

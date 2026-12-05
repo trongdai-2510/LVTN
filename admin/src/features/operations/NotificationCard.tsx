@@ -1,0 +1,22 @@
+'use client';
+import Link from 'next/link';
+import { formatDate } from '@/lib/formatters';
+import { eventLabels,priorityLabels,notificationSourceLabels,workLabels,type NotificationItem } from './operations.types';
+const securityLabels={status:'Trạng thái tài khoản',role:'Vai trò',permissions:'Quyền truy cập',password:'Mật khẩu',email:'Email đăng nhập'};
+
+export function NotificationCard({item,busy,onChange,onOpen}:{item:NotificationItem;busy:boolean;onChange:(id:string,change:{read?:boolean;archived?:boolean})=>void;onOpen?:()=>void}) {
+  return <article className={`min-w-0 space-y-2 px-4 py-3 ${!item.read_at?'bg-primary/5':''}`} data-testid="notification-card">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      {!item.read_at?<span role="img" className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="Chưa đọc"/>:null}
+      <span>{notificationSourceLabels[item.source_module]}</span><span>·</span><span>{priorityLabels[item.priority]}</span>{item.mandatory?<span className="rounded border border-border px-1.5 py-0.5 font-medium text-text">Bắt buộc</span>:null}
+      <time dateTime={item.created_at} className="ml-auto">{formatDate(item.created_at)}</time>
+    </div>
+    <Link href={item.route} onClick={onOpen} className="block min-h-11 break-words text-sm sm:min-h-0 font-semibold text-text hover:text-primary focus-visible:outline-2 focus-visible:outline-primary [overflow-wrap:anywhere]">{eventLabels[item.type]??'Cập nhật nghiệp vụ'}: {item.title}</Link>
+    <p className="text-xs text-muted-foreground">{workLabels[item.work_state]??item.source_status}{item.source_archived?' · Bản ghi đã lưu trữ':''}</p>
+    {item.source_module==='account'&&item.security_changes?.length?<p className="text-xs leading-5 text-muted-foreground">Đã thay đổi: {item.security_changes.map(field=>securityLabels[field]).filter(Boolean).join(', ')}.</p>:null}
+    <div className="flex flex-wrap gap-3 text-xs">
+      <button type="button" disabled={busy} onClick={()=>onChange(item.id,{read:!item.read_at})} className="min-h-11 sm:min-h-8 font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50">{item.read_at?'Đánh dấu chưa đọc':'Đánh dấu đã đọc'}</button>
+      {!item.mandatory?<button type="button" disabled={busy} onClick={()=>onChange(item.id,{archived:!item.archived_at})} className="min-h-11 sm:min-h-8 text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50">{item.archived_at?'Khôi phục thông báo':'Lưu trữ thông báo'}</button>:null}
+    </div>
+  </article>;
+}

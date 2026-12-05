@@ -71,9 +71,9 @@ export const BUSINESS_CONFIGS: Record<BusinessKind, BusinessConfig> = {
     createLabel: 'Tạo sản phẩm'
   },
   productVariant: {
-    title: 'Biến thể / SKU',
-    singular: 'biến thể / SKU',
-    subtitle: 'Cấu hình bán được cụ thể, có mã SKU, model, giá và thông số riêng.',
+    title: 'Biến thể',
+    singular: 'biến thể',
+    subtitle: 'Model hãng, giá và thông số riêng của từng biến thể.',
     listPath: '/product-variants',
     endpoint: endpoints.songThanh.productVariants,
     nestedKey: 'product_variant',
@@ -83,7 +83,7 @@ export const BUSINESS_CONFIGS: Record<BusinessKind, BusinessConfig> = {
     archivePermission: PERMISSIONS.productVariantArchive,
     restorePermission: PERMISSIONS.productVariantRestore,
     readPermission: PERMISSIONS.productVariantRead,
-    createLabel: 'Thêm biến thể / SKU'
+    createLabel: 'Thêm biến thể'
   },
   technicalDocument: {
     title: 'Tài liệu kỹ thuật',

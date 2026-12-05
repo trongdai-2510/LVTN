@@ -381,3 +381,12 @@ test('explicitly choosing no attribute columns does not silently import curated 
   assert.deepEqual(extractImportedVariantAttributesFromCells({ 'Công suất': '100W' }, []), []);
   assert.equal(extractImportedVariantAttributesFromCells({ 'Công suất': '100W' }, null).length, 1);
 });
+
+test('generic import headers preserve their meaning instead of becoming wattage', () => {
+  const values = extractImportedVariantAttributesFromCells({ 'Thông số': 'PF 0.95', 'Công suất': '100 VA', 'PF': '0.95' }, ['Thông số', 'Công suất', 'PF']);
+  assert.equal(values[0].attribute_name, 'Thông số');
+  assert.equal(values[0].attribute_value, 'PF 0.95');
+  assert.equal(values[1].attribute_name, 'Công suất');
+  assert.equal(values[1].attribute_value, '100 VA');
+  assert.equal(values[2].attribute_name, 'Hệ số công suất (PF)');
+});

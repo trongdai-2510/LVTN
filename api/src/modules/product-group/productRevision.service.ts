@@ -1,0 +1,126 @@
+import { Injectable } from '@nestjs/common';
+import { KnexService } from '../../db/knex.service';
+import { ProductGroupRepository } from './product-group.repository';
+import { ProductGroupService } from './product-group.service';
+import { assertUuid } from './product-group.guardrails';
+import { revisionActor, revisionError, revisionHash, revisionSnapshot } from './productRevisionPolicy';
+import type { UpdateProductGroupDto } from './product-group.dto';
+import { lockEffectiveActors,authorizeEffectiveActor } from '../../common/permissions/effective-access';
+import {parseProductChildEdit,childRevisionScope,childRevisionPermissions,childRevisionNeedsVariantRead,productChildFingerprint} from './productChildRevisionPolicy';
+import {loadProductChildSource} from './productChildRevision';
+import {publishProductChild} from './productChildPublication';
+import {restrictRevisionRead} from './productRevisionSql';
+import {AppError} from '../../common/errors/app-error';
+import {assertHighlightSource} from './productHighlightSource';
+import {parseImportProductEdit,importProductPermissions,loadImportProductSource,applyImportProductChanges,assertImportRevisionPlan} from '../import-workspace/importProductRevision';
+
+@Injectable()
+export class ProductRevisionService {
+  constructor(private readonly connection: KnexService) {}
+
+  async list(productId: string,actorId:string) {
+    const id = assertUuid('product_group_id', productId);
+    return this.connection.db.transaction(async (trx) => {
+      const actor=await authorizeEffectiveActor(trx,actorId,['product_group.read']);
+      const current = await trx('product_group').where({ id }).forShare().first();
+      if (!current) throw revisionError('NOT_FOUND', 'Không tìm thấy sản phẩm.', 404);
+      const currentHash = revisionHash(revisionSnapshot(current));
+      const query=trx('product_group_revision as revision').leftJoin('admin_user as author', 'author.id', 'revision.author_id').where('revision.product_group_id',id);
+      restrictRevisionRead(query,trx,'revision',actor.permissions.includes('product_variant.read'),actor.permissions.includes('import.read'));
+      const rows=await query.select('revision.*','author.display_name as author_name').orderBy('revision.submitted_at','desc').orderBy('revision.id','desc').limit(30);
+      const contexts=new Map<string,string>(),items=[];
+      for(const row of rows){
+        let isStale=row.status==='pending_review'&&row.base_fingerprint!==currentHash;
+        if(row.patch?.child_edit&&row.status==='pending_review'){
+          try{
+            const edit=parseProductChildEdit(row.patch.child_edit),scope=childRevisionScope(edit.kind),key=`${scope}:${edit.variant_id??''}`;
+            if(!contexts.has(key))contexts.set(key,productChildFingerprint(await loadProductChildSource(trx,id,scope,edit.variant_id,'share')));
+            isStale=contexts.get(key)!==row.base_fingerprint;
+            if(!isStale)await assertHighlightSource(trx,id,edit,false);
+          }catch(error){
+            if(!(error instanceof AppError)||!['PRODUCT_REVISION_STALE','PRODUCT_REVISION_SOURCE_CHANGED','PRODUCT_CHILD_REVISION_INVALID','PRODUCT_CHILD_REVISION_LIMIT','VALIDATION_ERROR'].includes(error.code))throw error;
+            isStale=true;
+          }
+        }
+        if(row.patch?.import_edit&&row.status==='pending_review'){
+          try{
+            const edit=parseImportProductEdit(row.patch.import_edit);
+            isStale=edit.group_id!==id||productChildFingerprint(await loadImportProductSource(trx,id,edit.variants.map(item=>item.variant_id),'share'))!==row.base_fingerprint;
+          }catch(error){
+            if(!(error instanceof AppError)||!['PRODUCT_REVISION_SOURCE_CHANGED','IMPORT_PRODUCT_EDIT_INVALID','IMPORT_PRODUCT_SOURCE_LIMIT','PRODUCT_CHILD_REVISION_LIMIT','VALIDATION_ERROR'].includes(error.code))throw error;
+            isStale=true;
+          }
+        }
+        items.push({...row,is_stale:isStale});
+      }
+      return{items};
+    });
+  }
+
+  async decide(productId: string, revisionId: string, actorId: string, decision: 'publish' | 'reject', reason?: string) {
+    productId = assertUuid('product_group_id', productId);
+    revisionId = assertUuid('revision_id', revisionId);
+    if (!['publish', 'reject'].includes(decision) || (reason !== undefined && (typeof reason !== 'string' || reason.length > 2000)) || (decision === 'reject' && !reason?.trim())) throw revisionError('VALIDATION_ERROR', 'Từ chối bản sửa cần lý do, tối đa 2.000 ký tự.', 400);
+    return this.connection.db.transaction(async (trx) => {
+      const candidate=await trx('product_group_revision').where({id:revisionId,product_group_id:productId}).first('author_id','patch');
+      const proposedImport=candidate?.patch?.import_edit?parseImportProductEdit(candidate.patch.import_edit):null;
+      await lockEffectiveActors(trx,[actorId,...(candidate?[candidate.author_id]:[]),...(proposedImport?[proposedImport.reviewed_by]:[])]);
+      const actor = await revisionActor(trx, actorId, true);
+      // All submit/review paths lock parent first to avoid competing draft deadlocks.
+      const proposedGroup=candidate?.patch?.child_edit?.kind==='variant.update'?candidate.patch.child_edit.values?.product_group_id:undefined;
+      const parentIds=[...new Set([productId,...(typeof proposedGroup==='string'?[assertUuid('product_group_id',proposedGroup).toLowerCase()]:[])])].sort();
+      await trx('product_group').whereIn('id',parentIds).orderBy('id').forUpdate().select('id');
+      const current = await trx('product_group').where({ id: productId }).forUpdate().first();
+      const revision = await trx('product_group_revision').where({ id: revisionId, product_group_id: productId }).forUpdate().first();
+      if (!revision || !current) throw revisionError('NOT_FOUND', 'Không tìm thấy sản phẩm hoặc bản sửa.', 404);
+      if(revision.patch?.child_edit){
+        const edit=parseProductChildEdit(revision.patch.child_edit),reads=childRevisionPermissions(childRevisionScope(edit.kind)).filter(code=>code.endsWith('.read'));
+        if(childRevisionNeedsVariantRead(edit,revision.base_snapshot)&&!reads.includes('product_variant.read'))reads.push('product_variant.read');
+        await authorizeEffectiveActor(trx,actorId,reads);
+      }
+      if(revision.patch?.import_edit){
+        const edit=parseImportProductEdit(revision.patch.import_edit);
+        if(edit.group_id!==productId)throw revisionError('IMPORT_PRODUCT_EDIT_INVALID','Bản sửa không thuộc nhóm sản phẩm này.',400);
+        await authorizeEffectiveActor(trx,actorId,importProductPermissions(edit));
+      }
+      const targetStatus = decision === 'publish' ? 'published' : 'rejected';
+      if (revision.status === targetStatus) return { revision, replayed: true };
+      if (revision.status !== 'pending_review') throw revisionError('PRODUCT_REVISION_DECIDED', 'Bản sửa đã được xử lý.');
+      if (current.deleted_at) throw revisionError('PRODUCT_REVISION_SOURCE_CHANGED', 'Sản phẩm đã lưu trữ; không thể xử lý bản sửa.');
+      let publishedChange:unknown=null;
+      if (decision === 'publish') {
+        if(revision.patch?.import_edit){
+          const edit=parseImportProductEdit(revision.patch.import_edit);
+          await authorizeEffectiveActor(trx,revision.author_id,importProductPermissions(edit,true));
+          await authorizeEffectiveActor(trx,edit.reviewed_by,[...importProductPermissions(edit),'import.review']);
+          await authorizeEffectiveActor(trx,actorId,importProductPermissions(edit,true));
+          await assertImportRevisionPlan(trx,edit,revision.author_id,true);
+          const source=await loadImportProductSource(trx,productId,edit.variants.map(item=>item.variant_id));
+          if(productChildFingerprint(source)!==revision.base_fingerprint)throw revisionError('PRODUCT_REVISION_STALE','Dữ liệu công bố đã thay đổi sau khi đối chiếu import. Cần tạo bản sửa mới.');
+          publishedChange=await applyImportProductChanges(trx,edit,source,actor,true);
+        }else if(revision.patch?.child_edit){
+          const edit=parseProductChildEdit(revision.patch.child_edit),scope=childRevisionScope(edit.kind);
+          await authorizeEffectiveActor(trx,revision.author_id,childRevisionPermissions(scope));
+          await authorizeEffectiveActor(trx,actorId,childRevisionPermissions(scope));
+          if(childRevisionNeedsVariantRead(edit,revision.base_snapshot)){await authorizeEffectiveActor(trx,revision.author_id,['product_variant.read']);await authorizeEffectiveActor(trx,actorId,['product_variant.read']);}
+          const source=await loadProductChildSource(trx,productId,scope,edit.variant_id);
+          await assertHighlightSource(trx,productId,edit,true);
+          if(productChildFingerprint(source)!==revision.base_fingerprint)throw revisionError('PRODUCT_REVISION_STALE','Dữ liệu công bố đã thay đổi sau khi gửi duyệt. Cần tạo bản sửa mới.');
+          publishedChange=await publishProductChild(trx,productId,edit,source,actor);
+        }else{
+          await revisionActor(trx, revision.author_id);
+          if (revisionHash(revisionSnapshot(current)) !== revision.base_fingerprint) throw revisionError('PRODUCT_REVISION_STALE', 'Bản công bố đã thay đổi sau khi gửi duyệt. Cần tạo bản sửa mới trên dữ liệu hiện tại.');
+          const bound = { db: trx } as unknown as KnexService;
+          await new ProductGroupService(new ProductGroupRepository(bound)).updateProductGroup(productId, { ...revision.patch, expected_updated_at: new Date(current.updated_at).toISOString() } as UpdateProductGroupDto, actor, true);
+          const committed = await trx('product_group').where({ id: productId }).first();
+          if (!committed || Object.entries(revision.patch).some(([field, value]) => JSON.stringify(committed[field]) !== JSON.stringify(value))) throw revisionError('PRODUCT_REVISION_COMMIT_FAILED', 'Kết quả lưu khác bản sửa đã duyệt.');
+        }
+      }
+      const [updated] = await trx('product_group_revision').where({ id: revisionId }).update({ status: targetStatus, reviewer_id: actor.id, review_reason: reason?.trim() || null, decided_at: trx.fn.now(), published_at: decision === 'publish' ? trx.fn.now() : null }).returning('*');
+      await trx('audit_log').insert({ entity_type: 'product_group_revision', entity_id: revisionId, actor_id: actor.id, action: 'update', old_value: JSON.stringify({ status: revision.status, product_group_id: productId, base_fingerprint: revision.base_fingerprint }), new_value: JSON.stringify({ status: targetStatus, product_group_id: productId, patch: revision.patch, reason: updated.review_reason,published_change:publishedChange }), changed_fields: ['status', ...Object.keys(revision.patch)] });
+      const { appendBusinessEvent } = await import('../operations/operationsEvents');
+      await appendBusinessEvent(trx,'product_revision',revisionId,'review_decided',actorId,{product_group_id:productId,decision:targetStatus});
+      return { revision: updated, replayed: false };
+    });
+  }
+}

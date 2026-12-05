@@ -3,6 +3,7 @@
 import type { FormEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorState } from '@/components/ui/ErrorState';
+import {OperationsEventHistory} from '@/features/operations/OperationsEventHistory';
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { ReadOnlyBanner } from '@/components/form/ReadOnlyBanner';
 import type { AdminErrorContext } from '@/lib/admin-error-messages';
@@ -238,6 +239,7 @@ export function PageContentEditor({
           />
         )}
       </form>
+      {!isCreate&&id&&<OperationsEventHistory source="page_content" id={id} refreshKey={String(record.updated_at??'')}/>}
 
       <ConfirmDialog
         open={Boolean(pendingWorkflow)}

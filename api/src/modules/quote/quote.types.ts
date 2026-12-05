@@ -13,6 +13,7 @@ export type QuoteDeletedScope = (typeof QUOTE_DELETED_SCOPES)[number];
 type QuoteStatusFilter = QuoteStatus | 'all';
 
 export interface QuoteRecord {
+  version: number;
   id: string;
   customer_id: string | null;
   full_name: string;
@@ -45,6 +46,7 @@ export interface QuoteItem {
   product_variant_id: string | null;
   product_variant_name: string | null;
   product_variant_sku: string | null;
+  product_variant_model_code?: string | null;
   product_variant_status: string | null;
   product_variant_deleted_at: Date | null;
   quantity: number | null;
@@ -98,6 +100,7 @@ export interface QuoteAssigneeOption {
 }
 
 export interface QuoteListFilters {
+  customer_id?: string | null;
   q: string | null;
   status: QuoteStatusFilter;
   assigned_to: number | null;

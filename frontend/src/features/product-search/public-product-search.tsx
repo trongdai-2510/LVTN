@@ -146,7 +146,7 @@ function buildDisplaySuggestions(items: PublicProductSearchSuggestionItem[], que
 
 function getSuggestionTypeLabel(type: PublicProductSearchSuggestionItem['type']): string {
   switch (type) {
-    case 'variant': return 'Model / SKU';
+    case 'variant': return 'Model';
     case 'product_group': return 'Sản phẩm';
     case 'category': return 'Danh mục';
     case 'brand': return 'Thương hiệu';

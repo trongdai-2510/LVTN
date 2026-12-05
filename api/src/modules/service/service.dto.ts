@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsString, IsISO8601, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 import {
   SERVICE_ALLOWED_ICON_KEYS,
@@ -110,6 +110,10 @@ export class CreateServiceDto {
 }
 
 export class UpdateServiceDto {
+  @IsOptional()
+  @IsISO8601({strict:true})
+  expected_updated_at?: string;
+
   @IsOptional()
   @IsString()
   title?: string;

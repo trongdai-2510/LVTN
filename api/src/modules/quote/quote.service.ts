@@ -1,3 +1,4 @@
+import { requestKey } from '../request-work/requestWorkPolicy';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppError } from '../../common/errors/app-error';
@@ -46,6 +47,7 @@ export class QuoteService {
     const createdTo = localDateToUtcBoundary(createdToInput, 'end');
     assertDateRange(createdFrom, createdTo);
     const filters = {
+      customer_id: query.customer_id === undefined ? null : assertUuid('customer_id', query.customer_id),
       q: normalizeOptionalSearch(query.q),
       status: normalizeStatusFilter(query.status),
       assigned_to: normalizeOptionalAssignee(query.assigned_to),
@@ -66,6 +68,7 @@ export class QuoteService {
       assignee_options: await this.quoteRepository.listAssigneeFilterOptions(),
       pagination: createPaginationMeta({ page: pagination.page, pageSize: pagination.pageSize, total: result.total }),
       filters: {
+        customer_id: filters.customer_id,
         q: filters.q,
         status: filters.status,
         assigned_to: filters.assigned_to,
@@ -85,18 +88,18 @@ export class QuoteService {
     return this.buildDetail(quote);
   }
 
-  async updateStatus(quoteId: string, input: QuoteStatusDto) {
+  async updateStatus(quoteId: string, input: QuoteStatusDto, currentUser: CurrentUser | null) {
     const id = assertUuid('quote_id', quoteId);
     const status = normalizeMutationStatus(input.status);
-    const outcome = await this.quoteRepository.updateStatus(id, status);
+    const outcome = await this.quoteRepository.updateStatus(id, status, { actor_id: this.requireActor(currentUser), expected_version: input.expected_version });
     this.assertActiveMutationOutcome(outcome);
     return this.getQuoteDetail(id);
   }
 
-  async updateAssignee(quoteId: string, input: QuoteAssigneeDto) {
+  async updateAssignee(quoteId: string, input: QuoteAssigneeDto, currentUser: CurrentUser | null) {
     const id = assertUuid('quote_id', quoteId);
     const assignedTo = normalizeNullableAssignee(input.assigned_to);
-    const outcome = await this.quoteRepository.updateAssignee(id, assignedTo);
+    const outcome = await this.quoteRepository.updateAssignee(id, assignedTo, { actor_id: this.requireActor(currentUser), expected_version: input.expected_version });
     if (outcome === 'assignee_not_found') {
       throw this.notFound('Assignee was not found.');
     }
@@ -107,17 +110,17 @@ export class QuoteService {
     return this.getQuoteDetail(id);
   }
 
-  async archiveQuote(quoteId: string) {
+  async archiveQuote(quoteId: string, currentUser: CurrentUser | null) {
     const id = assertUuid('quote_id', quoteId);
-    const outcome = await this.quoteRepository.archive(id);
+    const outcome = await this.quoteRepository.archive(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Quote request was not found.');
     if (outcome === 'archived') throw this.conflict('Quote request is already archived.');
     return this.getQuoteDetail(id);
   }
 
-  async restoreQuote(quoteId: string) {
+  async restoreQuote(quoteId: string, currentUser: CurrentUser | null) {
     const id = assertUuid('quote_id', quoteId);
-    const outcome = await this.quoteRepository.restore(id);
+    const outcome = await this.quoteRepository.restore(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Quote request was not found.');
     if (outcome === 'active') throw this.conflict('Quote request is not archived.');
     return this.getQuoteDetail(id);
@@ -126,7 +129,7 @@ export class QuoteService {
   async permanentlyDeleteQuote(quoteId: string, currentUser: CurrentUser | null) {
     const id = assertUuid('quote_id', quoteId);
     this.assertSuperAdmin(currentUser);
-    const outcome = await this.quoteRepository.permanentlyDelete(id);
+    const outcome = await this.quoteRepository.permanentlyDelete(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Quote request was not found.');
     if (outcome === 'active') {
       throw this.conflict('Phải lưu trữ yêu cầu báo giá trước khi xóa vĩnh viễn.');
@@ -145,7 +148,8 @@ export class QuoteService {
     const outcome = await this.quoteRepository.createInternalNote(
       id,
       noteText,
-      logicUserId
+      logicUserId,
+      { actor_id: this.requireActor(currentUser), request_key: requestKey(input.request_key) }
     );
     this.assertActiveMutationOutcome(outcome.status);
     return this.getQuoteDetail(id);
@@ -165,6 +169,11 @@ export class QuoteService {
     if (outcome === 'archived') {
       throw this.conflict('Quote request is archived and cannot be processed.');
     }
+  }
+
+  private requireActor(user: CurrentUser | null): string {
+    if (!user) throw new AppError({ code: 'AUTH_UNAUTHORIZED', message: 'Authentication is required.', statusCode: 401 });
+    return user.id;
   }
 
   private notFound(message: string): AppError {

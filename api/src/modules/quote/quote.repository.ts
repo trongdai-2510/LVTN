@@ -1,3 +1,6 @@
+import { assertEffectiveAccess, lockEffectiveActors } from '../../common/permissions/effective-access';
+import { appendRequestEvent, authorizedRequestActor, reserveRequestMutation, type RequestMutationContext } from '../request-work/requestEvents';
+import { assertRequestVersion, operationHash, requestKey } from '../request-work/requestWorkPolicy';
 import { Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
 
@@ -45,10 +48,12 @@ export class QuoteRepository {
         `${alias}.assigned_to`,
         `${alias}.created_at`,
         `${alias}.updated_at`,
+        `${alias}.version`,
         `${alias}.deleted_at`
       )
       .orderByRaw(`CASE WHEN ${alias}.deleted_at IS NULL THEN 0 ELSE 1 END ASC`)
       .orderBy(`${alias}.created_at`, 'desc')
+      .orderBy(`${alias}.id`, 'desc')
       .offset(params.offset)
       .limit(params.limit)) as Array<
         Omit<
@@ -100,6 +105,7 @@ export class QuoteRepository {
         'assigned_to',
         'created_at',
         'updated_at',
+      'version',
         'deleted_at',
         'ip_address',
         'user_agent'
@@ -116,80 +122,99 @@ export class QuoteRepository {
     };
   }
 
-  async archive(id: string) {
+  async archive(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
+      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.archive']);
       const quote = await this.lockQuote(trx, id);
       if (!quote) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
+      await appendRequestEvent(trx, 'quote', id, 'archived', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ deleted_at: trx.fn.now() });
       return 'updated' as const;
     });
   }
 
-  async restore(id: string) {
+  async restore(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
+      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.restore']);
       const quote = await this.lockQuote(trx, id);
       if (!quote) return 'not_found' as const;
       if (!quote.deleted_at) return 'active' as const;
+      await appendRequestEvent(trx, 'quote', id, 'restored', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ deleted_at: null });
       return 'updated' as const;
     });
   }
 
-  async permanentlyDelete(id: string) {
+  async permanentlyDelete(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
+      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.archive']);
       const quote = await this.lockQuote(trx, id);
       if (!quote) return 'not_found' as const;
       if (!quote.deleted_at) return 'active' as const;
+      await appendRequestEvent(trx, 'quote', id, 'permanently_deleted', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).delete();
       return 'deleted' as const;
     });
   }
 
-  async updateStatus(id: string, status: QuoteStatus) {
+  async updateStatus(id: string, status: QuoteStatus, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
+      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.update_status']);
       const quote = await this.lockQuote(trx, id);
       if (!quote) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
+      assertRequestVersion(quote.version, context.expected_version);
+      if (quote.status === status) return 'updated' as const;
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ status });
+      await appendRequestEvent(trx, 'quote', id, 'status_changed', context.actor_id, { previous_status: quote.status, next_status: status });
       return 'updated' as const;
     });
   }
 
-  async updateAssignee(id: string, assignedTo: number | null) {
+  async updateAssignee(id: string, assignedTo: number | null, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
+      const candidate = assignedTo === null ? null : await trx('admin_user').where({ logic_user_id: assignedTo }).first('id');
+      const accounts = await lockEffectiveActors(trx, [context.actor_id, ...(candidate ? [candidate.id] : [])]);
+      assertEffectiveAccess(accounts.get(context.actor_id), ['quote.read', 'quote.assign']);
       const quote = await this.lockQuote(trx, id);
       if (!quote) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
+      assertRequestVersion(quote.version, context.expected_version);
       if (assignedTo !== null) {
-        const assignee = await trx('admin_user')
-          .select('id')
-          .where({ logic_user_id: assignedTo, status: 'active' })
-          .whereNull('deleted_at')
-          .forUpdate()
-          .first();
+        const assignee = candidate ? accounts.get(candidate.id) : undefined;
         if (!assignee) return 'assignee_not_found' as const;
         if (!(await this.logicUsers.canProcessRequests(
           assignedTo, 'quote.read', 'quote.update_status', trx
         ))) return 'assignee_not_eligible' as const;
+        if (assignee.roles.length !== 1) return 'assignee_not_eligible' as const;
       }
+      if (quote.assigned_to === assignedTo) return 'updated' as const;
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ assigned_to: assignedTo });
+      await appendRequestEvent(trx, 'quote', id, 'assignee_changed', context.actor_id, { previous_assignee: quote.assigned_to, next_assignee: assignedTo });
       return 'updated' as const;
     });
   }
 
-  async createInternalNote(quoteId: string, noteText: string, addedBy: number | null) {
+  async createInternalNote(quoteId: string, noteText: string, addedBy: number | null, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
+      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote_note.create']);
       const quote = await this.lockQuote(trx, quoteId);
       if (!quote) return { status: 'not_found' as const };
       if (quote.deleted_at) return { status: 'archived' as const };
+      const key = requestKey(context.request_key);
+      const reserved = await reserveRequestMutation(trx, context.actor_id, key, operationHash('quote', quoteId, 'internal_note_added', { note_text: noteText }), 'internal_note_added');
+      if (reserved.replayed) return { status: 'created' as const };
       const [row] = await trx<QuoteInternalNoteRecord>(QUOTE_INTERNAL_NOTE_TABLE)
         .insert({
+          id: reserved.id,
           quote_id: quoteId,
           note_text: noteText,
           added_by: addedBy
         })
         .returning('*');
+      await trx(QUOTE_REQUEST_TABLE).where({ id: quoteId }).update({ updated_at: trx.fn.now() });
+      await appendRequestEvent(trx, 'quote', quoteId, 'internal_note_added', context.actor_id, { note_id: reserved.id });
       return { status: 'created' as const, row };
     });
   }
@@ -225,7 +250,7 @@ export class QuoteRepository {
 
   private async lockQuote(trx: Knex.Transaction, id: string) {
     return trx<QuoteRecord>(QUOTE_REQUEST_TABLE)
-      .select('id', 'deleted_at')
+      .select('id', 'deleted_at', 'version', 'status', 'assigned_to')
       .where({ id })
       .forUpdate()
       .first();
@@ -277,6 +302,7 @@ export class QuoteRepository {
         `${groupAlias}.thumbnail_file_id as thumbnail_file_id`,
         `${variantAlias}.variant_name as product_variant_name`,
         `${variantAlias}.sku as product_variant_sku`,
+        `${variantAlias}.model_code as product_variant_model_code`,
         `${variantAlias}.status as product_variant_status`,
         `${variantAlias}.deleted_at as product_variant_deleted_at`,
         `${brandAlias}.name as brand_name`
@@ -295,6 +321,7 @@ export class QuoteRepository {
       product_variant_id: (row.product_variant_id as string | null) ?? null,
       product_variant_name: (row.product_variant_name as string | null) ?? null,
       product_variant_sku: (row.product_variant_sku as string | null) ?? null,
+      product_variant_model_code: (row.product_variant_model_code as string | null) ?? null,
       product_variant_status: (row.product_variant_status as string | null) ?? null,
       product_variant_deleted_at: (row.product_variant_deleted_at as Date | null) ?? null,
       quantity: row.quantity === null ? null : Number(row.quantity),
@@ -314,6 +341,7 @@ export class QuoteRepository {
   private applyListFilters(query: Knex.QueryBuilder, alias: string, filters: QuoteListFilters): Knex.QueryBuilder {
     if (filters.deleted_scope === 'active') query.whereNull(`${alias}.deleted_at`);
     else if (filters.deleted_scope === 'deleted') query.whereNotNull(`${alias}.deleted_at`);
+    if (filters.customer_id) query.where(`${alias}.customer_id`, filters.customer_id);
     if (filters.status !== 'all') query.where(`${alias}.status`, filters.status);
     if (filters.assigned_to !== null) query.where(`${alias}.assigned_to`, filters.assigned_to);
     if (filters.created_from) query.where(`${alias}.created_at`, '>=', filters.created_from);

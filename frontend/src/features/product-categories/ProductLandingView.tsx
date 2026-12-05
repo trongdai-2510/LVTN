@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ProductTools } from '@/features/product-comparison/ProductTools';
 
 import { SanitizedHtmlContent } from '@/components/content/SanitizedHtmlContent';
 import { Container } from '@/components/ui/Container';
@@ -59,9 +60,10 @@ export function ProductLandingView({
 
       <PageSectionLayout
         blocks={extraBlocks}
-        defaults={['products-hero', 'products-catalog', 'products-supporting']}
+        defaults={['products-hero', 'products-tools', 'products-catalog', 'products-supporting']}
         required={['products-catalog']}
         sections={{
+          'products-tools': <Container className="pt-6" size="wide"><ProductTools/></Container>,
           'products-hero': hasBanners ? (
             <section aria-label="Chiến dịch sản phẩm" className="border-b border-borderBlue bg-[#eaf2fd]">
               <Container size="wide">

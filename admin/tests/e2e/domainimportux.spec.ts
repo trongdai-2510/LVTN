@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { getQaAuth } from './qaAuth';
 
 import {
   filterRowsByExportDateRange,
@@ -10,8 +11,6 @@ const API_BASE_URL = (
   process.env.API_BASE_URL ||
   'http://localhost:4000'
 ).replace(/\/$/, '');
-const ADMIN_EMAIL = process.env.ADMIN_QA_EMAIL || 'admin@songthanh.local';
-const ADMIN_PASSWORD = process.env.ADMIN_QA_PASSWORD || 'ChangeMe123!';
 const ADMIN_BASE_PATH = normalizeAdminBasePath(process.env.ADMIN_BASE_PATH || '/admin');
 const STORAGE_KEY = 'song-thanh-admin-auth';
 
@@ -96,9 +95,12 @@ test('import workspace prioritizes the next action and supports a custom export 
   await expect(page.locator('[data-import-attention-strip="true"]')).toBeVisible();
   const firstBatch = page.locator('[data-import-batch-row="true"]').first();
   await expect(firstBatch).toBeVisible();
-  await expect(firstBatch).not.toContainText(
-    /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i
-  );
+  // A user-supplied workbook filename can legitimately contain a UUID. The
+  // internal batch identity belongs in its link, never in the displayed row.
+  const detailHref = await firstBatch.getByRole('link', { name: 'Xem chi tiết', exact: true }).getAttribute('href');
+  expect(detailHref).toMatch(/\/import\/[0-9a-f-]{36}(?:\?|$)/i);
+  const batchId = new URL(detailHref!, 'http://qa.invalid').pathname.split('/').at(-1)!;
+  await expect(firstBatch).not.toContainText(batchId);
 
   await page.locator('[data-import-export-tab-entry="true"]').click();
   const exportPanel = page.locator('[data-import-export-panel="true"]');
@@ -114,7 +116,7 @@ test('import workspace prioritizes the next action and supports a custom export 
 
   await exportPanel.locator('[data-export-date-start="true"]').fill('2026-09-01');
   await exportPanel.locator('[data-export-date-end="true"]').fill('2026-09-30');
-  await expect(exportPanel.getByText('01/09/2026 đến 30/09/2026')).toBeVisible();
+  await expect(exportPanel.getByText('01/09/2026 đến 30/09/2026', { exact: true })).toBeVisible();
   await expect(exportPanel.locator('[data-import-export-submit="true"]')).toBeEnabled();
 });
 
@@ -248,22 +250,17 @@ async function seedAuth(page: Page, auth: AdminSession) {
 }
 
 async function login(request: APIRequestContext): Promise<AdminSession> {
-  const response = await request.post(`${API_BASE_URL}/auth/login`, {
-    headers: { 'X-Forwarded-For': '192.0.2.97' },
-    data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD }
-  });
-  expect(response.ok(), `Login failed with HTTP ${response.status()}`).toBe(true);
-  const payload = (await response.json()) as { ok: boolean; data: Omit<AdminSession, 'roles'> };
+  const data = await getQaAuth(request, API_BASE_URL);
 
   const meResponse = await request.get(`${API_BASE_URL}/auth/me`, {
-    headers: { Authorization: `Bearer ${payload.data.access_token}` }
+    headers: { Authorization: `Bearer ${data.access_token}` }
   });
   expect(meResponse.ok(), `Auth me failed with HTTP ${meResponse.status()}`).toBe(true);
   const mePayload = (await meResponse.json()) as { data?: RecordMap } & RecordMap;
   const meData = (mePayload.data ?? mePayload) as RecordMap;
 
   return {
-    ...payload.data,
+    ...data,
     roles: Array.isArray(meData.roles) ? meData.roles.map(String) : []
   };
 }

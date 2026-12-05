@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { KnexService } from '../../db/knex.service';
+import {appendAccountSecurityEvent} from '../operations/operationsEvents';
 
 export interface AdminUserRow {
   id: string;
@@ -153,6 +154,7 @@ export class AuthRepository {
         .where({ admin_user_id: params.userId })
         .whereNull('revoked_at')
         .update({ revoked_at: trx.fn.now() });
+      await appendAccountSecurityEvent(trx,params.userId,'account_password_reset',params.userId,{changed_fields:['password']});
       return 'changed';
     });
   }

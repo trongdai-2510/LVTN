@@ -130,10 +130,11 @@ export class MediaIntakeService {
         groupName: catalogByVariant.get(candidate.variantId)?.groupName ?? '',
         variantName: catalogByVariant.get(candidate.variantId)?.variantName ?? ''
       }));
-      if (await this.repository.saveAnalysis(item.id, candidates, candidates.length > 0 ? 'suggested' : 'unmatched')) {
+      if (await this.repository.saveAnalysis(item.id, candidates, candidates.length > 0 ? 'suggested' : 'unmatched',user?.id)) {
         analyzed += 1;
       }
     }
+    if(user&&analyzed>0)await this.repository.refreshBatchStatus(detail.batch.id,user.id);
     return { ...(await this.getBatch(detail.batch.id, user)), analyzed };
   }
 
@@ -141,7 +142,7 @@ export class MediaIntakeService {
     return this.localAnalysis.status();
   }
 
-  async analyzeItemLocally(batchId: string, itemId: string, user: CurrentUser | null) {
+  async analyzeItemLocally(batchId: string, itemId: string, user: CurrentUser | null, signal?: AbortSignal, jobId?: string, jobLease?: string) {
     const detail = await this.getBatch(batchId, user);
     const id = requireUuid(itemId, 'item_id');
     const item = detail.items.find((candidate) => candidate.id === id);
@@ -152,7 +153,8 @@ export class MediaIntakeService {
     if (detail.batch.import_batch_id && await this.repository.importBatchStatus(detail.batch.import_batch_id) !== 'applied') {
       throw new AppError({ code: 'MEDIA_IMPORT_NOT_APPLIED', message: 'Cần áp dụng lô Excel trước khi đối chiếu AI.', statusCode: HttpStatus.CONFLICT });
     }
-    const analysis = await this.localAnalysis.analyze(item.file_id);
+    const analysis = await this.localAnalysis.analyze(item.file_id, signal);
+    signal?.throwIfAborted();
     const catalog = await this.repository.catalogCandidates();
     const catalogByVariant = new Map(catalog.map((candidate) => [candidate.variantId, candidate]));
     const result = buildMediaMatchIndex(catalog)(item.source_path, analysis.observed_codes);
@@ -160,7 +162,7 @@ export class MediaIntakeService {
       ...candidate, groupName: catalogByVariant.get(candidate.variantId)?.groupName ?? '',
       variantName: catalogByVariant.get(candidate.variantId)?.variantName ?? ''
     }));
-    const saved = await this.repository.saveLocalAnalysis(item.id, analysis, candidates, candidates.length ? 'suggested' : 'unmatched');
+    const saved = await this.repository.saveLocalAnalysis(item.id, analysis, candidates, candidates.length ? 'suggested' : 'unmatched', jobId, jobLease);
     if (!saved) throw new AppError({ code: 'MEDIA_ITEM_CHANGED', message: 'File đã được người khác xác nhận trong lúc AI xử lý. Hãy tải lại.', statusCode: HttpStatus.CONFLICT });
     return { ...(await this.getBatch(detail.batch.id, user)), analysis_status: result.status };
   }
@@ -278,6 +280,7 @@ export class MediaIntakeService {
   }
 
   async confirmItem(batchId: string, itemId: string, rawDecision: unknown, user: CurrentUser | null) {
+    if(!user)throw new AppError({code:ErrorCodes.PERMISSION_DENIED,message:'Cần đăng nhập để xác nhận media.',statusCode:HttpStatus.FORBIDDEN});
     const detail = await this.getBatch(batchId, user);
     const id = requireUuid(itemId, 'item_id');
     const item = detail.items.find((candidate) => candidate.id === id);
@@ -285,11 +288,12 @@ export class MediaIntakeService {
     const decision = normalizeMediaDecision(rawDecision, item.mime_type);
     this.assertMutationAccess(user, decision);
     const actorId = await this.logicUsers.requireLogicUserId(user);
-    await this.repository.confirmItem({ batchId: detail.batch.id, itemId: id, decision, actorId });
+    await this.repository.confirmItem({ batchId: detail.batch.id, itemId: id, decision, actorId,adminActorId:user.id });
     return this.getBatch(detail.batch.id, user);
   }
 
   async applyBatch(batchId: string, user: CurrentUser | null) {
+    if(!user)throw new AppError({code:ErrorCodes.PERMISSION_DENIED,message:'Cần đăng nhập để áp dụng media.',statusCode:HttpStatus.FORBIDDEN});
     const detail = await this.getBatch(batchId, user);
     for (const item of detail.items) {
       if (item.status === 'confirmed') this.assertMutationAccess(user, normalizeMediaDecision(item.decision, item.mime_type));
@@ -302,20 +306,22 @@ export class MediaIntakeService {
     }
     const errors: Array<{ item_id: string; message: string }> = [];
     let applied = 0;
+    let pendingReview=0;
     for (const item of detail.items) {
       if (item.status !== 'confirmed') continue;
       try {
-        if (await this.repository.applyItem({
-          batchId: detail.batch.id, itemId: item.id, reopenReview: !user?.roles.includes('super_admin')
-        }) === 'applied') applied += 1;
+        const outcome=await this.repository.applyItem({batchId:detail.batch.id,itemId:item.id,adminActorId:user.id});
+        if(outcome==='applied')applied+=1;
+        else if(outcome==='pending_review')pendingReview+=1;
       } catch (error) {
+        if(error instanceof AppError&&[401,403].includes(error.statusCode))throw error;
         const message = error instanceof AppError ? error.message : 'Không áp dụng được file. Kiểm tra log máy chủ.';
-        await this.repository.recordApplyError(item.id, message);
+        await this.repository.recordApplyError(item.id, message,user.id);
         errors.push({ item_id: item.id, message });
       }
     }
-    await this.repository.refreshBatchStatus(detail.batch.id);
-    return { ...(await this.getBatch(detail.batch.id, user)), applied, errors };
+    await this.repository.refreshBatchStatus(detail.batch.id,user.id);
+    return { ...(await this.getBatch(detail.batch.id, user)), applied,pending_review:pendingReview, errors };
   }
 
   private canReadImport(user: CurrentUser | null): boolean {

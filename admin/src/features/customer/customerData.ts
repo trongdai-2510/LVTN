@@ -105,6 +105,7 @@ function recordText(row: CustomerRecord, key: string) {
 
 function recordNumber(row: CustomerRecord, key: string) {
   const value = row[key];
+  if (value == null) return '';
   const numberValue = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(numberValue) ? numberValue : 0;
 }
