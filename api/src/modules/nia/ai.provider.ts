@@ -96,7 +96,8 @@ export class MockAiProvider implements AiProvider {
   }
 }
 
-/** Static OpenAI Responses adapter. Never used by default; no connection preflight. */
+/** Existing OpenAI-compatible Responses adapter, configured for APIVN.
+ * Never used by default; no model discovery, connection preflight or retry. */
 export class OpenAiProvider implements AiProvider {
   constructor(private readonly config: AiConfig, private readonly transport: typeof fetch = fetch) {}
 
@@ -105,15 +106,14 @@ export class OpenAiProvider implements AiProvider {
     request.signal?.throwIfAborted();
     const signal = AbortSignal.any([AbortSignal.timeout(this.config.timeoutMs), ...(request.signal ? [request.signal] : [])]);
     try {
-      // Fixed origin: callers cannot redirect credentials or select arbitrary providers/URLs.
-      const response = await this.transport('https://api.openai.com/v1/responses', {
+      // Only trusted backend configuration selects the origin; redirects stay blocked.
+      const response = await this.transport(`${this.config.baseUrl}/responses`, {
         method: 'POST', redirect: 'error', signal,
         headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: this.config.model, store: false, instructions, input: request.input,
           tools: request.tools.map((tool) => ({ type: 'function', ...tool, strict: true })),
           parallel_tool_calls: false, max_output_tokens: this.config.maxOutputTokens,
-          text: { format: { type: 'json_schema', name: 'nia_result', strict: true, schema: resultSchema } },
-          include: ['reasoning.encrypted_content'] })
+          text: { format: { type: 'json_schema', name: 'nia_result', strict: true, schema: resultSchema } } })
       });
       if (!response.ok) throw aiError(response.status === 429 ? 'AI_RATE_LIMIT' : 'AI_API_ERROR', 'Nhà cung cấp AI chưa thể xử lý yêu cầu.', response.status === 429 ? 429 : 503);
       const body = await response.text();

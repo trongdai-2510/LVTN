@@ -8,6 +8,31 @@ import type { FileService } from '../../src/modules/file/file.service';
 
 const request: AiRequest = { input: [{ role: 'user', content: 'Xin chào' }], tools: [] };
 
+test('APIVN connection defaults remain mock and normalize a backend-only OpenAI-compatible base URL',()=>{
+  const config=parseAiConfig({});assert.equal(config.provider,'mock');assert.equal(config.liveEnabled,false);
+  assert.equal(Reflect.get(config,'baseUrl'),'https://apivn.vn/v1');assert.equal(config.model,'gemini-3.8-flash');
+  assert.equal(Reflect.get(parseAiConfig({OPENAI_BASE_URL:'https://apivn.vn/v1/'}),'baseUrl'),'https://apivn.vn/v1');
+  for(const base of ['http://apivn.vn/v1','https://secret@apivn.vn/v1','https://apivn.vn/v1?key=secret','https://apivn.vn/v1#secret','https://apivn.vn/v1/responses','not-a-url'])assert.throws(()=>parseAiConfig({OPENAI_BASE_URL:base}),{code:'AI_CONFIG_INVALID'});
+});
+
+test('APIVN Responses adapter sends the existing protocol once to the configured URL using a fake transport',async()=>{
+  const seen:Array<{url:string;body:Record<string,unknown>}> = [];
+  const config=parseAiConfig({AI_PROVIDER:'openai',AI_LIVE_REQUESTS_ENABLED:'true',OPENAI_API_KEY:'synthetic-adapter-key',OPENAI_BASE_URL:'https://apivn.vn/v1/',OPENAI_MODEL:'gemini-3.8-flash'});
+  const transport:typeof fetch=async(url,init)=>{assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-adapter-key');assert.equal(init?.redirect,'error');assert.equal(init?.method,'POST');seen.push({url:String(url),body:JSON.parse(String(init?.body))});return new Response(JSON.stringify({status:'completed',output:seen.length===1?[{type:'function_call',call_id:'tool-1',name:'product_search',arguments:'{"q":"ABC"}'}]:[{type:'message',content:[{type:'output_text',text:JSON.stringify({kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']})}]}],usage:{input_tokens:10,output_tokens:2}}));};
+  const provider=new OpenAiProvider(config,transport),result=await provider.respond({...request,tools:[{name:'product_search',description:'Find actual products',parameters:{type:'object',additionalProperties:false,properties:{q:{type:'string'}},required:['q']}}]});
+  assert.equal(seen.length,1);assert.equal(seen[0].url,'https://apivn.vn/v1/responses');assert.equal(seen[0].body.model,'gemini-3.8-flash');assert.equal(seen[0].body.store,false);assert.equal(seen[0].body.parallel_tool_calls,false);assert.equal(seen[0].body.max_output_tokens,1600);assert.equal(seen[0].body.include,undefined);assert.equal(result.calls[0].call_id,'tool-1');
+  const input=[...request.input,...result.continuation!,{type:'function_call_output',call_id:'tool-1',output:'{"evidence_id":"fixture-evidence"}'}];const final=await provider.respond({input,tools:[]});assert.equal(seen.length,2);assert.deepEqual(seen[1].body.input,input);assert.deepEqual(final.result,{kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']});assert.equal((seen[1].body.text as {format:{strict:boolean}}).format.strict,true);
+});
+
+test('APIVN failures never retry or fall back to another endpoint and never reveal upstream credentials',async()=>{
+  const config=parseAiConfig({AI_PROVIDER:'openai',AI_LIVE_REQUESTS_ENABLED:'true',OPENAI_API_KEY:'synthetic-adapter-key'});
+  for(const fault of ['rate_limit','upstream_error','malformed','timeout','network']as const){let calls=0;const transport:typeof fetch=async(_url,init)=>{calls++;if(fault==='network')throw new TypeError('synthetic-adapter-key');if(fault==='timeout'){const signal=init!.signal!;await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));throw new Error('synthetic-adapter-key');}if(fault==='rate_limit'||fault==='upstream_error')return new Response('synthetic-adapter-key',{status:fault==='rate_limit'?429:503});return new Response('{not-json');};
+    const expected=fault==='rate_limit'?'AI_RATE_LIMIT':fault==='malformed'?'AI_MALFORMED':fault==='timeout'?'AI_TIMEOUT':'AI_API_ERROR';
+    // Keep the test event loop alive while the provider's unref timeout fires.
+    const timer=setTimeout(()=>{},1000);try{await assert.rejects(new OpenAiProvider({...config,timeoutMs:5},transport).respond(request),(error:unknown)=>{assert.equal((error as {code:string}).code,expected);assert.equal(String(error).includes('synthetic-adapter-key'),false);return true;});assert.equal(calls,1);}finally{clearTimeout(timer);}
+  }
+});
+
 test('AI defaults to mock and fails closed for every non-explicit live switch', () => {
   assert.equal(parseAiConfig({}).provider, 'mock');
   for (const flag of [undefined, '', '0', 'false', 'yes', 'TRUE', '1']) {
