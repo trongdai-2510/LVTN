@@ -16,7 +16,7 @@ import { OperationsWork } from '../../src/modules/operations/operationsWork';
 
 test('operations: committed outbox, leases, current responsibility and independent inbox state', async suite => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER, 'mock'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   const db = knex(createDatabaseConfig()), connection = { db } as unknown as KnexService;
   const worker = new OperationsWorker(connection), inbox = new OperationsInbox(connection);
   const stream=new OperationsStream(connection),config=new OperationsConfig(connection);

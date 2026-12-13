@@ -15,6 +15,7 @@ const routePermissions: Array<{ prefix: string; permission?: string }> = [
     { prefix: '/certificates', permission: PERMISSIONS.certificateRead },
     { prefix: '/tags', permission: PERMISSIONS.tagRead },
   { prefix: '/product-groups', permission: PERMISSIONS.productGroupRead },
+  { prefix: '/product-revisions', permission: PERMISSIONS.productGroupRead },
   { prefix: '/product-variants', permission: PERMISSIONS.productVariantRead },
   { prefix: '/technical-documents', permission: PERMISSIONS.technicalDocumentRead },
   { prefix: '/services', permission: PERMISSIONS.serviceRead },

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { ArrowRight } from '@/components/icons';
+import styles from './dashboard.module.css';
 
 export interface DashboardRequest {
   id: string;
@@ -62,7 +63,7 @@ export function DashboardRequests({
   const counts = isNew ? newCounts : activeCounts;
 
   return (
-    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white" aria-labelledby="dashboard-requests-title" data-dashboard-requests="true">
+    <section className={`${styles.requestPanel} overflow-hidden rounded-lg border border-slate-200 bg-white`} aria-labelledby="dashboard-requests-title" data-dashboard-requests="true">
       <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
         <h2 id="dashboard-requests-title" className="text-lg font-semibold tracking-tight text-slate-900">Yêu cầu cần theo dõi</h2>
       </div>
@@ -116,9 +117,9 @@ export function DashboardRequests({
                     {item.company ? <span className="max-w-full truncate text-slate-600">{item.company}</span> : null}
                     {item.assignee ? <span className="text-slate-600">Phụ trách: {item.assignee}</span> : <span className="rounded-sm bg-amber-50 px-1.5 py-0.5 font-medium text-amber-800">Chưa phân công</span>}
                   </span>
-                  <span className="mt-0.5 block text-xs text-slate-500 sm:hidden">Gửi {formatRequestTime(item.createdAt)}</span>
+                  <span className={`${styles.requestInlineTime} mt-0.5 text-xs text-slate-500`}>Gửi {formatRequestTime(item.createdAt)}</span>
                 </span>
-                <span className="hidden shrink-0 text-right text-xs text-slate-500 sm:block">Gửi<br />{formatRequestTime(item.createdAt)}</span>
+                <span className={`${styles.requestSideTime} shrink-0 text-right text-xs text-slate-500`}>Gửi<br />{formatRequestTime(item.createdAt)}</span>
                 <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-blue-700" />
               </Link>
             </li>
@@ -127,7 +128,6 @@ export function DashboardRequests({
       ) : (
         <div className="px-5 py-10 text-center">
           <p className="text-sm font-semibold text-slate-800">{hasError ? `Chưa tải được yêu cầu ${statusLabel}` : `Chưa có yêu cầu ${statusLabel}`}</p>
-          <p className="mt-1 text-xs text-slate-600">{hasError ? 'Chọn Làm mới để thử lại.' : isMine ? 'Các yêu cầu được giao cho bạn sẽ hiện tại đây.' : isNew ? 'Yêu cầu mới sẽ hiện tại đây để mở và phân công.' : 'Các yêu cầu đã tiếp nhận sẽ hiện tại đây.'}</p>
         </div>
       )}
 

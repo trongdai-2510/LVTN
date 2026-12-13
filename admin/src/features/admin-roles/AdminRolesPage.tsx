@@ -794,7 +794,7 @@ export function AdminRolesPage() {
                   <div className="space-y-3">
                     <div>
                       <h3 className="text-base font-semibold text-text">Ma trận quyền</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">Quyền được áp dụng cho mọi tài khoản thuộc vai trò này.</p>
+
                     </div>
 
                     <div className="flex flex-col gap-2 md:flex-row md:items-center">
@@ -1182,7 +1182,6 @@ function RoleDetailSkeleton() {
 
 function LabeledField({
   label,
-  hint,
   children
 }: {
   label: string;
@@ -1195,7 +1194,6 @@ function LabeledField({
         {label}
       </span>
       <div className="mt-1.5">{children}</div>
-      {hint ? <div className="mt-1.5 text-xs text-muted-foreground">{hint}</div> : null}
     </label>
   );
 }

@@ -20,7 +20,7 @@ import type {ChildRevisionScope} from '../../src/modules/product-group/productCh
 
 test('child revisions preserve work freshness and current variant privacy in delivery, counts and inbox mutations',async suite=>{
   assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error {}
   try{await assert.rejects(db.transaction(async trx=>{
     const group=randomUUID(),variant=randomUUID(),attribute=randomUUID(),actor=randomUUID(),role=randomUUID(),decider=randomUUID();

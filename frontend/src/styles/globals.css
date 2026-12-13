@@ -6,6 +6,8 @@
 
 /* Google branding and policy links are displayed inside protected forms. */
 .grecaptcha-badge { visibility: hidden; }
+html { scrollbar-gutter: stable; }
+html:has(dialog[data-product-search][open]) { overflow: hidden; }
 
 @layer base {
   * {

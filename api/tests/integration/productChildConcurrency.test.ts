@@ -12,7 +12,7 @@ import {mutateProductChild} from '../../src/modules/product-group/productChildRe
 import {ProductVariantRepository} from '../../src/modules/product-variant/product-variant.repository';
 
 for(const operation of ['gallery','variant metadata','image append'] as const)test(`child mutation and existing ${operation} acquire parent before variant without a database deadlock`, {timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),group=randomUUID(),variant=randomUUID(),actor=randomUUID(),role=randomUUID();
   let releaseFirst!:()=>void,signalFirst!:(error?:unknown)=>void,signalPid!:(pid:number)=>void;
   const firstLocked=new Promise<void>((resolve,reject)=>{signalFirst=error=>error?reject(error):resolve();}),secondWaiting=new Promise<void>(resolve=>{releaseFirst=resolve;}),pidReady=new Promise<number>(resolve=>{signalPid=resolve;});

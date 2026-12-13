@@ -5,11 +5,11 @@ const require = createRequire(resolve('package.json'));
 const knex = require('knex');
 const expected = process.env.DATABASE_NAME;
 assert.match(expected ?? '', /_qa_nia_\d{13}$/);
-assert.equal(process.env.AI_PROVIDER, 'mock');
-assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+assert.equal(process.env.AI_PROVIDER, 'openai');
+assert.equal(process.env.OPENAI_API_KEY, 'qa-fixture-key-never-sent');
 const db = knex({ client: 'pg', connection: { host: process.env.DATABASE_HOST, port: Number(process.env.DATABASE_PORT), database: expected, user: process.env.DATABASE_USER, password: process.env.DATABASE_PASSWORD } });
 const migrations = resolve('migrations');
-const names = ['202611200001_nia.js', '202611200002_mediaAiQueue.js', '202611200003_niaActionWorkflow.js', '202611200004_mediaProviderSnapshot.js', '202611200005_mediaAnalysisTrace.js', '202611210001_productGroupRevision.js', '202611210002_canonicalSpecs.js', '202611210003_requestWork.js', '202611220001_operations.js', '202611220002_slaScan.js', '202611220003_customerMatching.js', '202611280001_variantAttributeBulk.js', '202611300001_importFieldPreview.js', '202612010001_selectionCategoryConfig.js', '202612020001_selectionPermissions.js', '202612020002_selectionRestore.js','202612030001_importFailureNotifications.js','202612030002_mediaOperations.js','202612030003_contentOperations.js','202612030004_editorialOperations.js','202612040001_editorialWriteVersions.js','202612050001_accountSecurityEvents.js'];
+const names = ['202611200001_nia.js', '202611200002_mediaAiQueue.js', '202611200003_niaActionWorkflow.js', '202611200004_mediaProviderSnapshot.js', '202611200005_mediaAnalysisTrace.js', '202611210001_productGroupRevision.js', '202611210002_canonicalSpecs.js', '202611210003_requestWork.js', '202611220001_operations.js', '202611220002_slaScan.js', '202611220003_customerMatching.js', '202611280001_variantAttributeBulk.js', '202611300001_importFieldPreview.js', '202612010001_selectionCategoryConfig.js', '202612020001_selectionPermissions.js', '202612020002_selectionRestore.js','202612030001_importFailureNotifications.js','202612030002_mediaOperations.js','202612030003_contentOperations.js','202612030004_editorialOperations.js','202612040001_editorialWriteVersions.js','202612050001_accountSecurityEvents.js','202612110001_niaAgent.js'];
 async function snapshot() {
   const result = {};
   for (const table of ['contact_request', 'quote_request', 'quote_item', 'product_group', 'product_variant', 'file_metadata', 'media_intake_item']) result[table] = Number((await db(table).count('* as total').first()).total);

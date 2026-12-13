@@ -7,7 +7,7 @@ import {createDatabaseConfig} from '../../src/config/database';
 import type {KnexService} from '../../src/db/knex.service';
 import {ProductComparisonService} from '../../src/modules/product-selection/productComparison.service';
 test('public comparison resolves exact public models, rejects invalid group scope, and revalidates publication',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const category=await trx('product_category').where({status:'active'}).whereNull('parent_id').whereNull('deleted_at').first('id');assert.ok(category);

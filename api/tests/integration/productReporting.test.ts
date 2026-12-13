@@ -12,7 +12,7 @@ import {NiaPolicy} from '../../src/modules/nia/nia.policy';
 
 interface Report{totals:{view_count:number|null;quote_count:number|null;quotes_without_model:number|null};items:Array<{id:string;label:string;model_code:string|null;view_count:number|null;quote_count:number|null}>;pagination:{total:number};capabilities:{quotes:boolean;models:boolean};range:{timezone:string};definitions:Record<string,string>;}
 test('product reporting aggregates actual daily views and distinct quote requests without multiplying joins or inventing model views',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const actor=randomUUID(),reader=randomUUID(),role=randomUUID(),root=randomUUID(),leaves=[randomUUID(),randomUUID()],brand=randomUUID(),groups=[randomUUID(),randomUUID()],variants=[randomUUID(),randomUUID(),randomUUID()],quotes=Array.from({length:5},()=>randomUUID());

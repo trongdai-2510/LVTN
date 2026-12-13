@@ -11,7 +11,7 @@ import {TechnicalSpecRepository} from '../../src/modules/technical-specs/technic
 import {buildTechnicalFacts} from '../../src/modules/technical-specs/technicalFacts';
 
 test('selection preview is a simulation over current facts; restoring history creates an audited review proposal',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const category=randomUUID(),other=randomUUID(),group=randomUUID(),variant=randomUUID(),actor=randomUUID(),unauthorized=randomUUID(),role=randomUUID();

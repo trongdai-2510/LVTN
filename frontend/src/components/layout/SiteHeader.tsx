@@ -500,7 +500,7 @@ export function SiteHeader({ shell }: SiteHeaderProps) {
         </Container>
       </header>
 
-      {normalizePathname(pathname) !== '/san-pham/danh-sach' ? (
+      {!['/san-pham/danh-sach','/san-pham/so-sanh','/san-pham/ho-tro-lua-chon'].includes(normalizePathname(pathname)) ? (
         <div aria-label="Tìm kiếm sản phẩm" className="relative z-40 border-b border-border bg-white px-4 py-2 min-[1360px]:hidden" role="search">
           <Suspense fallback={<HeaderSearchFallback />}>
             <MobileSearchForm onSearch={closeMobileMenu} />

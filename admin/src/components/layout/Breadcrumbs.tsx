@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const routeLabels: Record<string, string> = {
   dashboard: 'Tổng quan',
+  nia: 'NIA',
   work: 'Công việc',
   notifications: 'Thông báo',
   'website-settings': 'Cấu hình website',
@@ -19,6 +20,7 @@ const routeLabels: Record<string, string> = {
   sub: 'Danh mục con',
   brands: 'Thương hiệu',
   'product-groups': 'Sản phẩm',
+  'product-revisions': 'Bản sửa chưa công bố',
   'product-variants': 'Biến thể',
   'technical-documents': 'Tài liệu kỹ thuật',
   services: 'Dịch vụ',
@@ -41,7 +43,7 @@ export function Breadcrumbs() {
     .filter(Boolean)
     .filter((part) => part !== 'dashboard');
 
-  if (usesPageBreadcrumbs(parts)) {
+  if (!parts.length || usesPageBreadcrumbs(parts)) {
     return null;
   }
 

@@ -7,12 +7,10 @@ import { Eye, EyeOff, Loader2 } from '@/components/icons';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 import { Button } from '@/components/ui/Button';
-import { useAdminToast } from '@/components/feedback/ToastProvider';
 import { Input } from '@/components/ui/Input';
 import { authApi } from './auth.api';
 
 export function LoginForm() {
-  const showToast = useAdminToast();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState('');
@@ -38,7 +36,6 @@ export function LoginForm() {
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'Không thể đăng nhập.';
       setError(reason);
-      showToast({ tone: 'error', title: 'Không đăng nhập được', description: reason });
     } finally {
       submitLock.current = false;
       setLoading(false);
@@ -58,8 +55,7 @@ export function LoginForm() {
           autoComplete="username"
           type="email"
           value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="Nhập email của bạn"
+          onChange={(event) => { setEmail(event.target.value); setError(''); }}
           disabled={loading}
           required
         />
@@ -77,8 +73,7 @@ export function LoginForm() {
             autoComplete="current-password"
             type={showPassword ? 'text' : 'password'}
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="Nhập mật khẩu"
+            onChange={(event) => { setPassword(event.target.value); setError(''); }}
             disabled={loading}
             required
           />
@@ -86,6 +81,7 @@ export function LoginForm() {
             type="button"
             className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             onClick={() => setShowPassword((value) => !value)}
+            disabled={loading}
             aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
           >
             {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -95,12 +91,9 @@ export function LoginForm() {
       {error ? <p id={errorId} role="alert" className="text-sm text-red-700">{error}</p> : null}
       <Button className="!mt-7 h-12 w-full rounded-md bg-[var(--login-brand)] text-base font-semibold hover:bg-[#003c92] focus:ring-[var(--login-brand)]" type="submit" disabled={loading}>
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        Đăng nhập
+        {loading ? 'Đang đăng nhập…' : 'Đăng nhập'}
       </Button>
       <RecaptchaNotice />
-      <p className="border-t border-[var(--login-border)] pt-5 text-sm leading-6 text-[var(--login-muted)]">
-        Nếu không vào được, liên hệ quản trị viên hệ thống.
-      </p>
     </form>
   );
 }

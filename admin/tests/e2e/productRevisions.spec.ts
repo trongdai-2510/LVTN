@@ -70,8 +70,8 @@ test('Product Admin submits a revision; public stays stable until a different Su
     await expect(page.getByRole('region', { name: 'Bản sửa sản phẩm' }).getByText(rejectedName, { exact: true })).toBeVisible();
     await reviewer.reload();
     const rejection = reviewer.getByRole('region', { name: 'Bản sửa sản phẩm' }).locator('details').filter({ hasText: rejectedName });
-    await rejection.getByLabel('Lý do xử lý bản sửa', { exact: true }).fill('Cần sửa cách diễn đạt');
     await rejection.getByRole('button', { name: 'Từ chối bản sửa', exact: true }).click();
+    await reviewer.getByRole('dialog').getByLabel('Lý do từ chối', { exact: true }).fill('Cần sửa cách diễn đạt');
     await reviewer.getByRole('button', { name: 'Xác nhận từ chối', exact: true }).click();
     await expect(rejection.getByText('Bản sửa bị từ chối', { exact: false })).toBeVisible();
     expect((await (await request.get(`${api}/public/product-groups/${original.slug}`)).json()).data.product_group.name).toBe(nextName);

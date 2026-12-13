@@ -28,6 +28,13 @@ test('media confirmation and application require an actor before reading or writ
   assert.equal(reads,0);
 });
 
+test('invalid scoped apply bodies cannot fall back to applying the whole batch',async()=>{
+  const instance=service({findBatch:async()=>{throw new Error('must reject before reading');}});
+  for(const input of [null,[],{item_id:fileId}]) {
+    await assert.rejects(instance.applyBatch(batchId,user,input as never),{statusCode:400});
+  }
+});
+
 test('media batch listing hides Excel-linked work without import permission', async () => {
   const instance = service({
     listBatches: async () => [
@@ -335,4 +342,25 @@ test('image batch cannot be applied by a reader without product edit permission'
   await assert.rejects(instance.applyBatch(batchId, user), (error: unknown) =>
     error instanceof Error && error.message.includes('không có quyền gán ảnh'));
   assert.equal(applied, false);
+});
+
+test('applying one file leaves every other confirmed file untouched, including files outside the actor mutation permissions', async () => {
+  const otherId = '00000000-0000-4000-8000-000000000003';
+  const applied: string[] = [];
+  const items = [
+    { id: fileId, status: 'confirmed', mime_type: 'image/webp', decision: { mode: 'attach', attachments: [{ kind: 'image', product_group_id: batchId }] } },
+    { id: otherId, status: 'confirmed', mime_type: 'application/pdf', decision: { mode: 'attach', attachments: [{ kind: 'document', product_group_id: batchId, document_type: 'other' }] } }
+  ];
+  const instance = service({
+    findBatch: async () => ({ id: batchId, status: 'open', import_batch_id: null }), listItems: async () => items,
+    applyItem: async ({ itemId }: { itemId: string }) => { applied.push(itemId); return 'applied'; }, refreshBatchStatus: async () => undefined
+  });
+  const result = await instance.applyBatch(batchId, { ...user, permissions: [...user.permissions, 'product_group.update'] }, { item_ids: [fileId] });
+  assert.deepEqual(applied, [fileId]);
+  assert.equal(result.applied, 1);
+  for (const item_ids of [[], [fileId, fileId], ['not-an-id']]) {
+    await assert.rejects(instance.applyBatch(batchId, user, { item_ids }), { statusCode: 400 });
+  }
+  await assert.rejects(instance.applyBatch(batchId, user, { item_ids: ['00000000-0000-4000-8000-000000000099'] }), { statusCode: 404 });
+  assert.deepEqual(applied, [fileId]);
 });

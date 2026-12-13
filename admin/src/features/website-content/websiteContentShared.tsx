@@ -130,12 +130,11 @@ export function ContentListShell({
   );
 }
 
-export function Header({ eyebrow, title, subtitle }: { eyebrow: string; title: string; subtitle?: string }) {
+export function Header({ eyebrow, title }: { eyebrow: string; title: string; subtitle?: string }) {
   return (
     <div className="min-h-14">
       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{eyebrow}</p>
       <h1 className="mt-1 text-[22px] font-semibold leading-7 tracking-tight text-text">{title}</h1>
-      {subtitle ? <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{subtitle}</p> : null}
     </div>
   );
 }

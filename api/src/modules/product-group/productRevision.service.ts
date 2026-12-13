@@ -9,7 +9,7 @@ import { lockEffectiveActors,authorizeEffectiveActor } from '../../common/permis
 import {parseProductChildEdit,childRevisionScope,childRevisionPermissions,childRevisionNeedsVariantRead,productChildFingerprint} from './productChildRevisionPolicy';
 import {loadProductChildSource} from './productChildRevision';
 import {publishProductChild} from './productChildPublication';
-import {restrictRevisionRead} from './productRevisionSql';
+import {restrictRevisionRead, revisionBlockedSql} from './productRevisionSql';
 import {AppError} from '../../common/errors/app-error';
 import {assertHighlightSource} from './productHighlightSource';
 import {parseImportProductEdit,importProductPermissions,loadImportProductSource,applyImportProductChanges,assertImportRevisionPlan} from '../import-workspace/importProductRevision';
@@ -17,6 +17,26 @@ import {parseImportProductEdit,importProductPermissions,loadImportProductSource,
 @Injectable()
 export class ProductRevisionService {
   constructor(private readonly connection: KnexService) {}
+
+  async pending(actorId: string, input: { q?: string; page?: number; page_size?: number } = {}) {
+    const page = input.page ?? 1, pageSize = input.page_size ?? 20;
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50 || (input.q !== undefined && (typeof input.q !== 'string' || input.q.length > 120))) throw revisionError('VALIDATION_ERROR', 'Bộ lọc bản sửa chưa hợp lệ.', 400);
+    return this.connection.db.transaction(async (trx) => {
+      const actor = await revisionActor(trx, actorId, true);
+      const query = trx('product_group_revision as revision').join('product_group as g', 'g.id', 'revision.product_group_id')
+        .leftJoin('admin_user as author', 'author.id', 'revision.author_id')
+        .where('revision.status', 'pending_review').whereNull('g.deleted_at');
+      restrictRevisionRead(query, trx, 'revision', actor.permissions.includes('product_variant.read'), actor.permissions.includes('import.read'));
+      if (input.q?.trim()) query.where((where) => where.whereILike('g.name', `%${input.q!.trim()}%`).orWhereILike('g.slug', `%${input.q!.trim()}%`));
+      const count = await query.clone().count('revision.id as total').first();
+      const items = await query.select('revision.id', 'revision.product_group_id', 'revision.submitted_at', 'author.display_name as author_name', 'g.name as product_name')
+        .select({ is_stale: revisionBlockedSql(trx, 'revision', 'g') })
+        .select(trx.raw("case when revision.patch -> 'import_edit' is not null then 'import' when revision.patch -> 'child_edit' is not null then revision.patch -> 'child_edit' ->> 'kind' else 'product' end as change_kind"))
+        .select(trx.raw("revision.base_snapshot -> 'variant' ->> 'model_code' as model_code"))
+        .orderBy('revision.submitted_at', 'asc').orderBy('revision.id', 'asc').limit(pageSize).offset((page - 1) * pageSize);
+      return { items, pagination: { page, page_size: pageSize, total: Number(count?.total ?? 0) } };
+    });
+  }
 
   async list(productId: string,actorId:string) {
     const id = assertUuid('product_group_id', productId);

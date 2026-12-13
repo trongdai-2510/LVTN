@@ -11,7 +11,7 @@ import type { CurrentUser } from '../../src/common/auth/auth.types';
 
 test('customer source summaries, histories and records require current source permissions', async suite => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER,'mock'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.equal(process.env.AI_PROVIDER,'openai'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()); class ExpectedRollback extends Error {}
   try {
     await assert.rejects(db.transaction(async trx => {

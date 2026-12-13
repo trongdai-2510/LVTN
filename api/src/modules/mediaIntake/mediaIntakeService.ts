@@ -153,7 +153,7 @@ export class MediaIntakeService {
     if (detail.batch.import_batch_id && await this.repository.importBatchStatus(detail.batch.import_batch_id) !== 'applied') {
       throw new AppError({ code: 'MEDIA_IMPORT_NOT_APPLIED', message: 'Cần áp dụng lô Excel trước khi đối chiếu AI.', statusCode: HttpStatus.CONFLICT });
     }
-    const analysis = await this.localAnalysis.analyze(item.file_id, signal);
+    const analysis = await this.localAnalysis.analyze(item.file_id, signal, user?.id);
     signal?.throwIfAborted();
     const catalog = await this.repository.catalogCandidates();
     const catalogByVariant = new Map(catalog.map((candidate) => [candidate.variantId, candidate]));
@@ -292,10 +292,16 @@ export class MediaIntakeService {
     return this.getBatch(detail.batch.id, user);
   }
 
-  async applyBatch(batchId: string, user: CurrentUser | null) {
+  async applyBatch(batchId: string, user: CurrentUser | null, input: { item_ids?: string[] } = {}) {
     if(!user)throw new AppError({code:ErrorCodes.PERMISSION_DENIED,message:'Cần đăng nhập để áp dụng media.',statusCode:HttpStatus.FORBIDDEN});
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => key !== 'item_ids')) throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Yêu cầu gán tệp không hợp lệ.', statusCode: HttpStatus.BAD_REQUEST });
     const detail = await this.getBatch(batchId, user);
-    for (const item of detail.items) {
+    const requested = input.item_ids;
+    if (requested !== undefined && (!Array.isArray(requested) || requested.length < 1 || requested.length > 500 || requested.some(id => typeof id !== 'string' || !UUID_PATTERN.test(id)) || new Set(requested.map(id => id.toLowerCase())).size !== requested.length)) throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Chọn từ 1 đến 500 file khác nhau.', statusCode: HttpStatus.BAD_REQUEST });
+    const selected = requested ? new Set(requested.map(id => id.toLowerCase())) : null;
+    const items = selected ? detail.items.filter(item => selected.has(item.id.toLowerCase())) : detail.items;
+    if (selected && items.length !== selected.size) throw new AppError({ code: ErrorCodes.NOT_FOUND, message: 'Có file không thuộc lượt đang xử lý.', statusCode: HttpStatus.NOT_FOUND });
+    for (const item of items) {
       if (item.status === 'confirmed') this.assertMutationAccess(user, normalizeMediaDecision(item.decision, item.mime_type));
     }
     if (detail.batch.import_batch_id) {
@@ -307,7 +313,7 @@ export class MediaIntakeService {
     const errors: Array<{ item_id: string; message: string }> = [];
     let applied = 0;
     let pendingReview=0;
-    for (const item of detail.items) {
+    for (const item of items) {
       if (item.status !== 'confirmed') continue;
       try {
         const outcome=await this.repository.applyItem({batchId:detail.batch.id,itemId:item.id,adminActorId:user.id});

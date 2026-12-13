@@ -1,12 +1,12 @@
 ﻿# Local Dev Scripts
 
-Start API + Admin with mock AI and live requests locked:
+Khởi động API và Admin theo cấu hình AI trong `api/.env`:
 
 ```bat
 scripts\dev\start-api-admin.bat
 ```
 
-The launcher sets `AI_PROVIDER=mock` and `AI_LIVE_REQUESTS_ENABLED=false` for its child processes. No local model is required. Upload and filename matching run without AI; explicit image analysis uses mock results and extractable PDF text is processed locally. NIA is available at `/admin/nia` with `ai.use` and the relevant business permissions. Do not enable live AI during QA. Future opt-in configuration is described in `docs/implementation-progress.md`.
+Launcher đọc cấu hình AI từ `api/.env` và giữ nguyên biến môi trường backend đã cấu hình trong terminal. Với cấu hình đang dùng, NIA gọi API thật; khóa chỉ nằm ở backend. Trang NIA ở `/admin/nia`, theo quyền `ai.use` và quyền nghiệp vụ hiện tại. QA dùng transport HTTP giả trong thư mục kiểm thử, khóa tổng hợp và DB riêng; không có Mock provider trong vận hành.
 
 After schema changes:
 

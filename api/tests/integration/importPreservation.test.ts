@@ -14,7 +14,7 @@ import {loadSources} from '../../src/modules/operations/operationsSources';
 import {OperationsWork} from '../../src/modules/operations/operationsWork';
 
 test('import updates preserve existing identity and interpret empty workbook prices as keep',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const group=randomUUID(),variant=randomUUID(),batch=randomUUID(),pendingGroup=randomUUID(),pendingVariant=randomUUID(),code=`QA-IMPORT-${randomUUID()}`,model=`00Ab-C-${randomUUID()}`,internal=`LEGACY-PRIVATE-${randomUUID()}`;

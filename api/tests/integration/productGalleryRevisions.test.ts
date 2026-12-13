@@ -12,7 +12,7 @@ import {ProductRevisionService} from '../../src/modules/product-group/productRev
 import {OperationsWork} from '../../src/modules/operations/operationsWork';
 
 test('published gallery replacements retain live images and file usage until source-bound review',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const group=randomUUID(),variant=randomUUID(),author=randomUUID(),reviewer=randomUUID(),role=randomUUID();

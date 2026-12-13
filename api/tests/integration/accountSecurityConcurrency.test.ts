@@ -14,7 +14,7 @@ import {AdminRoleRepository} from '../../src/modules/admin-role/admin-role.repos
 import {AuthRepository} from '../../src/modules/auth/auth.repository';
 
 test('security access writes serialize with revocation and role assignment without partial grants or missing receipts',{timeout:40000},async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),admin=randomUUID(),owner=randomUUID(),other=randomUUID(),role=randomUUID(),nextRole=randomUUID(),ids=[admin,owner,other];
   const services=(connection:Knex|Knex.Transaction)=>{const service={db:connection}as unknown as KnexService;return{users:new AdminUserService(new AdminUserRepository(service),service),roles:new AdminRoleService(new AdminRoleRepository(service),service)};};
   async function waitBlocked(pid:number){for(let n=0;n<120;n++){if((await db.raw('select pg_blocking_pids(?) as blockers',[pid])).rows[0].blockers.length)return;await delay(25);}assert.fail('The competing access write must actually block on a principal lock');}

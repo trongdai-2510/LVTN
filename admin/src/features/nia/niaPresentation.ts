@@ -1,0 +1,68 @@
+export type NiaResource = 'product' | 'variant' | 'contact' | 'quote' | 'customer' | 'import' | 'file' | 'content' | 'media' | 'audit';
+export type NiaRecord = { id: string; label: string; secondary?: string };
+
+export const resources: Record<NiaResource, { label: string; endpoint: string }> = {
+  product: { label: 'Sản phẩm', endpoint: '/song-thanh/product-groups' },
+  variant: { label: 'Model sản phẩm', endpoint: '/song-thanh/product-variants' },
+  contact: { label: 'Liên hệ', endpoint: '/song-thanh/contacts' },
+  quote: { label: 'Yêu cầu báo giá', endpoint: '/song-thanh/quotes' },
+  customer: { label: 'Khách hàng', endpoint: '/song-thanh/customers' },
+  import: { label: 'Lô nhập dữ liệu', endpoint: '/song-thanh/import-batches' },
+  file: { label: 'Tệp', endpoint: '/song-thanh/files' },
+  content: { label: 'Trang nội dung', endpoint: '/song-thanh/page-contents' },
+  media: { label: 'Đợt xử lý tài liệu', endpoint: '/song-thanh/media-batches' },
+  audit: { label: 'Hoạt động hệ thống', endpoint: '/song-thanh/audit-logs' }
+};
+
+export const toolLabels: Record<string, string> = {
+  navigation_find: 'Tìm chức năng quản trị', permission_explain: 'Quyền truy cập của tôi',
+  import_field_preview: 'Đối chiếu từng trường', import_pending_groups:'Nhóm đang chờ nhập', import_pending_variants:'Model đang chờ nhập',
+  import_prepare_conflict:'Chuẩn bị xử lý xung đột',import_prepare_apply:'Chuẩn bị áp dụng lô nhập',media_prepare_link:'Chuẩn bị gán tệp',task_plan:'Kế hoạch công việc',tools_discover:'Chọn công cụ phù hợp',
+  product_search: 'Tìm sản phẩm', product_detail: 'Thông tin sản phẩm', product_revisions: 'Các bản sửa sản phẩm',
+  variant_list: 'Tìm model sản phẩm', variant_specs: 'Thông số của model', variant_technical_facts: 'Thông số đã kiểm chứng',
+  contact_search: 'Tìm liên hệ', contact_detail: 'Nội dung một liên hệ', quote_search: 'Tìm yêu cầu báo giá', quote_items: 'Sản phẩm trong báo giá',
+  customer_search: 'Tìm khách hàng', customer_profile: 'Hồ sơ khách hàng', customer_contacts: 'Liên hệ của khách hàng', customer_quotes: 'Báo giá của khách hàng',
+  import_list: 'Tìm lô nhập', import_preview: 'Nội dung lô nhập', import_conflicts: 'Xung đột trong lô nhập', import_readiness: 'Điều kiện còn thiếu của lô nhập', import_apply_preview: 'Xem trước kết quả nhập',
+  file_list: 'Tìm tệp', file_metadata: 'Thông tin tệp', media_batches: 'Tìm đợt xử lý tài liệu', media_batch: 'Kết quả xử lý tài liệu',
+  content_get_draft: 'Nội dung một trang', knowledge_search: 'Tìm trong nội dung đã duyệt', project_search: 'Tìm dự án', service_search: 'Tìm dịch vụ',
+  dashboard_metrics: 'Lượt xem website', product_metrics: 'Báo cáo sản phẩm', operations_metrics: 'Báo cáo công việc', operations_overview: 'Việc cần ưu tiên',
+  contact_request_metrics: 'Báo cáo liên hệ', quote_request_metrics: 'Báo cáo yêu cầu báo giá', audit_search: 'Tìm hoạt động hệ thống', audit_detail: 'Chi tiết một hoạt động'
+};
+
+export const toolTargets: Record<string, NiaResource> = {
+  product_detail: 'product', product_revisions: 'product', variant_specs: 'variant', variant_technical_facts: 'variant',
+  contact_detail: 'contact', quote_items: 'quote', customer_profile: 'customer', customer_contacts: 'customer', customer_quotes: 'customer',
+  import_preview: 'import', import_conflicts: 'import', import_readiness: 'import', import_apply_preview: 'import',
+  file_metadata: 'file', media_batch: 'media', content_get_draft: 'content', audit_detail: 'audit'
+};
+
+export function toolGroup(name: string) {
+  if (name === 'operations_overview') return 'Công việc';
+  if (name.endsWith('_metrics')) return 'Thống kê và báo cáo';
+  if (/^(product|variant)_/.test(name)) return 'Sản phẩm và model';
+  if (/^(contact|quote|customer)_/.test(name)) return 'Khách hàng và yêu cầu';
+  if (/^(file|media|import)_/.test(name)) return 'Tệp và nhập dữ liệu';
+  if (/^(content|knowledge|project|service)_/.test(name)) return 'Nội dung website';
+  return 'Hệ thống';
+}
+
+export function recordLabel(row: Record<string, unknown>) {
+  return String(row.name ?? row.model_code ?? row.variant_name ?? row.full_name ?? row.title ?? row.original_filename ?? row.batch_name ?? row.label ?? row.action ?? 'Mục chưa có tên');
+}
+
+const states: Record<string, string> = {
+  active: 'Đang hoạt động', inactive: 'Tạm ngưng', new: 'Mới', in_progress: 'Đang xử lý', done: 'Đã xử lý', spam: 'Spam', invalid: 'Không hợp lệ',
+  draft: 'Bản nháp', pending_review: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', published: 'Đã công bố', unpublished: 'Chưa công bố',
+  completed: 'Hoàn tất', cancelled: 'Đã hủy', pending: 'Chờ xử lý', failed: 'Chưa hoàn tất', created: 'Mới tạo', validated: 'Đã kiểm tra', ready_to_apply: 'Sẵn sàng nhập'
+};
+export function statusLabel(value: unknown) { return typeof value === 'string' ? states[value] ?? 'Chưa cập nhật' : 'Chưa cập nhật'; }
+
+const fields: Record<string, string> = { short_description: 'Mô tả sản phẩm', description: 'Mô tả', note_text: 'Ghi chú', note: 'Ghi chú', internal_note: 'Ghi chú', status: 'Trạng thái', assigned_to: 'Người phụ trách', attribute_name: 'Thuộc tính', attribute_value: 'Giá trị', add_if_missing: 'Thêm khi chưa có', name: 'Tên', display_name: 'Tên', value: 'Giá trị' };
+export function fieldLabel(value: string) { return fields[value] ?? 'Nội dung'; }
+export function displayValue(value: unknown, field?: string): string {
+  if (value == null || value === '') return 'Chưa có';
+  if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+  if (typeof value !== 'object') return field === 'status' ? statusLabel(value) : String(value);
+  if (Array.isArray(value)) return value.map((item) => displayValue(item)).join('\n');
+  return Object.entries(value).map(([key, item]) => `${fieldLabel(key)}: ${displayValue(item, key)}`).join('\n');
+}

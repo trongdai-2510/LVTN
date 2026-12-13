@@ -7,7 +7,7 @@ import {getQaAuth,loginQaActor,type QaAuth} from './qaAuth';
 const api=process.env.API_BASE_URL!,root=`${api}/song-thanh`,requireApi=createRequire(resolve('../api/package.json'));
 const stored=(auth:QaAuth)=>({accessToken:auth.access_token,refreshToken:auth.refresh_token,user:auth.user,roles:auth.roles,permissions:auth.permissions});
 async function fixture(request:APIRequestContext){
-  expect(process.env.DATABASE_NAME).toMatch(/_qa_nia_\d{13}$/);expect(process.env.AI_PROVIDER).toBe('mock');expect(process.env.AI_LIVE_REQUESTS_ENABLED).toBe('false');
+  expect(process.env.DATABASE_NAME).toMatch(/_qa_nia_\d{13}$/);expect(process.env.AI_PROVIDER).toBe('openai');expect(process.env.AI_LIVE_REQUESTS_ENABLED).toBe('true');
   const admin=await getQaAuth(request,api),headers={Authorization:`Bearer ${admin.access_token}`},db=requireApi('knex')({client:'pg',connection:{host:process.env.DATABASE_HOST,port:Number(process.env.DATABASE_PORT),database:process.env.DATABASE_NAME,user:process.env.DATABASE_USER,password:process.env.DATABASE_PASSWORD}}),token=randomUUID();
   async function post(path:string,data:unknown){const response=await request.post(`${root}/${path}`,{headers,data});expect(response.ok(),await response.text()).toBeTruthy();return(await response.json()).data;}
   async function get(path:string,access=headers){const response=await request.get(`${root}/${path}`,{headers:access});expect(response.ok(),await response.text()).toBeTruthy();return(await response.json()).data;}

@@ -295,7 +295,6 @@ export function ContactQuoteListPage({
             </span>
           )}
         </div>
-        <p className="mt-1 max-w-3xl text-sm text-[#444653]">{text.subtitle}</p>
       </div>
 
       {routeCustomer && <div className="flex flex-wrap items-center gap-3 rounded-sm border border-border bg-panel p-3 text-sm" role="region" aria-label="Bộ lọc hồ sơ khách hàng">

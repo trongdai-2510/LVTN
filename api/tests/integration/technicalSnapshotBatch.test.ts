@@ -9,7 +9,7 @@ import {TechnicalSpecRepository} from '../../src/modules/technical-specs/technic
 import {buildTechnicalFacts} from '../../src/modules/technical-specs/technicalFacts';
 
 test('batch technical snapshots preserve exact model-bound sources and verification',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const category=await trx('product_category').where({status:'active'}).whereNull('parent_id').whereNull('deleted_at').first('id'),reviewer=await trx('admin_user').where({status:'active'}).whereNull('deleted_at').first('id');assert.ok(category&&reviewer);

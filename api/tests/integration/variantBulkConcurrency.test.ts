@@ -12,7 +12,7 @@ import {TechnicalSpecRuleService} from '../../src/modules/technical-specs/techni
 import {productChildFingerprint} from '../../src/modules/product-group/productChildRevisionPolicy';
 
 for(const scenario of ['expiry','rules']as const)test(`bulk ${scenario}: a real lock wait cannot invalidate its confirmed execution boundary`,{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),group=randomUUID(),variant=randomUUID(),actor=randomUUID(),ruleId=randomUUID(),barrier=`qa_bulk_barrier_${randomUUID().replaceAll('-','')}`;
   const connection={db}as unknown as KnexService,service=new VariantBulkAttributesService(connection);
   let release!:()=>void,ready!:()=>void,bulkPidReady!:(pid:number)=>void,writerPidReady!:(pid:number)=>void;
@@ -63,7 +63,7 @@ for(const scenario of ['expiry','rules']as const)test(`bulk ${scenario}: a real 
 });
 
 test('a rule writer waiting on the catalog retains its current role grants until commit',{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),actor=randomUUID(),role=randomUUID(),ruleId=randomUUID();
   let release!:()=>void,ready!:()=>void,writerPidReady!:(pid:number)=>void,changerPidReady!:(pid:number)=>void;
   const proceed=new Promise<void>(resolve=>{release=resolve;}),locked=new Promise<void>(resolve=>{ready=resolve;}),writerPidPromise=new Promise<number>(resolve=>{writerPidReady=resolve;}),changerPidPromise=new Promise<number>(resolve=>{changerPidReady=resolve;});

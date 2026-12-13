@@ -1,3 +1,4 @@
+import { MockAiProvider } from '../fixtures/niaAi';
 import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -9,14 +10,14 @@ import { NiaActions } from '../../src/modules/nia/nia.actions';
 import { NiaPolicy } from '../../src/modules/nia/nia.policy';
 import { NiaService } from '../../src/modules/nia/nia.service';
 import { NiaTools } from '../../src/modules/nia/nia.tools';
-import { AiGateway, MockAiProvider, type AiResponse } from '../../src/modules/nia/ai.provider';
+import { AiGateway, type AiResponse } from '../../src/modules/nia/ai.provider';
 import { MediaAiQueue } from '../../src/modules/mediaIntake/mediaAiQueue';
 import { MediaIntakeService } from '../../src/modules/mediaIntake/mediaIntakeService';
 import { FileService } from '../../src/modules/file/file.service';
 
 test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, rollback, memory and mock failures', async (suite) => {
-  assert.equal(process.env.AI_PROVIDER, 'mock');
-  assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai');
+  assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
   const app = await NestFactory.create(AppModule, { logger: false });
   await app.init();
@@ -152,7 +153,7 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
         for (const fixture of faults) {
           const mock = new MockAiProvider([fixture]);
           gateway.respond = (request) => mock.respond(request);
-          assert.equal((await service.send(conversation.id, actorId, 'QA fault', randomUUID())).status, 'failed');
+          assert.equal((await service.send(conversation.id, actorId, 'QA fault', randomUUID())).status, fixture==='timeout'?'paused':'failed');
         }
       } finally { gateway.respond = original; }
       assert.equal(Number((await db('quote_internal_note').where({ quote_id: quoteId }).count('* as total').first())!.total), before);
@@ -168,16 +169,17 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
           { call_id: 'echoed-query', name: 'product_search', arguments: { q: forgedId } },
           { call_id: 'echoed-note', name: 'quote_items', arguments: { id: quoteId } }
         ]) {
-          let first = true;
+          let stage=0;
           gateway.respond = async (request) => {
-            if (first) { first = false; return { calls: [call], result: null, usage: { input_tokens: 0, output_tokens: 0 } }; }
-            const output = request.input.find((item) => (item as { type?: string }).type === 'function_call_output') as { output: string };
+            if(stage++===0)return{calls:[{name:'tools_discover',call_id:'discovery',arguments:{domains:['products','crm']}}],result:null,usage:{input_tokens:0,output_tokens:0}};
+            if(stage===2)return {calls:[call],result:null,usage:{input_tokens:0,output_tokens:0}};
+            const output = [...request.input].reverse().find((item) => (item as { type?: string }).type === 'function_call_output') as { output: string };
             const source = JSON.parse(output.output) as { evidence_id: string };
             return { calls: [], result: { kind: 'draft', answer: `Product ${forgedId} is verified`, source_ids: [source.evidence_id] }, usage: { input_tokens: 0, output_tokens: 0 } };
           };
           // Fresh history ensures this result only has the evidence just produced by the tool.
           const isolated = await service.create(actorId, 'QA untrusted identity');
-          const sent = await service.send(isolated.id, actorId, 'Kiểm thử nguồn ID', randomUUID());
+          const sent = await service.send(isolated.id, actorId, 'Kiểm thử nguồn ID', randomUUID(), {resource:'quote',id:quoteId});
           assert.equal(sent.status, 'failed');
           assert.equal((await db('nia_workflow').where({ id: sent.workflow_id }).first('error_code')).error_code, 'NIA_UNVERIFIED_SOURCE');
         }
@@ -220,7 +222,7 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
         assert.equal((await sent).status, 'cancelled');
         gateway.respond = async () => ({ calls: [{ call_id: randomUUID(), name: 'navigation_find', arguments: {} }], result: null, usage: { input_tokens: 0, output_tokens: 0 } });
         const loop = await service.send(conversation.id, actorId, 'QA loop', randomUUID());
-        assert.equal(loop.status, 'failed');
+        assert.equal(loop.status, 'paused');
         assert.equal((await db('nia_workflow').where({ id: loop.workflow_id }).first('error_code')).error_code, 'NIA_TOOL_LIMIT');
       } finally { gateway.respond = original; }
     });
@@ -231,7 +233,7 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
         for (const outcome of ['completed', 'cancelled'] as const) {
           const mock = new MockAiProvider([{ calls: [{ call_id: 'proposal', name: 'prepare_action', arguments: { resource: 'quote', target_id: quoteId, operation: 'note', value: `QA workflow ${outcome}` } }], result: null, usage: { input_tokens: 0, output_tokens: 0 } }]);
           gateway.respond = (request) => mock.respond(request);
-          const response = await service.send(conversation.id, actorId, `QA ${outcome}`, randomUUID());
+          const response = await service.send(conversation.id, actorId, `QA ${outcome}`, randomUUID(), {resource:'quote',id:quoteId});
           assert.equal(response.status, 'awaiting_confirmation');
           const execution = await db('nia_tool_execution').where({ workflow_id: response.workflow_id }).whereNotNull('proposal_id').first('proposal_id');
           assert.ok(execution?.proposal_id);
@@ -259,8 +261,8 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
       assert.ok(added.item);
       const key = randomUUID();
       const job = await queue.create(batch.batch.id, added.item!.id, actorId, key);
-      assert.equal(job.provider_snapshot, 'mock');
-      assert.equal(job.model_snapshot, 'mock-deterministic');
+      assert.equal(job.provider_snapshot, 'openai');
+      assert.equal(job.model_snapshot, 'qa-fixture-model');
       assert.equal((await queue.create(batch.batch.id, added.item!.id, actorId, key)).id, job.id);
       assert.equal((await queue.create(batch.batch.id.toUpperCase(), added.item!.id.toUpperCase(), actorId, key.toUpperCase())).id, job.id);
       assert.equal((await queue.list(batch.batch.id, otherId)).items.length, 0);
@@ -272,8 +274,8 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
       assert.equal((await queue.retry(retry.id, actorId)).attempt, 2);
       await db('media_ai_job').where({ id: retry.id }).update({ status: 'failed', provider_snapshot: 'openai', model_snapshot: 'synthetic-never-executed' });
       await assert.rejects(queue.retry(retry.id, actorId), { code: 'MEDIA_AI_PROVIDER_CHANGED' });
-      await db('media_ai_job').where({ id: retry.id }).update({ provider_snapshot: 'mock', model_snapshot: 'mock-deterministic' });
-      const fillers = Array.from({ length: 20 }, () => ({ id: randomUUID(), batch_id: batch.batch.id, item_id: added.item!.id, actor_id: actorId, request_key: randomUUID(), provider_snapshot: 'mock', model_snapshot: 'mock-deterministic' }));
+      await db('media_ai_job').where({ id: retry.id }).update({ provider_snapshot: 'openai', model_snapshot: 'qa-fixture-model' });
+      const fillers = Array.from({ length: 20 }, () => ({ id: randomUUID(), batch_id: batch.batch.id, item_id: added.item!.id, actor_id: actorId, request_key: randomUUID(), provider_snapshot: 'openai', model_snapshot: 'qa-fixture-model' }));
       await db('media_ai_job').insert(fillers);
       await assert.rejects(queue.retry(retry.id, actorId), { code: 'MEDIA_AI_QUEUE_FULL' });
       assert.equal((await db('media_ai_job').where({ id: retry.id }).first('attempt')).attempt, 2);
@@ -294,6 +296,26 @@ test('NIA PostgreSQL: permissions, immutable proposals, exact-once, conflict, ro
       await grant('ai.use');
       await queue.cancel(retry.id, actorId);
       assert.equal((await media.getBatch(batch.batch.id, actor)).items[0].local_analysis, null);
+    });
+    await suite.test('media page context reads the chosen batch, creates no analysis job and checks current file permissions', async () => {
+      for (const code of ['file.read', 'file.create', 'product_variant.read']) await grant(code);
+      const actor = await policy.actor(actorId), media = app.get(MediaIntakeService);
+      const batch = await media.createBatch({ batch_name: 'QA NIA current media context' }, actor);
+      const before = Number((await db('media_ai_job').where({ actor_id: actorId }).count('* as total').first())!.total);
+      const gateway = app.get(AiGateway), original = gateway.respond;
+      const mock = new MockAiProvider([{ calls: [], result: { kind: 'draft', answer: 'Đã đọc lượt ảnh đang mở.', source_ids: [] }, usage: { input_tokens: 0, output_tokens: 0 } }]);
+      try {
+        gateway.respond = request => mock.respond(request);
+        const response = await service.send(conversation.id, actorId, 'Lượt ảnh này cần xử lý gì?', randomUUID(), { resource: 'media', id: batch.batch.id });
+        assert.equal(response.status, 'completed');
+        assert.equal((await db('nia_tool_execution').where({ workflow_id: response.workflow_id }).first('tool_name')).tool_name, 'media_batch');
+        assert.equal(Number((await db('media_ai_job').where({ actor_id: actorId }).count('* as total').first())!.total), before);
+        await revoke('file.read');
+        const denied = await service.send(conversation.id, actorId, 'Đọc lại lượt ảnh', randomUUID(), { resource: 'media', id: batch.batch.id });
+        assert.equal(denied.status, 'failed');
+        assert.equal((await db('nia_workflow').where({ id: denied.workflow_id }).first('error_code')).error_code, 'AUTH_FORBIDDEN');
+        assert.equal(await db('nia_tool_execution').where({ workflow_id: denied.workflow_id }).first(), undefined);
+      } finally { gateway.respond = original; await grant('file.read'); }
     });
     await suite.test('accepted long instructions and draft responses are retained without silently losing the ending', async () => {
       const gateway = app.get(AiGateway);

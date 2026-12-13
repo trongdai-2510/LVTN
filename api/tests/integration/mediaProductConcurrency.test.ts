@@ -11,7 +11,7 @@ import {TechnicalDocumentRepository} from '../../src/modules/technical-document/
 import {ProductGroupRepository} from '../../src/modules/product-group/product-group.repository';
 
 test('ordinary document creation and media confirmation serialize on the product before locking its model',{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),group=randomUUID(),variant=randomUUID();
   let release!:()=>void,ready!:()=>void,pidReady!:(pid:number)=>void;
   const locked=new Promise<void>(resolve=>{ready=resolve;}),proceed=new Promise<void>(resolve=>{release=resolve;}),documentPid=new Promise<number>(resolve=>{pidReady=resolve;});
@@ -49,7 +49,7 @@ test('ordinary document creation and media confirmation serialize on the product
 });
 
 for(const field of ['thumbnail_file_id','seo_og_image_file_id']as const)test(`ordinary ${field} replacement and media lock their entire file sets before FK writes`,{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),groups=[randomUUID(),randomUUID()];
   let release!:()=>void,ready!:()=>void,pidReady!:(pid:number)=>void;
   const locked=new Promise<void>(resolve=>{ready=resolve;}),proceed=new Promise<void>(resolve=>{release=resolve;}),writerPid=new Promise<number>(resolve=>{pidReady=resolve;});
@@ -86,7 +86,7 @@ for(const field of ['thumbnail_file_id','seo_og_image_file_id']as const)test(`or
 });
 
 test('document file replacement and media gallery input locks cannot deadlock through a foreign key share lock',{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),groups=[randomUUID(),randomUUID()];
   let release!:()=>void,ready!:()=>void,pidReady!:(pid:number)=>void;
   const locked=new Promise<void>(resolve=>{ready=resolve;}),proceed=new Promise<void>(resolve=>{release=resolve;}),documentPid=new Promise<number>(resolve=>{pidReady=resolve;});

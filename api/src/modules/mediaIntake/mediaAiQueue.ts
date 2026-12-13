@@ -119,7 +119,7 @@ export class MediaAiQueue implements OnModuleInit, OnModuleDestroy {
 
   private providerSnapshot() {
     const config = parseAiConfig(process.env);
-    return { provider_snapshot: config.provider, model_snapshot: config.provider === 'mock' ? 'mock-deterministic' : config.model };
+    return { provider_snapshot: config.provider, model_snapshot: config.model };
   }
   private assertProviderUnchanged(job: Job) {
     const current = this.providerSnapshot();

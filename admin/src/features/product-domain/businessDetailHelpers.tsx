@@ -64,7 +64,6 @@ export function BusinessDetailSkeleton({ withRail }: { withRail: boolean }) {
 export function SectionCard({
   id,
   title,
-  description,
   children
 }: {
   id?: string;
@@ -76,7 +75,6 @@ export function SectionCard({
     <section id={id} className="rounded-sm border border-border bg-panel p-4">
       <div className="mb-4 border-b border-border pb-3">
         <h2 className="text-sm font-semibold text-text">{title}</h2>
-        {description ? <p className="mt-1 text-xs text-muted-foreground">{description}</p> : null}
       </div>
       {children}
     </section>
@@ -86,7 +84,6 @@ export function SectionCard({
 export function DetailsCard({
   id,
   title,
-  description,
   children,
   defaultOpen = false,
   dataAttrs
@@ -108,7 +105,6 @@ export function DetailsCard({
       <summary className="cursor-pointer list-none px-4 py-4">
         <div className="border-b border-border pb-3">
           <h2 className="text-sm font-semibold text-text">{title}</h2>
-          {description ? <p className="mt-1 text-xs text-muted-foreground">{description}</p> : null}
         </div>
       </summary>
       <div className="px-4 pb-4">{children}</div>

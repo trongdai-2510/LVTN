@@ -34,6 +34,7 @@ import { cn } from '@/lib/cn';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { ProductGroupWorkspace } from './ProductGroupWorkspace';
 import { ProductRevisions } from './ProductRevisions';
+import { canPublishProductRevisions, publishProductRevision } from './productRevisionActions';
 import { TechnicalFactsPanel } from './TechnicalFactsPanel';
 import {SelectionCategoryConfig} from './SelectionCategoryConfig';
 import { asRecord, extractNestedRecord, type RecordMap } from './businessPageShared';
@@ -265,6 +266,7 @@ function ProductBusinessDetailContent({
   const showRecordArchiveAction =
     showSoftArchiveActions && (kind !== 'productGroup' || activeProductSection === 'main' || archived);
   const showSaveButton = canSave;
+  const publishOnSave = !isCreate && (kind === 'productGroup' || kind === 'productVariant') && record.review_status === 'approved' && record.publish_status === 'published' && canPublishProductRevisions(auth.roles, permissions);
 
   function focusField(field: string, options: { focus?: boolean } = {}) {
     const shouldFocus = options.focus ?? true;
@@ -452,6 +454,18 @@ function ProductBusinessDetailContent({
       const nextDetail = asRecord(result);
       const nextRecord = extractNestedRecord(nextDetail, config.nestedKey);
 
+      const revision = asRecord(nextDetail.revision);
+      if (publishOnSave && typeof revision.id === 'string') {
+        applyDetailResult(result, 'Đã lưu bản sửa. Đang công bố…');
+        try {
+          await publishProductRevision(String(revision.product_group_id || (kind === 'productGroup' ? id : nextRecord.product_group_id)), revision.id);
+          applyDetailResult(await apiClient.get(byId(config.endpoint, id)), 'Đã lưu và công bố thay đổi.');
+        } catch (cause) {
+          setMessage('Bản sửa đã được lưu. Chưa xác minh được kết quả công bố; hãy tải lại để kiểm tra.');
+          throw cause;
+        }
+        return;
+      }
       if (isCreate && nextRecord.id) {
         pushAdminFlash({
           message: `Đã tạo ${config.singular}.`,
@@ -596,11 +610,6 @@ function ProductBusinessDetailContent({
             <h1 className="text-[20px] font-semibold leading-7 tracking-tight text-text">
               {title}
             </h1>
-            {config.subtitle ? (
-              <p className="mt-1 max-w-3xl text-sm text-[#444653]">
-                {config.subtitle}
-              </p>
-            ) : null}
           </div>
           <LinkButton href={backHref} variant="secondary" size="sm">
             <ChevronLeft className="h-4 w-4" />
@@ -725,7 +734,7 @@ function ProductBusinessDetailContent({
                 {showSaveButton ? (
                   <Button type="submit" disabled={saving}>
                     <Save className="h-4 w-4" />
-                    {saving ? 'Đang lưu' : isCreate ? 'Tạo bản ghi' : 'Lưu thay đổi'}
+                    {saving ? 'Đang lưu' : isCreate ? 'Tạo bản ghi' : publishOnSave ? 'Lưu và công bố' : 'Lưu thay đổi'}
                   </Button>
                 ) : null}
                   </div>

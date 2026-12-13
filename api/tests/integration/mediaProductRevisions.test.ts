@@ -15,7 +15,7 @@ import type {LocalMediaAnalysis} from '../../src/modules/mediaIntake/localMediaA
 import {ProductRevisionService} from '../../src/modules/product-group/productRevision.service';
 
 test('media image attachment uses confirmed sources, actual grants and ordinary product publication review',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const group=randomUUID(),variant=randomUUID(),editor=randomUUID(),reviewer=randomUUID(),role=randomUUID();
@@ -48,6 +48,21 @@ test('media image attachment uses confirmed sources, actual grants and ordinary 
       await service.media.applyBatch(batch,actor);assert.equal(Number((await transaction('product_group_revision').where({product_group_id:group}).count('* as total').first())!.total),1);
       await service.revisions.decide(group,result.revision_id,reviewer,'publish');const images=await transaction('product_image').where({product_group_id:group}).whereNull('deleted_at');assert.equal(images.length,2);assert.equal(images.find(image=>image.file_id===files[1])?.product_variant_id,variant);
       const detail=await service.media.getBatch(batch,actor);assert.equal((detail.items[0].applied_result as Array<{review_status:string}>)[0].review_status,'published');
+    });
+    await isolated('assigning one selected image leaves another confirmed file and its revision untouched',async transaction=>{
+      const {service,batch,item}=await prepare(transaction);
+      const other=await service.media.addItem(batch,{file_id:files[0]},actor);assert.ok(other.item);
+      await service.media.confirmItem(batch,other.item.id,{mode:'attach',attachments:[{kind:'image',product_group_id:group,product_variant_id:null,set_thumbnail:false}]},actor);
+      const before=await transaction('media_intake_item').where({id:other.item.id}).first();
+      const result=await service.media.applyBatch(batch,actor,{item_ids:[item]});
+      assert.equal(result.pending_review,1);assert.equal(result.errors.length,0);
+      assert.deepEqual(await transaction('media_intake_item').where({id:other.item.id}).first(),before);
+      assert.equal(result.items.find(entry=>entry.id===other.item!.id)?.status,'confirmed');
+      assert.equal(Number((await transaction('product_group_revision').where({product_group_id:group}).count('* as total').first())!.total),1);
+      const saved=await transaction('media_intake_item').where({id:item}).first();
+      await service.revisions.decide(group,saved.applied_result[0].revision_id,reviewer,'publish');
+      const updated=(await service.media.getBatch(batch,actor)).items.find(entry=>entry.id===item)!;
+      assert.equal((updated.applied_result as Array<{review_status:string}>)[0].review_status,'published');
     });
     await isolated('an image source changed after confirmation requires a new confirmation and keeps the file retryable',async transaction=>{
       const {service,batch,item}=await prepare(transaction);await transaction('product_image').where({product_group_id:group}).update({alt_text:'Changed after confirmation'});

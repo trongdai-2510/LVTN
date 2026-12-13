@@ -871,7 +871,6 @@ function LinkSubEditor({
 
 function FieldRow({
   label,
-  hint,
   children
 }: {
   label: string;
@@ -884,9 +883,6 @@ function FieldRow({
         {label}
       </label>
       {children}
-      {hint ? (
-        <p className="mt-1 text-[13px] leading-5 text-muted-foreground">{hint}</p>
-      ) : null}
     </div>
   );
 }

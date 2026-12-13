@@ -14,7 +14,7 @@ import type {LocalMediaAnalysis} from '../../src/modules/mediaIntake/localMediaA
 import {ProductRevisionService} from '../../src/modules/product-group/productRevision.service';
 
 test('100 media files match locally, preserve public galleries until review and replay without duplicate proposals',{timeout:90000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const editor=randomUUID(),reviewer=randomUUID(),role=randomUUID(),groups=Array.from({length:100},()=>randomUUID());

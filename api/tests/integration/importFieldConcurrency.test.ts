@@ -33,8 +33,8 @@ type ApplyResult=Awaited<ReturnType<ImportWorkspaceService['applyImportBatch']>>
 for(const scenario of ['existing-only','mixed existing/new'] as const) {
   test(`import ${scenario}: crossed categories serialize after real waits and both batches commit`,{timeout:45000},async()=>{
     assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);
-    assert.equal(process.env.AI_PROVIDER,'mock');
-    assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+    assert.equal(process.env.AI_PROVIDER,'openai');
+    assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
     const db=knex(createDatabaseConfig()),run=randomUUID(),actorId=randomUUID(),fileId=randomUUID(),rootId=randomUUID();
     const categoryIds=[randomUUID(),randomUUID()].sort(),batchIds=[randomUUID(),randomUUID()];
     const groupIdsByBatch=[[randomUUID(),randomUUID()].sort(),[randomUUID(),randomUUID()].sort()];

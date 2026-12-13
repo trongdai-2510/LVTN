@@ -147,3 +147,22 @@ Mặt phẳng và viền nhẹ là mặc định. Bóng đổ chỉ giúp phân 
 - **Don't** viết khẳng định “official distributor”, quan hệ chiến lược hay dự án đã dùng sản phẩm khi không có nguồn dữ liệu xác minh.
 - **Don't** lặp helptext, dùng dải màu ở cạnh trái như trang trí mặc định, hoặc giấu thao tác trong menu không cần thiết.
 - **Don't** dùng hình khối, chữ siêu đậm, nền kim loại hay mô-típ nhà máy để biểu thị ngành hàng; sản phẩm công nghiệp không đồng nghĩa với giao diện công nghiệp.
+
+## Không gian làm việc trong admin
+
+- Tổng quan mặc định ưu tiên danh sách việc có nút hành động cụ thể. Máy tính dùng một màn chính; danh sách dài cuộn trong vùng công việc. Phân tích, báo cáo và danh sách chi tiết mở khi cần.
+- NIA bắt đầu bằng việc đang mở và các thao tác có thể thực hiện. Lịch sử trò chuyện mở riêng; điện thoại chuyển giữa công việc và trao đổi để giữ màn hình gọn. Không tự gửi yêu cầu AI khi mở trợ lý.
+- Ảnh được kiểm tra theo nhóm sản phẩm. Gợi ý duy nhất, không xung đột được đưa sẵn vào danh sách; người dùng chọn đích một lần cho nhóm chưa nhận ra. Danh sách hiển thị đích gán trước nút thêm tệp; ảnh đang được đọc hoặc nguồn đã đổi phải kiểm tra lại.
+- Hành động công bố nói rõ thay đổi sẽ xuất hiện trên website. Bỏ bản thay đổi phải nói rõ nội dung hiện có được giữ nguyên và chỉ đường chỉnh lại. Robot nổi không che nút lưu hoặc thêm tệp.
+
+- Báo cáo chi tiết mở từng loại riêng: Website, Liên hệ & báo giá, Công việc, Sản phẩm. Số chính và kỳ/phạm vi được đọc trước bộ lọc phụ. Giữ lựa chọn khi chuyển báo cáo; mở lại sẽ lấy số mới.
+- Số chưa đo hoặc chưa được cấp quyền không được hiển thị thành số 0. Báo giá tổng được đếm riêng, không cộng các hàng sản phẩm. Các liên kết số liệu phải mở đúng bộ lọc và thể hiện rõ số liệu theo kỳ hay trạng thái hiện tại.
+
+## Chọn và so sánh thiết bị ngoài website
+
+- Hỗ trợ lựa chọn đi theo ba bước: loại thiết bị, nhu cầu, model để lựa chọn. Danh mục tìm được bằng tên không dấu và có đường vào các nhóm con. Người dùng chủ động tìm kết quả; quay lại sửa vẫn giữ câu trả lời.
+- Phần đầu trang giữ nguyên kích thước giữa các bước, chỉ có tên công cụ và hai lựa chọn điều hướng. Không đưa mô tả cấu hình, đoạn giới thiệu hoặc helptext lặp lên trước trường nhập. Kết quả trên máy tính là các hàng có ảnh, mã hãng, trạng thái, thông số và thao tác báo giá; chi tiết nguồn mở khi cần.
+- So sánh đặt model ngay trên cột dữ liệu. Điện thoại hiển thị các giá trị cạnh nhau dưới từng tên thông số. Tìm thông số và lọc khác biệt giúp giảm phần phải đọc; chọn được model trực tiếp từ kết quả tìm kiếm.
+- Thêm/thay model dùng khung chọn riêng, có thể chọn nhiều mã trước khi quay lại bảng. Mở tìm kiếm không đẩy bảng xuống trang.
+- Khi cập nhật, giữ bảng và kết quả đã tải tại chỗ. Báo đang tải trong vùng có sẵn; khóa thao tác dùng dữ liệu cũ khi đổi model hoặc cấu hình. Không xóa nội dung rồi dựng lại chỉ để báo đang tải, không chạy chuyển động xuất hiện lại ở mỗi bước.
+- Danh sách so sánh luôn cho thấy các mã đang chọn. Thanh nổi chỉ chừa chỗ khi cần hiển thị; thông báo thêm/xóa thường dùng vùng đọc cho trình đọc màn hình. Không tạo kết luận phù hợp hoặc thứ hạng khi backend chưa xác nhận.

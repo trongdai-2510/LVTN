@@ -9,8 +9,8 @@ import { PublicService } from '../../src/modules/public/public.service';
 
 test('catalog cards count only public models and retain exact, mixed and empty price summaries', async () => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER, 'mock');
-  assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai');
+  assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   const db: Knex = require('knex')({ client: 'pg', connection: {
     host: process.env.DATABASE_HOST, port: Number(process.env.DATABASE_PORT),
     database: process.env.DATABASE_NAME, user: process.env.DATABASE_USER,

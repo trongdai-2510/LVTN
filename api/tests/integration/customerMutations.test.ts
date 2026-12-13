@@ -10,7 +10,7 @@ import {CustomerRepository} from '../../src/modules/customer/customer.repository
 import {CustomerService} from '../../src/modules/customer/customer.service';
 
 test('customer writes use current grants, exact confirmed source and atomic audit',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const actorId=randomUUID(),role=randomUUID(),customerId=randomUUID();

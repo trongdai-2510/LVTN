@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isAssignmentRequest, likelyTaskSpeech, meansAllFiles, requestedProduct, taskIsCurrent, taskProductHint, targetFromCandidates, targetFromSearch } from '../../src/features/mediaAssistant/mediaTask.ts';
+import { makeTask, isAssignmentRequest, likelyTaskSpeech, meansAllFiles, requestedProduct, taskIsCurrent, taskProductHint, targetFromCandidates, targetFromSearch } from '../../src/features/mediaAssistant/mediaTask.ts';
 
 const item = {
   id: 'file-1', source_path: 'ABC-100/front.jpg', mime_type: 'image/jpeg', status: 'suggested',
@@ -51,4 +51,13 @@ test('a proposal expires when AI reads new evidence for the same file', () => {
   assert.equal(taskIsCurrent(task, { items: [{ ...item, local_analysis: { observed_codes: ['XYZ-200'] } }] }), false);
   assert.equal(taskIsCurrent(task, { items: [{ ...item, local_analysis: { observed_codes: [], visible_text: [] } }] }), false);
   assert.equal(taskIsCurrent(task, { items: [{ ...item, status: 'applied' }] }), false);
+});
+
+
+test('a manual group destination remains explicit and expires when the file evidence changes',()=>{
+  const task=makeTask(item,'chosen-product',null,'Bộ nguồn','Chọn cho cả nhóm');
+  assert.equal(task.attachment.product_group_id,'chosen-product');
+  assert.equal(task.attachment.product_variant_id,null);
+  assert.equal(taskIsCurrent(task,{items:[item]}),true);
+  assert.equal(taskIsCurrent(task,{items:[{...item,local_analysis:{model:'new-read',observed_codes:['OTHER'],visible_text:[],uncertainty:''}}]}),false);
 });

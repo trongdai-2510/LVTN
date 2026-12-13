@@ -31,11 +31,20 @@ export function AssistantMascot({ state, size, paused = false, label }: {
 }) {
   const [ready, setReady] = useState(false);
   const [spriteReady, setSpriteReady] = useState(false);
-  const staticOnly = paused || size < 55;
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const staticOnly = paused || size < 55 || reducedMotion;
   const liveRef = useRef<HTMLSpanElement>(null);
   const actorRef = useRef<WobnimoMascot | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(preference.matches);
+    update();
+    preference.addEventListener('change', update);
+    return () => preference.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     setSpriteReady(false);
@@ -74,7 +83,7 @@ export function AssistantMascot({ state, size, paused = false, label }: {
   return <span className={styles.mascot} data-state={state} data-paused={paused || undefined} data-static={staticOnly || undefined}
     data-sprite-ready={!staticOnly && spriteReady || undefined} data-ready={!staticOnly && ready && actorRef.current?.ready || undefined}
     role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
-    style={{ width: size, height: size }}>
+    style={{ width: `var(--songbot-size, ${size}px)`, height: `var(--songbot-size, ${size}px)` }}>
     <Image src="/admin/assistantSongbot.webp" alt="" width={size} height={size}
       className={styles.poster} loading="eager" unoptimized />
     {!staticOnly && <span key={spriteState[state]} className={styles.sprite} aria-hidden="true"

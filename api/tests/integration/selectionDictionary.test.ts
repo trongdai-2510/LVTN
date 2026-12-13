@@ -13,7 +13,7 @@ import {ProductSelectionService} from '../../src/modules/product-selection/produ
 import {SelectionReviewData} from '../../src/modules/product-selection/selectionReviewData';
 
 test('published category dictionaries flow through the existing source reader and explicit review, including batch reads and child overrides',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const root=randomUUID(),child=randomUUID(),group=randomUUID(),actor=randomUUID(),variants=[randomUUID(),randomUUID()],sourceIds=[randomUUID(),randomUUID()];

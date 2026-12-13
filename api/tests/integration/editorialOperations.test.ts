@@ -13,7 +13,7 @@ import {OperationsWorker} from '../../src/modules/operations/operationsWorker';
 import {OperationsInbox} from '../../src/modules/operations/operationsInbox';
 
 for(const source of ['project','service'] as const)test(`${source}: real editorial transitions are atomic, permission scoped and do not duplicate publication results`,async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const author=randomUUID(),reviewer=randomUUID(),other=randomUUID(),role=randomUUID();await trx('admin_role').insert({id:role,code:`qa_editorial_${role}`,name:'QA editorial author',status:'active'});

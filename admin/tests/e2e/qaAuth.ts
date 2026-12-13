@@ -17,7 +17,7 @@ const sessions = new Map<string, { data: QaAuth; expiresAt: number }>();
 export async function loginQaActor(request:APIRequestContext,apiBaseUrl:string,email:string,password:string){
   let response=await request.post(`${apiBaseUrl}/auth/login`,{data:{email,password}});
   if(response.status()===429&&process.env.NIA_QA_DATABASE){
-    if(process.env.AI_PROVIDER!=='mock'||process.env.AI_LIVE_REQUESTS_ENABLED!=='false'||!/_qa_nia_\d{13}$/.test(process.env.NIA_QA_DATABASE))throw new Error('Login pacing requires isolated mock QA');
+    if(process.env.OPENAI_API_KEY!=='qa-fixture-key-never-sent'||process.env.AI_PROVIDER!=='openai'||process.env.AI_LIVE_REQUESTS_ENABLED!=='true'||!/_qa_nia_\d{13}$/.test(process.env.NIA_QA_DATABASE))throw new Error('Login pacing requires isolated fixture QA');
     const seconds=Number(response.headers()['retry-after']);
     if(!Number.isFinite(seconds)||seconds<=0||seconds>60)throw new Error('Unexpected QA login Retry-After');
     test.info().setTimeout(test.info().timeout+seconds*1000+1000);
@@ -31,7 +31,7 @@ export async function getQaAuth(request: APIRequestContext, apiBaseUrl: string):
   const existing = sessions.get(apiBaseUrl);
   if (existing && existing.expiresAt > Date.now()) return existing.data;
   if (process.env.NIA_QA_AUTH_PATH) {
-    if (process.env.AI_PROVIDER !== 'mock' || process.env.AI_LIVE_REQUESTS_ENABLED !== 'false' || !/_qa_nia_\d{13}$/.test(process.env.NIA_QA_DATABASE || '')) throw new Error('Shared QA authentication requires the isolated mock harness');
+    if (process.env.OPENAI_API_KEY !== 'qa-fixture-key-never-sent' || process.env.AI_PROVIDER !== 'openai' || process.env.AI_LIVE_REQUESTS_ENABLED !== 'true' || !/_qa_nia_\d{13}$/.test(process.env.NIA_QA_DATABASE || '')) throw new Error('Shared QA authentication requires the isolated fixture harness');
     let data = JSON.parse(readFileSync(process.env.NIA_QA_AUTH_PATH, 'utf8')) as QaAuth;
     if(qaSessionTiming(data.access_token).refreshRequired){
       const response=await request.post(`${apiBaseUrl}/auth/refresh`,{data:{refresh_token:data.refresh_token}});

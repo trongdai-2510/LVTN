@@ -5,12 +5,17 @@ import type { CurrentUser } from '../../src/common/auth/auth.types';
 import type { KnexService } from '../../src/db/knex.service';
 import { NiaActions } from '../../src/modules/nia/nia.actions';
 import type { NiaPolicy } from '../../src/modules/nia/nia.policy';
-import { NiaTools } from '../../src/modules/nia/nia.tools';
+import { catalogSearchResult, requestSearchResult, NiaTools } from '../../src/modules/nia/nia.tools';
 
 // Independent public tool contract. Each case verifies a different capability
 // boundary; business services and PostgreSQL correctness are tested separately
 // in integration/nia.test.ts and the browser suite, never inferred from stubs.
 const contract: Array<[string, string[]]> = [
+  ['import_pending_groups',['import.read']],['import_pending_variants',['import.read']],
+  ['import_field_preview',['import.read','product_group.read','product_variant.read']],
+  ['import_prepare_conflict',['import.read','import.conflict_resolve']],
+  ['import_prepare_apply',['import.read','import.review','import.apply','product_group.read','product_variant.read']],
+  ['media_prepare_link',['file.read','product_group.read','product_variant.read','product_group.update']],
   ['product_search', ['product_group.read']], ['product_detail', ['product_group.read']],
   ['product_revisions', ['product_group.read']],
   ['variant_list', ['product_variant.read']], ['variant_specs', ['product_variant.read']],
@@ -19,7 +24,7 @@ const contract: Array<[string, string[]]> = [
   ['contact_search', ['contact.read']], ['contact_detail', ['contact.read']],
   ['quote_search', ['quote.read']], ['quote_items', ['quote.read']],
   ['contact_request_metrics',['contact.read']],['quote_request_metrics',['quote.read']],
-  ['operations_metrics',['contact.read']],
+  ['operations_metrics',['contact.read']], ['operations_overview',['contact.read']],
   ['product_metrics',['product_group.read']],
   ['customer_search', ['customer.read']], ['customer_profile', ['customer.read']],
   ['customer_contacts', ['customer.read', 'contact.read']], ['customer_quotes', ['customer.read', 'quote.read']],
@@ -37,6 +42,10 @@ const contract: Array<[string, string[]]> = [
 const all = [...new Set(['ai.use', ...contract.flatMap(([, permissions]) => permissions)])];
 const id = '91000000-0000-4000-8000-000000000001';
 function argsFor(name: string): Record<string, unknown> {
+  if(name==='import_prepare_conflict')return{conflict_id:id,decision:'keep_existing',note:'QA'};
+  if(name==='import_prepare_apply')return{batch_id:id,preview_id:id,expected_version:1,selected_keys:[]};
+  if(name==='media_prepare_link')return{item_id:id,batch_id:id,product_group_id:id,product_variant_id:null,kind:'image'};
+  if(name==='operations_overview')return{};
   if(name==='product_metrics')return{from:null,to:null,product_group_id:null};
   if(name==='operations_metrics')return{source:'contact',deleted_scope:'active'};
   if(['contact_request_metrics','quote_request_metrics'].includes(name))return{from:null,to:null};
@@ -61,6 +70,58 @@ function harness(permissions: string[], status: CurrentUser['status'] = 'active'
 test('every registered NIA business tool is covered by an explicit permission contract', () => {
   const setup = harness(all);
   assert.deepEqual(setup.tools.catalog(setup.actor).map((tool) => tool.name).sort(), [...contract.map(([name]) => name), 'navigation_find', 'permission_explain'].sort());
+});
+
+test('search tools ask for keywords without encouraging invented record IDs', () => {
+  const setup = harness(all);
+  const catalog = setup.tools.catalog(setup.actor);
+  for (const name of ['product_search', 'contact_search', 'quote_search', 'customer_search']) {
+    const schema = catalog.find((tool) => tool.name === name)!.parameters as { properties: Record<string, unknown>; required: string[] };
+    assert.deepEqual(Object.keys(schema.properties).sort(), ['limit', 'q']);
+    assert.deepEqual(schema.required, ['q', 'limit']);
+  }
+  const detail = catalog.find((tool) => tool.name === 'product_detail')!.parameters as { properties: Record<string, unknown> };
+  assert.ok(detail.properties.id);
+  setup.assertUntouched();
+});
+
+test('priority evidence stays scoped and its fingerprint ignores volatile read time',async()=>{
+  const setup=harness(all);
+  let reads=0;
+  Reflect.set(setup.tools,'operations',{overview:async()=>{reads++;return{counts:{mine:2,available:0,blocked:1,due:0,open:2},capabilities:['contact'],as_of:new Date(reads*1000).toISOString(),attention:[{source_record_id:id,source_module:'contact',title:'Yêu cầu cần tư vấn',route:`/contacts/${id}`,blocker_reason:'Cần phân công lại',due_at:null,private_payload:'must not leave the service'}]};}});
+  const first=await setup.tools.execute('operations_overview',{},id);
+  const second=await setup.tools.execute('operations_overview',{},id);
+  assert.equal(reads,2);
+  assert.equal(first.fingerprint,second.fingerprint);
+  assert.deepEqual(first.required_permissions,['ai.use','contact.read']);
+  const data=first.data as {items:Array<{id:string;path:string}>};
+  assert.equal(data.items[0].id,id);
+  assert.equal(data.items[0].path,`/contacts/${id}`);
+  assert.equal(JSON.stringify(data).includes('private_payload'),false);
+  assert.equal(JSON.stringify(data).includes('as_of'),false);
+});
+
+test('invalid overview filters cannot trigger a work read',async()=>{
+  const setup=harness(all);
+  await assert.rejects(setup.tools.execute('operations_overview',{source:'quote'},id),{code:'VALIDATION_ERROR'});
+  setup.assertUntouched();
+});
+
+test('catalog searches preserve exact identities without sending descriptions or every attribute', () => {
+  const result = catalogSearchResult({ items: [{ id, name: 'Ổ cắm máy tính', model_code: '0007Aa', product_group_id: id, search_match: { field: 'model_code', value: '0007Aa' }, detailed_description: 'Long text'.repeat(5000), attributes: Array(20).fill({ attribute_value: 'not requested' }), sku: 'internal' }], pagination: { total: 1 } }) as { items: Record<string, unknown>[]; pagination: { total: number } };
+  assert.equal(result.items[0].model_code, '0007Aa');
+  assert.equal(result.items[0].id, id);
+  assert.deepEqual(result.items[0].search_match, { field: 'model_code', value: '0007Aa' });
+  assert.equal(result.pagination.total, 1);
+  assert.equal(result.items[0].detailed_description, undefined);
+  assert.equal(result.items[0].attributes, undefined);
+  assert.equal(result.items[0].sku, undefined);
+  assert.ok(JSON.stringify(result).length < 500);
+});
+
+test('CRM discovery sends identities and statuses without unrequested customer messages or contact details',()=>{
+  const data=requestSearchResult({items:[{id,full_name:'QA customer',status:'new',message:'Private request content',email:'private@example.invalid',phone:'0901234567',internal_notes:['private']}],pagination:{total:1}}) as {items:Record<string,unknown>[]};
+  assert.deepEqual(data.items,[{id,full_name:'QA customer',status:'new'}]);
 });
 
 for (const [name] of contract) {

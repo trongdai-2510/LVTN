@@ -5,7 +5,7 @@ import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
 import { RequirePermissions } from '../../common/permissions/permission.decorator';
 import { PermissionGuard } from '../../common/permissions/permission.guard';
-import { AddMediaItemDto, ConfirmMediaItemDto, CreateMediaBatchDto } from './mediaIntakeDto';
+import { AddMediaItemDto, ApplyMediaBatchDto, ConfirmMediaItemDto, CreateMediaBatchDto } from './mediaIntakeDto';
 import { MediaIntakeService } from './mediaIntakeService';
 import { MediaAiQueue } from './mediaAiQueue';
 import { IsUUID } from 'class-validator';
@@ -87,7 +87,7 @@ export class MediaIntakeController {
   @Post(':id/apply')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
-  applyBatch(@Param('id') id: string, @CurrentUser() user: CurrentUserContext | null) {
-    return this.service.applyBatch(id, user);
+  applyBatch(@Param('id') id: string, @CurrentUser() user: CurrentUserContext | null, @Body() body: ApplyMediaBatchDto) {
+    return this.service.applyBatch(id, user, body);
   }
 }

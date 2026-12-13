@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-if (process.env.AI_PROVIDER !== 'mock' || process.env.AI_LIVE_REQUESTS_ENABLED !== 'false' || !/_qa_nia_\d{13}$/.test(process.env.NIA_QA_DATABASE ?? '')) {
-  throw new Error('NIA E2E requires mock AI, locked live mode and an isolated NIA QA database.');
+if (process.env.OPENAI_API_KEY !== 'qa-fixture-key-never-sent' || process.env.AI_PROVIDER !== 'openai' || process.env.AI_LIVE_REQUESTS_ENABLED !== 'true' || !/_qa_nia_\d{13}$/.test(process.env.NIA_QA_DATABASE ?? '')) {
+  throw new Error('NIA E2E requires a test-only HTTP transport, a synthetic key and an isolated NIA QA database.');
 }
 export default defineConfig({
   testDir: './e2e', testMatch: ['accountSecurity.spec.ts','productReporting.spec.ts','operationsReporting.spec.ts','requestProductFilters.spec.ts','editorialOperations.spec.ts','contentOperations.spec.ts','mediaOperations.spec.ts','dashboard.spec.ts','dashboardPriority.spec.ts','importOperations.spec.ts','selectionDictionary.spec.ts','requestReporting.spec.ts','selectionPreviewRestore.spec.ts','productSelection.spec.ts','selectionConfig.spec.ts','importFields.spec.ts','importPreservation.spec.ts','variantBulkAttributes.spec.ts','customerMutations.spec.ts','requestWriteCoordination.spec.ts','productChildRevisions.spec.ts', 'customerSourcePaging.spec.ts', 'customerMatching.spec.ts', 'productComparison.spec.ts', 'operations.spec.ts', 'nia.spec.ts', 'mediaAssistant.spec.ts', 'authBoundary.spec.ts', 'quotecontract.spec.ts', 'productRevisions.spec.ts', 'technicalSpecs.spec.ts', 'productIdentity.spec.ts', 'requestWork.spec.ts', 'productworkspace.spec.ts', 'productsearch.spec.ts', 'admin-export.spec.ts', 'domainimportux.spec.ts', 'role-user-journeys.spec.ts', 'adminsearch.spec.ts'], timeout: 90_000,

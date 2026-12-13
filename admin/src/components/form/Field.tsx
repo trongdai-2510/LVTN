@@ -11,7 +11,6 @@ import {
 export function Field({
   label,
   children,
-  hint,
   readOnly,
   required = false,
   error,
@@ -36,7 +35,6 @@ export function Field({
   const fieldRef = useRef<HTMLDivElement | null>(null);
   const rootControl = isValidElement<FieldControlProps>(children) ? children : null;
   const controlId = htmlFor || rootControl?.props.id || fallbackId;
-  const hintId = `${controlId}-hint`;
   const errorId = `${controlId}-error`;
 
   // A visible field label must also be the accessible name of its control.
@@ -45,7 +43,6 @@ export function Field({
   // explicit ids used by compound controls such as file pickers.
   const renderedChildren = enhanceFirstControl(children, {
     controlId,
-    hintId: hint ? hintId : undefined,
     errorId: error ? errorId : undefined,
     required
   });
@@ -103,11 +100,6 @@ export function Field({
           {error}
         </span>
       ) : null}
-      {hint ? (
-        <span id={hintId} className="mt-1.5 block text-[13px] leading-5 text-muted-foreground">
-          {hint}
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -125,7 +117,6 @@ function enhanceFirstControl(
   children: ReactNode,
   options: {
     controlId: string;
-    hintId?: string;
     errorId?: string;
     required: boolean;
   }
@@ -147,7 +138,6 @@ function enhanceFirstControl(
       enhanced = true;
       const describedBy = joinAriaIds(
         element.props['aria-describedby'],
-        options.hintId,
         options.errorId
       );
       return cloneElement(element, {

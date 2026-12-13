@@ -1,7 +1,9 @@
 'use client';
 import Link from 'next/link';
+import {ProductToolIcon} from '@/features/product-tools/ProductToolIcon';
+import styles from '@/features/product-tools/productTools.module.css';
 import {usePathname} from 'next/navigation';
-import {createContext,useCallback,useContext,useEffect,useId,useRef,useState,type PropsWithChildren} from 'react';
+import {createContext,useCallback,useContext,useEffect,useId,useRef,useState,type PropsWithChildren,type CSSProperties} from 'react';
 import {publicFetcher} from '@/lib/api/public-fetcher';
 import {resolveProductComparison} from '@/lib/api/public-product-comparison';
 import type {PublicProductGroupDetailResponse,PublicProductVariant} from '@/types/contracts/public-product-groups';
@@ -9,20 +11,21 @@ import {changeComparisonReference,comparisonKey,parseComparisonState,COMPARISON_
 import type {ComparisonGroup,ComparisonResult} from './comparison.types';
 
 type Picker={group:ComparisonGroup;variants:PublicProductVariant[];loading:boolean;error:string;replaceKey?:string};
-type ComparisonContext={references:ComparisonReference[];result:ComparisonResult|null;loading:boolean;error:string;notice:string;chooseGroup:(group:ComparisonGroup,replaceKey?:string)=>void;addVariant:(variantId:string)=>void;remove:(key:string)=>void;clear:()=>void;refresh:()=>void;pickerOpen:boolean;setToolPanelOpen:(open:boolean)=>void};
+type ComparisonContext={references:ComparisonReference[];result:ComparisonResult|null;loading:boolean;error:string;notice:string;chooseGroup:(group:ComparisonGroup,replaceKey?:string)=>void;addVariant:(variantId:string,replaceKey?:string)=>void;remove:(key:string)=>void;clear:()=>void;refresh:()=>void;pickerOpen:boolean;setToolPanelOpen:(open:boolean)=>void};
 const Context=createContext<ComparisonContext|null>(null);
 export function ComparisonProvider({children,quoteModalOpen}:{quoteModalOpen:boolean}&PropsWithChildren){
   const path=usePathname(),[references,setReferences]=useState<ComparisonReference[]>([]),[hydrated,setHydrated]=useState(false),[result,setResult]=useState<ComparisonResult|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[refreshVersion,setRefreshVersion]=useState(0);
-  const [picker,setPicker]=useState<Picker|null>(null),[query,setQuery]=useState(''),[expanded,setExpanded]=useState(false),[barHeight,setBarHeight]=useState(80),[toolPanelOpen,setToolPanelOpen]=useState(false);
+  const [picker,setPicker]=useState<Picker|null>(null),[query,setQuery]=useState(''),[barHeight,setBarHeight]=useState(80),[toolPanelOpen,setToolPanelOpen]=useState(false);
   const touched=useRef(false),requestGeneration=useRef(0),pickerRequest=useRef<AbortController|null>(null),opener=useRef<HTMLElement|null>(null),dialog=useRef<HTMLDialogElement>(null),bar=useRef<HTMLDivElement>(null),titleId=useId();
   const currentReferences=useRef(references);currentReferences.current=references;
+  const reserveBarSpace=hydrated&&references.length>0&&!toolPanelOpen&&path!=='/san-pham/so-sanh';
   const showBar=hydrated&&references.length>0&&!quoteModalOpen&&!picker&&!toolPanelOpen&&path!=='/san-pham/so-sanh';
   useEffect(()=>{try{const state=parseComparisonState(sessionStorage.getItem(COMPARISON_STORAGE_KEY));if(!touched.current)setReferences(state.items);if(state.rejected)setNotice('Đã bỏ lựa chọn lưu cũ không hợp lệ.');}catch{setNotice('Trình duyệt chưa cho phép lưu danh sách so sánh trong phiên này.');}setHydrated(true);},[]);
   useEffect(()=>{if(!hydrated)return;try{if(references.length)sessionStorage.setItem(COMPARISON_STORAGE_KEY,JSON.stringify(references));else sessionStorage.removeItem(COMPARISON_STORAGE_KEY);}catch{setNotice('Danh sách hiện dùng được; trình duyệt chưa cho phép lưu khi tải lại.');}},[references,hydrated]);
   useEffect(()=>{
     if(!hydrated)return;const generation=++requestGeneration.current,abort=new AbortController();
     if(!references.length){setResult(null);setLoading(false);setError('');return()=>abort.abort();}
-    setLoading(true);setError('');setResult(null);
+    setLoading(true);setError('');
     void resolveProductComparison(references,AbortSignal.any([abort.signal,AbortSignal.timeout(15000)])).then(next=>{
       if(generation!==requestGeneration.current||abort.signal.aborted)return;
       if(next.unavailable.length){const unavailable=new Set(next.unavailable.map(comparisonKey));setReferences(previous=>previous.filter(item=>!unavailable.has(comparisonKey(item))));setNotice('Một lựa chọn không còn công khai đã được bỏ khỏi danh sách. Hãy chọn lại model phù hợp.');}
@@ -33,7 +36,7 @@ export function ComparisonProvider({children,quoteModalOpen}:{quoteModalOpen:boo
   },[references,hydrated,refreshVersion]);
   const refresh=useCallback(()=>setRefreshVersion(value=>value+1),[]);
   useEffect(()=>{window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh);},[refresh]);
-  useEffect(()=>{if(!showBar||!bar.current)return;const observer=new ResizeObserver(entries=>setBarHeight(entries[0].contentRect.height));observer.observe(bar.current);return()=>observer.disconnect();},[showBar,expanded]);
+  useEffect(()=>{if(!showBar||!bar.current)return;const observer=new ResizeObserver(entries=>setBarHeight(entries[0].target.getBoundingClientRect().height));observer.observe(bar.current);return()=>observer.disconnect();},[showBar]);
   const closePicker=useCallback(()=>{pickerRequest.current?.abort();setPicker(null);setQuery('');},[]);
   useEffect(()=>{
     if(!picker)return;const panel=dialog.current;if(!panel)return;const overflow=document.body.style.overflow;document.body.style.overflow='hidden';if(!panel.open)panel.showModal();
@@ -59,18 +62,22 @@ export function ComparisonProvider({children,quoteModalOpen}:{quoteModalOpen:boo
   function remove(key:string){touched.current=true;setReferences(previous=>previous.filter(item=>comparisonKey(item)!==key));}
   function clear(){touched.current=true;setReferences([]);setNotice('Đã xóa danh sách so sánh.');}
   const availableModels=picker?.variants.filter(variant=>`${variant.model_code??''} ${variant.variant_name}`.toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi')))??[];
-  return <Context.Provider value={{references,result,loading,error,notice,chooseGroup:(group,key)=>void chooseGroup(group,key),addVariant:id=>add({scope:'variant',id}),remove,clear,refresh,pickerOpen:!!picker,setToolPanelOpen}}>
-    <div style={showBar?{paddingBottom:barHeight+24}:undefined}>{children}</div>
+  return <Context.Provider value={{references,result,loading,error,notice,chooseGroup:(group,key)=>void chooseGroup(group,key),addVariant:(id,key)=>add({scope:'variant',id},key),remove,clear,refresh,pickerOpen:!!picker,setToolPanelOpen}}>
+    <div data-comparison-container style={reserveBarSpace?{paddingBottom:barHeight+24,'--comparison-tray-offset':showBar?(barHeight+24)+'px':undefined} as CSSProperties:undefined}>{children}</div>
     <span className="sr-only" role="status" aria-live="polite">{notice}</span>
-    {showBar?<div ref={bar} className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-6xl rounded-xl border border-primary/25 bg-white p-3 shadow-xl sm:inset-x-6" aria-label="Danh sách so sánh">
-      <div className="flex flex-wrap items-center gap-2"><span className="mr-auto text-sm font-semibold text-secondary">So sánh {references.length}/3</span><button type="button" className="min-h-11 px-2 text-sm text-primaryStrong" onClick={()=>setExpanded(!expanded)} aria-expanded={expanded}>{expanded?'Thu gọn':'Xem mã'}</button>{references.length>=2?<Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-3 text-sm font-semibold text-white" href="/san-pham/so-sanh">So sánh ngay</Link>:<span className="px-2 text-xs text-body">Chọn thêm một mã</span>}</div>
-      {notice?<p className="mt-1 text-xs text-primaryStrong">{notice}</p>:null}
-      {expanded?<ul className="mt-2 grid max-h-[40dvh] gap-2 overflow-auto sm:grid-cols-3">{references.map(reference=>{const item=result?.items.find(item=>comparisonKey(item)===comparisonKey(reference));return <li key={comparisonKey(reference)} className="flex min-w-0 items-start gap-2 rounded-lg bg-subtle p-2"><span className="min-w-0 flex-1 break-words text-sm [overflow-wrap:anywhere]">{item?item.model_code??item.name:loading?'Đang kiểm tra lựa chọn…':'Lựa chọn đang chờ tải lại'}</span><button type="button" className="min-h-11 min-w-11 text-sm text-primaryStrong" onClick={()=>remove(comparisonKey(reference))} aria-label={`Xóa ${item?.model_code??item?.name??'lựa chọn'} khỏi so sánh`}>Xóa</button></li>;})}</ul>:null}
+
+    {showBar?<div ref={bar} className={styles.comparisonTray} role="region" aria-label="Danh sách so sánh">
+      <div className={styles.trayContent}>
+        <strong className={styles.trayTitle}>So sánh {references.length}/3</strong>
+        <ul className={styles.trayModels}>{references.map(reference=>{const item=result?.items.find(item=>comparisonKey(item)===comparisonKey(reference));return <li key={comparisonKey(reference)}><span>{item?item.model_code??item.name:loading?'Đang đọc model…':'Model đang chờ tải lại'}</span><button type="button" onClick={()=>remove(comparisonKey(reference))} aria-label={'Xóa '+(item?.model_code??item?.name??'lựa chọn')+' khỏi so sánh'}><ProductToolIcon name="close" size={16}/></button></li>;})}</ul>
+        <div className={styles.trayActions}>{references.length>=2?<Link href="/san-pham/so-sanh">So sánh ngay<ProductToolIcon name="arrow" size={17}/></Link>:<span>Chọn thêm một model</span>}</div>
+      </div>
+
       {error?<p role="alert" className="mt-2 text-sm text-red-700">{error} <button type="button" className="min-h-11 px-2 underline" onClick={refresh}>Thử lại</button></p>:null}
     </div>:null}
-    {picker?<dialog ref={dialog} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();closePicker();}} className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-xl overflow-hidden rounded-t-2xl bg-white p-0 text-secondary backdrop:bg-secondary/45 sm:inset-0 sm:m-auto sm:rounded-2xl" onClick={event=>{if(event.target===event.currentTarget){const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closePicker();}}}>
+    {picker?<dialog ref={dialog} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();closePicker();}} className={styles.modelPicker} onClick={event=>{if(event.target===event.currentTarget){const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closePicker();}}}>
       <div className="flex items-start gap-3 border-b border-borderSoft p-4"><div className="min-w-0 flex-1"><h2 id={titleId} className="text-lg font-semibold">Chọn model để so sánh</h2><p className="mt-1 break-words text-sm [overflow-wrap:anywhere]">{picker.group.name}</p></div><button type="button" className="min-h-11 min-w-11 text-sm text-primaryStrong" onClick={closePicker} aria-label="Đóng chọn model">Đóng</button></div>
-      <div className="max-h-[65dvh] space-y-3 overflow-y-auto p-4">{picker.loading?<p role="status">Đang kiểm tra model công khai…</p>:picker.error?<div role="alert"><p>{picker.error}</p><button type="button" className="min-h-11 text-primaryStrong underline" onClick={()=>void chooseGroup(picker.group,picker.replaceKey)}>Thử lại</button></div>:<><label className="block text-sm">Tìm mã hoặc tên model<input className="mt-1 min-h-11 w-full rounded-lg border border-borderSoft px-3" value={query} maxLength={150} onChange={event=>setQuery(event.target.value)}/></label><ul className="divide-y divide-borderSoft">{availableModels.map(variant=>{const reference={scope:'variant' as const,id:variant.id},selected=references.some(item=>comparisonKey(item)===comparisonKey(reference));return <li key={variant.id}><button type="button" className="flex min-h-11 w-full flex-col items-start gap-1 rounded-lg px-2 py-3 text-left hover:bg-subtle focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>selected?remove(comparisonKey(reference)):add(reference,picker.replaceKey)} aria-pressed={selected}><span className="w-full break-words font-semibold [overflow-wrap:anywhere]">{variant.model_code??variant.variant_name}</span><span className="text-sm text-body">{variant.variant_name}{selected?' · Đã chọn':''}</span></button></li>;})}</ul>{!availableModels.length?<p className="text-sm text-body">Không có model phù hợp từ khóa.</p>:null}</>}{notice?<p role="status" className="text-sm text-primaryStrong">{notice}</p>:null}</div>
+      <div className="max-h-[65dvh] space-y-3 overflow-y-auto p-4">{picker.loading?<p role="status">Đang kiểm tra model công khai…</p>:picker.error?<div role="alert"><p>{picker.error}</p><button type="button" className="min-h-11 text-primaryStrong underline" onClick={()=>void chooseGroup(picker.group,picker.replaceKey)}>Thử lại</button></div>:<><label className="block text-sm">Tìm mã hoặc tên model<input className="mt-1 min-h-11 w-full rounded-lg border border-borderSoft px-3" value={query} maxLength={150} onChange={event=>setQuery(event.target.value)}/></label><ul className="divide-y divide-borderSoft">{availableModels.map(variant=>{const reference={scope:'variant' as const,id:variant.id},selected=references.some(item=>comparisonKey(item)===comparisonKey(reference));return <li key={variant.id}><button type="button" className={styles.modelChoice} onClick={()=>selected?remove(comparisonKey(reference)):add(reference,picker.replaceKey)} aria-pressed={selected}><span className="w-full break-words font-semibold [overflow-wrap:anywhere]">{variant.model_code??variant.variant_name}</span><span className="text-sm text-body">{variant.variant_name}{selected?' · Đã chọn':''}</span><ProductToolIcon name={selected?'check':'plus'} size={18}/></button></li>;})}</ul>{!availableModels.length?<p className="text-sm text-body">Không có model phù hợp từ khóa.</p>:null}</>}{notice?<p role="status" className="text-sm text-primaryStrong">{notice}</p>:null}</div>
     </dialog>:null}
   </Context.Provider>;
 }

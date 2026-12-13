@@ -6,7 +6,7 @@ const api = (process.env.API_BASE_URL || 'http://localhost:4000').replace(/\/$/,
 const adminBase = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
 const admin = adminBase.endsWith('/admin') ? adminBase : `${adminBase}/admin`;
 
-test('dashboard shows metrics and trends before compact work queues', async ({ page, request, browser }, testInfo) => {
+test('dashboard separates work queues from metrics and reports', async ({ page, request, browser }, testInfo) => {
   test.setTimeout(180000);
   const data = await getQaAuth(request, api);
 
@@ -23,6 +23,9 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
 
   await page.setViewportSize({ width: 1920, height: 1000 });
   await page.goto(`${admin}/dashboard`);
+  await expect(page.getByRole('button', { name: 'Tổng quan', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-dashboard-analytics="true"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Báo cáo chi tiết', exact: true }).click();
   await expect(page.getByText('Phân tích liên hệ và báo giá',{exact:true})).toBeVisible();
   await expect(page.getByRole('region',{name:'Báo cáo xử lý liên hệ và báo giá',exact:true})).toHaveCount(0);
   const analyticsSection = page.locator('[data-dashboard-analytics="true"]');
@@ -78,11 +81,14 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
   const requests = page.locator('[data-dashboard-requests="true"]');
   const metrics = page.getByRole('region', { name: 'Số liệu tổng quan' });
   await expect(metrics).toContainText('Lượt xem trang');
-  await expect(metrics).toContainText('Yêu cầu mới');
+  await expect(metrics).toContainText('Sản phẩm công khai');
   await expect(metrics.locator('.animate-pulse')).toHaveCount(0);
-  const clearWork = await requests.count() === 0;
   expect((await metrics.boundingBox())!.y).toBeLessThan((await analyticsSection.boundingBox())!.y);
   expect((await analyticsSection.boundingBox())!.y).toBeLessThan((await traffic.boundingBox())!.y);
+  await expect(requests).toHaveCount(0);
+  await expect(operations).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tổng quan', exact: true }).click();
+  const clearWork = await requests.count() === 0;
   if (clearWork) {
     await expect(requests).toHaveCount(0);
     await expect(operations).toHaveCount(0);
@@ -91,8 +97,6 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
     await expect(page.getByRole('link', { name: /Sản phẩm chờ duyệt/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Trang nội dung chờ duyệt/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Lô nhập đang xử lý/ })).toBeVisible();
-    expect((await analyticsSection.boundingBox())!.y).toBeLessThan((await requests.boundingBox())!.y);
-    expect((await analyticsSection.boundingBox())!.y).toBeLessThan((await operations.boundingBox())!.y);
     await expect(requests.getByRole('heading', { name: 'Yêu cầu cần theo dõi' })).toBeVisible();
     await expect(requests.locator('.animate-pulse')).toHaveCount(0);
     expect(await requests.locator('li').count()).toBeLessThanOrEqual(2);
@@ -120,6 +124,8 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
       }
     }
   }
+  await page.getByRole('button', { name: 'Báo cáo chi tiết', exact: true }).click();
+  await expect(chart.locator('svg[role="img"]')).toBeVisible();
   expect(await traffic.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   const accessibility = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(accessibility.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
@@ -132,10 +138,6 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
   expect(trafficBox).not.toBeNull();
   expect((await chart.locator('svg[role="img"]').boundingBox())!.height).toBeGreaterThanOrEqual(200);
   expect((await metrics.boundingBox())!.y).toBeLessThan((await analyticsSection.boundingBox())!.y);
-  if (!clearWork) {
-    expect((await analyticsSection.boundingBox())!.y).toBeLessThan((await requests.boundingBox())!.y);
-    expect((await requests.boundingBox())!.y).toBeLessThan((await operations.boundingBox())!.y);
-  }
   expect((await analyticsSection.boundingBox())!.y).toBeLessThan(trafficBox!.y);
   expect(trafficBox!.y).toBeLessThan((await products.boundingBox())!.y);
   await expect(chart.locator('svg[role="img"]')).toBeVisible();
@@ -245,6 +247,7 @@ test('dashboard shows metrics and trends before compact work queues', async ({ p
     window.sessionStorage.setItem('song-thanh-admin-auth', JSON.stringify(state));
   }, sessionState);
   await touchPage.goto(`${admin}/dashboard`);
+  await touchPage.getByRole('button', { name: 'Báo cáo chi tiết', exact: true }).click();
   const touchChart = touchPage.locator('[data-dashboard-chart="true"]');
   const touchSvg = touchChart.locator('svg[role="img"]');
   await expect(touchSvg).toBeVisible();

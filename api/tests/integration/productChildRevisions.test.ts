@@ -15,8 +15,8 @@ import {ProductRevisionService} from '../../src/modules/product-group/productRev
 import {revisionBlockedSql} from '../../src/modules/product-group/productRevisionSql';
 test('B5 published child edits retain the approved model and raw data while awaiting review', async (suite) => {
     assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-    assert.equal(process.env.AI_PROVIDER, 'mock');
-    assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+    assert.equal(process.env.AI_PROVIDER, 'openai');
+    assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
     const db = knex(createDatabaseConfig());
     class Rollback extends Error {
     }

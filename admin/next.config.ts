@@ -40,7 +40,7 @@ function buildContentSecurityPolicy() {
     `img-src 'self' data: blob: https:${localDevelopmentSources}${browserApiOrigin ? ` ${browserApiOrigin}` : ''}`,
     "font-src 'self' data:",
     `connect-src 'self' https: wss:${localDevelopmentConnections}${browserApiOrigin ? ` ${browserApiOrigin}` : ''}`,
-    `frame-src 'self' https:${localDevelopmentSources}${publicFrameSource ? ` ${publicFrameSource}` : ''}`
+    `frame-src 'self' blob: https:${localDevelopmentSources}${publicFrameSource ? ` ${publicFrameSource}` : ''}`
   ];
 
   return directives.join('; ');

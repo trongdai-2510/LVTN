@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 
 import { MessageIcon, PhoneIcon, RequestListIcon } from '@/components/ui/ContactIcons';
 import { SocialBrandIcon } from '@/components/ui/SocialBrandIcons';
@@ -127,8 +128,10 @@ function FloatingActionButton({
 }
 
 export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
+  const pathname = usePathname();
   const { is_quote_modal_open, openQuoteRequest, quote_request_count } = useSiteShell();
   const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => setIsOpen(false), [pathname]);
   const [footerVisible, setFooterVisible] = useState(false);
   const panelId = useId();
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -212,7 +215,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
     };
   }, [isOpen]);
 
-  if (actions.length === 0) return null;
+  if (actions.length === 0 || pathname === '/san-pham/ho-tro-lua-chon' || pathname === '/san-pham/so-sanh') return null;
 
   function closePanel(restoreFocus = false) {
     setIsOpen(false);
@@ -221,7 +224,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
 
   return (
     <div className={is_quote_modal_open || footerVisible ? 'hidden' : ''} ref={dockRef}>
-      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 w-[calc(100vw-2rem)] max-w-[300px]">
+      <div style={{bottom:"calc(max(1rem, env(safe-area-inset-bottom)) + var(--comparison-tray-offset, 0px))"}} className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 w-[calc(100vw-2rem)] max-w-[300px]">
         <div
           ref={panelRef}
           id={panelId}
@@ -229,7 +232,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
           aria-label="Kênh liên hệ Song Thanh"
           data-floating-contact-panel="true"
           data-floating-contact-style="speed-dial"
-          className={`${isOpen ? 'contact-dial-enter flex' : 'hidden'} mb-2 max-h-[calc(100dvh-6rem)] flex-col items-end gap-2 overflow-y-auto pb-1`}
+          className={`pointer-events-auto ${isOpen ? 'contact-dial-enter flex' : 'hidden'} mb-2 max-h-[calc(100dvh-6rem)] flex-col items-end gap-2 overflow-y-auto pb-1`}
         >
           {hotlineActions.length > 0 ? (
             <div className="flex w-full flex-col items-end gap-2" data-floating-contact-primary="true">
@@ -256,7 +259,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
           aria-label={isOpen ? 'Đóng liên hệ Song Thanh' : quote_request_count > 0
             ? `Liên hệ Song Thanh, ${quote_request_count} sản phẩm trong danh sách yêu cầu`
             : 'Liên hệ Song Thanh'}
-          className="ml-auto flex h-14 w-14 items-center justify-center rounded-full transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none"
+          className="pointer-events-auto ml-auto flex h-14 w-14 items-center justify-center rounded-full transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none"
           onClick={(event) => {
             if (!isOpen) openWithKeyboardRef.current = event.detail === 0;
             setIsOpen((current) => !current);

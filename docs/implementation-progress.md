@@ -1,3 +1,7 @@
+## NIA agent — 13/12/2026
+
+Đã triển khai provider thật, checkpoint có lease, pause/resume, ngân sách, ghi nhớ cá nhân và proposal Import/media/content. Nghiệm thu có phạm vi đạt: 766 unit API, 38 NIA integration, 8 nghiệp vụ mới, 93 hồi quy nghiệp vụ, 63 unit frontend, 18 E2E liên quan và builds API/Admin/public; giao diện riêng 31 ca đạt. Đã backup và áp dụng duy nhất migration agent 23 vào DB local, dữ liệu cũ giữ nguyên. Không restart live hoặc deploy. Xem [checkpoint và giới hạn](nia-agent-upgrade.md). Nghiệm thu APIVN đã dùng hết 3 lượt/698 token, lượt tiếp nối chưa đạt trích dẫn nguồn; không công nhận live đầy đủ hay toàn bộ 115 E2E trong đợt này. Các ghi chép mock/false bên dưới là mốc lịch sử, không phải cấu hình vận hành hiện tại.
+
 # Tiến độ triển khai — 05/12/2026
 
 Đặc tả tham chiếu: `D:/PROMPT_CODEX_LVTN_5_NHANH_CHI_TIET_2026-11-20.md`.

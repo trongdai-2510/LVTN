@@ -9,7 +9,7 @@ import {OperationsSla} from '../../src/modules/operations/operationsSla';
 import {appendRequestEvent} from '../../src/modules/request-work/requestEvents';
 
 test('SLA persists calendar deadlines, bounded cadence and resolution independently of inbox read state',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),sla=new OperationsSla({db} as unknown as KnexService),source=randomUUID(),ruleId=randomUUID();
   const calendar={timezone:'Asia/Ho_Chi_Minh',weekdays:[1,2,3,4,5],intervals:[{start:'08:00',end:'17:00'}],holidays:[]};
   const rule={name:'QA calendar policy',source_module:'contact',enabled:true,statuses:['new','in_progress'],anchor:'created',duration_minutes:30,calendar,pause_on_waiting_customer:true,reminder_minutes:60,priority:'action_required',escalation_after_minutes:null,escalation_recipient_ids:[]};

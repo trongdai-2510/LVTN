@@ -515,11 +515,6 @@ function ProductBusinessListContent({ kind }: { kind: BusinessKind }) {
             <h1 className="text-[20px] font-semibold leading-7 tracking-tight text-text">
               {config.title}
             </h1>
-            {config.subtitle ? (
-              <p className="mt-1 max-w-3xl text-sm text-[#444653]">
-                {config.subtitle}
-              </p>
-            ) : null}
           </div>
         </div>
         <div className={cn(
@@ -528,6 +523,7 @@ function ProductBusinessListContent({ kind }: { kind: BusinessKind }) {
             ? 'grid w-full grid-cols-2 md:flex md:w-auto md:flex-wrap md:justify-end'
             : 'flex flex-wrap justify-end'
         )}>
+          {kind === 'productGroup' && canPrivilegedWorkflow && canUpdate && <LinkButton href="/product-revisions" variant="secondary">Công bố bản sửa</LinkButton>}
           {kind === 'productVariant' ? (
             <>
               {canCreate ? (

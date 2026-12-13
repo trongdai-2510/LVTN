@@ -1,5 +1,4 @@
 'use client';
-import {ReportRequestList} from './ReportRequestList';
 import {useEffect,useRef,useState} from 'react';
 import {useAuthState} from '@/features/auth/useAuthState';
 import {apiClient} from '@/lib/api-client';
@@ -8,64 +7,93 @@ import {Input} from '@/components/ui/Input';
 import {Select} from '@/components/ui/Select';
 import {Field} from '@/components/form/Field';
 import {ErrorMessagePanel} from '@/components/ui/ErrorMessagePanel';
+import {ReportRequestList} from './ReportRequestList';
 import {RequestProductFilters,type ProductReportFilters} from './RequestProductFilters';
+import {reportNumber as count,reportDate,reportDuration,reportPeriod} from './reportPresentation';
+import styles from './reports.module.css';
 
 type Source='contact'|'quote';
-interface Timing{average_minutes:number|null;measured:number;missing:number;}
-interface Report{capabilities:Source[];assignee_options:Array<{id:number;name:string}>;assignee_options_truncated:boolean;range:{from:string;to:string;timezone:string};as_of:string;modules:Array<{source:Source;total:number;statuses:Record<string,number>;timings:Record<string,Timing>}>;series:Array<{day:string;contact:number;quote:number}>;items:Array<{id:string;source:Source;title:string;status:string;assignee_name:string|null;created_at:string;first_assignment_at:string|null;first_handling_at:string|null;first_completion_at:string|null;route:string}>;pagination:{page:number;page_size:number;total:number};definitions:Record<string,string>;}
-interface Filters extends ProductReportFilters{from:string;to:string;source:string;status:string;assigned_to:string;deleted_scope:string;}
-const sourceName={contact:'Liên hệ / tư vấn',quote:'Yêu cầu báo giá'},statusName:Record<string,string>={new:'Mới',in_progress:'Đang xử lý',done:'Đã hoàn tất xử lý',spam:'Spam',invalid:'Không hợp lệ'};
-const timingName:Record<string,string>={assignment:'Đến phân công đầu tiên',first_handling:'Đến xử lý đầu tiên đã ghi',completion:'Đến hoàn tất đầu tiên'};
-const count=(value:number)=>new Intl.NumberFormat('vi-VN').format(value);
-const instant=(value:string|null)=>value?new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date(value)):'Chưa có mốc đã ghi';
-function defaults():Filters{const to=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return{from:new Date(Date.parse(to+'T00:00:00Z')-29*86400000).toISOString().slice(0,10),to,source:'',status:'',assigned_to:'',deleted_scope:'active',product_group_id:'',brand_id:'',category_id:''};}
-export function DashboardRequestReport(){const auth=useAuthState();if(!auth.permissions.some(code=>['contact.read','quote.read'].includes(code)))return null;return <ReportDisclosure key={auth.user?.id} permissions={auth.permissions}/>;}
-function ReportDisclosure({permissions}:{permissions:string[]}){
-  const [opened,setOpened]=useState(0);
-  return <details className="min-w-0 overflow-hidden rounded-lg border border-border bg-panel" onToggle={event=>{if(event.currentTarget.open)setOpened(value=>value+1);}}>
-    <summary className="min-h-11 cursor-pointer px-4 py-4 text-sm sm:px-5"><span className="font-semibold">Phân tích liên hệ và báo giá</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Xem trạng thái, thời gian xử lý và danh sách theo bộ lọc.</span></summary>
-    {opened>0&&<ReportPanel key={[...permissions].sort().join(',')} permissions={permissions} refreshKey={opened}/>}
-  </details>;
+interface Timing{average_minutes:number|null;measured:number;missing:number}
+interface Report{capabilities:Source[];assignee_options:Array<{id:number;name:string}>;assignee_options_truncated:boolean;range:{from:string;to:string;timezone:string};as_of:string;modules:Array<{source:Source;total:number;statuses:Record<string,number>;timings:Record<string,Timing>}>;series:Array<{day:string;contact:number;quote:number}>;items:Array<{id:string;source:Source;title:string;status:string;assignee_name:string|null;created_at:string;first_assignment_at:string|null;first_handling_at:string|null;first_completion_at:string|null;route:string}>;pagination:{page:number;page_size:number;total:number};definitions:Record<string,string>}
+interface Filters extends ProductReportFilters{from:string;to:string;source:string;status:string;assigned_to:string;deleted_scope:string}
+const sourceName={contact:'Liên hệ / tư vấn',quote:'Yêu cầu báo giá'};
+const statusName:Record<string,string>={new:'Mới',in_progress:'Đang xử lý',done:'Đã hoàn tất xử lý',spam:'Spam',invalid:'Không hợp lệ'};
+const statusColors:Record<string,string>={new:'#64748b',in_progress:'#145f9f',done:'#32815a',spam:'#a8b2bf',invalid:'#be8143'};
+const timingName:Record<string,string>={assignment:'Phân công lần đầu',first_handling:'Bắt đầu xử lý',completion:'Hoàn tất xử lý'};
+function defaults():Filters{return{...reportPeriod(),source:'',status:'',assigned_to:'',deleted_scope:'active',product_group_id:'',brand_id:'',category_id:''};}
+
+export function DashboardRequestReport({refreshKey=0}:{refreshKey?:number}){
+ const auth=useAuthState();
+ if(!auth.permissions.some(code=>['contact.read','quote.read'].includes(code)))return null;
+ return <ReportPanel key={`${auth.user?.id}:${auth.permissions.slice().sort().join('|')}`} permissions={auth.permissions} refreshKey={refreshKey}/>;
 }
 function ReportPanel({permissions,refreshKey}:{permissions:string[];refreshKey:number}){
-  const [draft,setDraft]=useState<Filters>(defaults),[applied,setApplied]=useState<Filters>(defaults),[page,setPage]=useState(1),[retry,setRetry]=useState(0),[data,setData]=useState<Report|null>(null),[options,setOptions]=useState<Report['assignee_options']>([]),[loading,setLoading]=useState(true),[error,setError]=useState<unknown>(null),generation=useRef(0);
-  useEffect(()=>{const version=++generation.current;setLoading(true);setData(null);setError(null);const query=new URLSearchParams({page:String(page)});for(const[key,value]of Object.entries(applied))if(value)query.set(key,value);apiClient.get<Report>(`/song-thanh/dashboard/requests-report?${query}`).then(result=>{if(version!==generation.current)return;setData(result);setOptions(result.assignee_options);}).catch(cause=>{if(version===generation.current)setError(cause);}).finally(()=>{if(version===generation.current)setLoading(false);});return()=>{generation.current++;};},[applied,page,retry,refreshKey]);
-  function filter(key:keyof Filters,value:string){setDraft(current=>({...current,[key]:value}));}
-  const productSelected=Boolean(draft.product_group_id||draft.brand_id||draft.category_id);
-  function drill(source:Source,status:string){const next={...applied,source,status};setDraft(next);setApplied(next);setPage(1);}
-  return <section className="min-w-0 border-t border-border p-4 sm:p-5" aria-label="Báo cáo xử lý liên hệ và báo giá">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Xử lý liên hệ và báo giá</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Theo dõi yêu cầu thực tế và những mốc đã ghi nhận. Hoàn tất xử lý không đồng nghĩa đã bán hàng.</p></div><Button type="button" variant="secondary" disabled={loading} onClick={()=>setRetry(value=>value+1)}>Làm mới báo cáo</Button></div>
-    <form aria-label="Bộ lọc báo cáo yêu cầu" className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event=>{event.preventDefault();setApplied({...draft});setPage(1);}}>
-      <Field label="Từ ngày tạo"><Input type="date" required value={draft.from} onChange={event=>filter('from',event.target.value)}/></Field><Field label="Đến ngày tạo"><Input type="date" required value={draft.to} onChange={event=>filter('to',event.target.value)}/></Field>
-      <Field label="Nguồn báo cáo"><Select value={draft.source} onChange={event=>filter('source',event.target.value)}><option value="" disabled={productSelected}>Tất cả nguồn được phép</option>{(['contact','quote']as const).filter(source=>permissions.includes(`${source}.read`)).map(source=><option key={source} value={source} disabled={source==='contact'&&productSelected}>{sourceName[source]}</option>)}</Select></Field>
-      <Field label="Trạng thái hiện tại"><Select value={draft.status} onChange={event=>filter('status',event.target.value)}><option value="">Tất cả trạng thái</option>{Object.entries(statusName).map(([value,label])=><option key={value} value={value}>{label}</option>)}</Select></Field>
-      <Field label="Người phụ trách hiện tại"><Select value={draft.assigned_to} onChange={event=>filter('assigned_to',event.target.value)}><option value="">Tất cả người phụ trách</option>{options.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}</Select></Field>
-      <Field label="Phạm vi lưu trữ"><Select value={draft.deleted_scope} onChange={event=>filter('deleted_scope',event.target.value)}><option value="active">Chưa lưu trữ</option><option value="deleted">Đã lưu trữ</option><option value="all">Cả hai</option></Select></Field>
-      <RequestProductFilters value={draft} permissions={permissions} onChange={(key,id)=>setDraft(current=>({...current,[key]:id,...(id?{source:'quote'}:{})}))}/>
-      <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3"><Button type="submit" disabled={loading}>{loading?'Đang tổng hợp…':'Áp dụng bộ lọc'}</Button><Button type="button" variant="ghost" disabled={loading} onClick={()=>{const next=defaults();setDraft(next);setApplied(next);setPage(1);}}>Về 30 ngày gần nhất</Button></div>
-    </form>
-    {loading&&<p role="status" className="mt-4 text-sm text-muted-foreground">Đang tổng hợp từ nguồn được cấp quyền…</p>}{Boolean(error)&&<div className="mt-4"><ErrorMessagePanel error={error} compact revealOnMount={false}/></div>}
-    {data&&<div className="mt-5 space-y-5"><p className="text-xs leading-5 text-muted-foreground">Ngày tạo từ {data.range.from} đến {data.range.to} · Giờ Việt Nam · Đọc lúc {instant(data.as_of)}. Trạng thái/người phụ trách là hiện tại.</p>
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">{data.modules.map(module=><section key={module.source} aria-label={`Tổng hợp ${sourceName[module.source]}`} className="min-w-0 rounded-md border border-border p-4"><h3 className="text-sm font-semibold">{sourceName[module.source]}</h3><p className="mt-2 text-3xl font-semibold tabular-nums">{count(module.total)} <span className="text-sm font-normal text-muted-foreground">yêu cầu</span></p><div className="mt-3 flex flex-wrap gap-2">{Object.entries(statusName).map(([status,label])=><button type="button" key={status} onClick={()=>drill(module.source,status)} className="min-h-11 rounded-sm border border-border px-3 py-2 text-left text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">{label}: <strong>{count(module.statuses[status]??0)}</strong></button>)}</div><dl className="mt-4 divide-y divide-border">{Object.entries(timingName).map(([key,label])=>{const timing=module.timings[key];return <div key={key} className="py-3"><dt className="text-sm font-medium">{label}</dt><dd className="mt-1 text-sm">{timing.average_minutes===null?'Dữ liệu chưa đủ để tính':`${count(timing.average_minutes)} phút trung bình`}<span className="mt-1 block text-xs text-muted-foreground">{count(timing.measured)} yêu cầu có mốc · {count(timing.missing)} yêu cầu thiếu mốc trong phạm vi quyền</span></dd></div>;})}</dl></section>)}</div>
-      {!data.modules.length&&<p className="text-sm text-muted-foreground">Bạn chưa có quyền đọc nguồn phù hợp cho bộ lọc này.</p>}
-      <DailySeries data={data}/>
-      <ReportRequestList data={data} loading={loading} onPage={setPage}/>
-      {data.assignee_options_truncated&&<p className="text-xs text-warning">Danh sách người phụ trách vượt giới hạn hiển thị; thu hẹp ngày hoặc nguồn báo cáo để chọn đầy đủ hơn.</p>}
-      <details className="rounded-sm border border-border p-3 text-sm"><summary className="cursor-pointer font-medium">Cách tính và giới hạn số liệu</summary><div className="mt-3 space-y-2 text-xs leading-5 text-muted-foreground">{Object.values(data.definitions).map(text=><p key={text}>{text}</p>)}</div></details>
-    </div>}
-  </section>;
+ const[draft,setDraft]=useState<Filters>(defaults),[applied,setApplied]=useState<Filters>(defaults),[page,setPage]=useState(1),[retry,setRetry]=useState(0),[data,setData]=useState<Report|null>(null),[options,setOptions]=useState<Report['assignee_options']>([]),[loading,setLoading]=useState(true),[error,setError]=useState<unknown>(null),[listOpen,setListOpen]=useState(false);
+ const generation=useRef(0),list=useRef<HTMLDetailsElement>(null);
+ useEffect(()=>{
+  const version=++generation.current;setLoading(true);setData(null);setError(null);
+  const query=new URLSearchParams({page:String(page)});for(const[key,value]of Object.entries(applied))if(value)query.set(key,value);
+  void apiClient.get<Report>(`/song-thanh/dashboard/requests-report?${query}`).then(result=>{if(version===generation.current){setData(result);setOptions(result.assignee_options);}}).catch(cause=>{if(version===generation.current)setError(cause);}).finally(()=>{if(version===generation.current)setLoading(false);});
+  return()=>{generation.current++;};
+ },[applied,page,retry,refreshKey]);
+ useEffect(()=>{if(data&&listOpen)list.current?.scrollIntoView({block:'start'});},[data,listOpen]);
+ function filter(key:keyof Filters,value:string){setDraft(current=>({...current,[key]:value}));}
+ function apply(next:Filters){setApplied(next);setDraft(next);setPage(1);}
+ function drill(source:Source|'',status:string){apply({...applied,source,status});setListOpen(true);}
+ const productSelected=Boolean(draft.product_group_id||draft.brand_id||draft.category_id);
+ const total=data?.modules.reduce((sum,module)=>sum+module.total,0)??0;
+ const statusTotal=(status:string)=>data?.modules.reduce((sum,module)=>sum+(module.statuses[status]??0),0)??0;
+ const states=[{key:'',label:'Tổng yêu cầu',value:total},{key:'new',label:'Chờ tiếp nhận',value:statusTotal('new')},{key:'in_progress',label:'Đang xử lý',value:statusTotal('in_progress')},{key:'done',label:'Đã xử lý',value:statusTotal('done')}];
+ return <section className={styles.panel} aria-label="Báo cáo xử lý liên hệ và báo giá">
+  <header className={styles.header}><div><h2>Liên hệ &amp; báo giá</h2><p>Yêu cầu tạo trong kỳ · trạng thái xử lý hiện tại</p></div><Button type="button" variant="secondary" disabled={loading} onClick={()=>setRetry(value=>value+1)}>Làm mới báo cáo</Button></header>
+  {data&&<>
+   <div className={styles.meta}><span>{reportDate(data.range.from)} – {reportDate(data.range.to)}{applied.source?` · ${sourceName[applied.source as Source]}`:''}{applied.status?` · ${statusName[applied.status]}`:''} · {applied.deleted_scope==='active'?'Chưa lưu trữ':applied.deleted_scope==='deleted'?'Đã lưu trữ':'Gồm đã lưu trữ'}</span>{Boolean(applied.status||applied.source||applied.assigned_to||applied.product_group_id||applied.brand_id||applied.category_id)&&<button type="button" onClick={()=>apply({...defaults(),from:applied.from,to:applied.to})}>Xóa điều kiện lọc</button>}</div>
+   <div className={styles.metrics} aria-label="Số chính của yêu cầu">{states.map(state=><button type="button" key={state.key} className={styles.metric} onClick={()=>drill(applied.source as Source|'',state.key)}><span>{state.label}</span><strong>{count(state.value)}</strong><small>Xem yêu cầu</small></button>)}</div>
+  </>}
+  <div className={styles.presets} aria-label="Chọn kỳ báo cáo yêu cầu">{[7,30,90].map(days=><button type="button" key={days} disabled={loading} aria-pressed={applied.from===reportPeriod(days).from&&applied.to===reportPeriod(days).to} onClick={()=>apply({...applied,...reportPeriod(days)})}>{days} ngày</button>)}</div>
+  <details className={styles.filterDisclosure}><summary>Chọn khoảng ngày và bộ lọc</summary>
+  <form className={styles.filterBar} aria-label="Bộ lọc báo cáo yêu cầu" onSubmit={event=>{event.preventDefault();apply({...draft});}}>
+   <Field label="Từ ngày tạo"><Input type="date" required max={draft.to} value={draft.from} onChange={event=>filter('from',event.target.value)}/></Field>
+   <Field label="Đến ngày tạo"><Input type="date" required min={draft.from} value={draft.to} onChange={event=>filter('to',event.target.value)}/></Field>
+   <Button type="submit" disabled={loading}>{loading?'Đang tổng hợp…':'Áp dụng bộ lọc'}</Button>
+   <details className={styles.advanced}><summary>Lọc nguồn, trạng thái và người phụ trách</summary><div className={styles.advancedGrid}>
+    <Field label="Nguồn báo cáo"><Select value={draft.source} onChange={event=>filter('source',event.target.value)}><option value="" disabled={productSelected}>Tất cả nguồn được phép</option>{(['contact','quote']as const).filter(source=>permissions.includes(`${source}.read`)).map(source=><option key={source} value={source} disabled={source==='contact'&&productSelected}>{sourceName[source]}</option>)}</Select></Field>
+    <Field label="Trạng thái hiện tại"><Select value={draft.status} onChange={event=>filter('status',event.target.value)}><option value="">Tất cả trạng thái</option>{Object.entries(statusName).map(([value,label])=><option key={value} value={value}>{label}</option>)}</Select></Field>
+    <Field label="Người phụ trách hiện tại"><Select value={draft.assigned_to} onChange={event=>filter('assigned_to',event.target.value)}><option value="">Tất cả người phụ trách</option>{options.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}</Select></Field>
+    <Field label="Phạm vi lưu trữ"><Select value={draft.deleted_scope} onChange={event=>filter('deleted_scope',event.target.value)}><option value="active">Chưa lưu trữ</option><option value="deleted">Đã lưu trữ</option><option value="all">Cả hai</option></Select></Field>
+    <RequestProductFilters value={draft} permissions={permissions} onChange={(key,id)=>setDraft(current=>({...current,[key]:id,...(id?{source:'quote'}:{})}))}/>
+   </div></details>
+  </form>
+  </details>
+  {loading&&<p role="status" className={styles.empty}>Đang tổng hợp yêu cầu…</p>}
+  {Boolean(error)&&<ErrorMessagePanel error={error} compact revealOnMount={false}/>}
+  {data&&<>
+   {statusTotal('spam')+statusTotal('invalid')>0&&<p className={styles.countNote}>Tổng yêu cầu gồm {count(statusTotal('spam')+statusTotal('invalid'))} spam / không hợp lệ.</p>}
+   <div className={styles.insight}><p><strong>{count(statusTotal('new'))}</strong> yêu cầu chưa tiếp nhận · <strong>{count(statusTotal('in_progress'))}</strong> đang xử lý</p><button type="button" onClick={()=>drill(applied.source as Source|'','new')}>Xem việc chờ tiếp nhận →</button></div>
+   <div className={styles.visualGrid}>
+    <DailySeries data={data}/>
+    <section className={styles.surface} aria-label="Phân bố trạng thái yêu cầu"><h3>Đang ở bước nào?</h3><p>{count(total)} yêu cầu trong bộ lọc hiện tại</p><div className={styles.stack} aria-hidden="true">{Object.keys(statusName).map(status=><span key={status} style={{width:`${total?statusTotal(status)/total*100:0}%`,background:statusColors[status]}}/>)}</div><div className={styles.distribution}>{Object.entries(statusName).map(([status,label])=><div key={status}><button type="button" onClick={()=>drill(applied.source as Source|'',status)}>{label}</button><strong>{count(statusTotal(status))}</strong><small>{total?Math.round(statusTotal(status)/total*100):0}%</small></div>)}</div></section>
+   </div>
+   <section className={styles.tableSurface} aria-label="So sánh nguồn yêu cầu"><header className={styles.tableHeading}><h3>Liên hệ và báo giá</h3></header><div className={styles.tableScroll} tabIndex={0} aria-label="Bảng yêu cầu theo nguồn"><table className={styles.table}><thead><tr><th>Nguồn</th><th className={styles.numeric}>Tổng yêu cầu</th><th className={styles.numeric}>Chờ tiếp nhận</th><th className={styles.numeric}>Đang xử lý</th><th className={styles.numeric}>Đã xử lý</th></tr></thead><tbody>{data.modules.map(module=><tr key={module.source}><td><button type="button" onClick={()=>drill(module.source,'')}>{sourceName[module.source]}</button></td><td className={styles.numeric}>{count(module.total)}</td>{['new','in_progress','done'].map(status=><td key={status} className={styles.numeric}><button type="button" aria-label={`${sourceName[module.source]} · ${statusName[status]}: ${module.statuses[status]??0}`} onClick={()=>drill(module.source,status)}>{count(module.statuses[status]??0)}</button></td>)}</tr>)}</tbody></table></div></section>
+   <details ref={list} open={listOpen} onToggle={event=>setListOpen(event.currentTarget.open)} className={styles.disclosure}><summary>Xem {count(data.pagination.total)} yêu cầu trong báo cáo</summary><ReportRequestList data={data} loading={loading} onPage={setPage}/></details>
+   <details className={styles.disclosure}><summary>Thời gian phân công và xử lý</summary>{data.modules.map(module=><section key={module.source} className={styles.surface} aria-label={`Tổng hợp ${sourceName[module.source]}`}><h3>{sourceName[module.source]} · {count(module.total)} yêu cầu</h3><p>Trung bình từ lúc tạo đến mốc đầu tiên đã ghi nhận.</p><dl className={styles.timings}>{Object.entries(timingName).map(([key,label])=>{const timing=module.timings[key];return <div key={key}><dt>{label}</dt><dd>{reportDuration(timing.average_minutes)}<p>{count(timing.measured)} yêu cầu có mốc · {count(timing.missing)} chưa có mốc</p></dd></div>;})}</dl></section>)}</details>
+   {data.assignee_options_truncated&&<p className={styles.empty}>Danh sách người phụ trách còn thiếu. Thu hẹp kỳ báo cáo để xem đầy đủ.</p>}
+   <details className={styles.disclosure}><summary>Cách tính và thời điểm cập nhật</summary><div className={styles.definitions}><p>Cập nhật {new Date(data.as_of).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · Giờ Việt Nam.</p>{Object.values(data.definitions).map(text=><p key={text}>{text}</p>)}</div></details>
+  </>}
+ </section>;
 }
 function DailySeries({data}:{data:Report}){
-  const sources=data.modules.map(module=>module.source),max=Math.max(1,...data.series.flatMap(row=>sources.map(source=>row[source]))),colors={contact:'#145f9f',quote:'#b45c11'},width=600,height=130;
-  if(!sources.length)return null;
-  if(data.series.length===1)return <section aria-label="Yêu cầu theo ngày tạo" className="min-w-0 rounded-md border border-border p-3">
-    <h3 className="text-sm font-semibold">Yêu cầu ngày {data.range.from}</h3>
-    <dl className="mt-3 space-y-3">{sources.map(source=><div key={source} className="relative flex justify-between gap-3 pb-4 text-xs">
-      <dt>{sourceName[source]}</dt>
-      <dd className="font-semibold tabular-nums">{count(data.series[0][source])} yêu cầu
-        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-2 overflow-hidden rounded-sm bg-muted"><div className="h-full rounded-sm" style={{background:colors[source],width:`${data.series[0][source]/max*100}%`}}/></div>
-      </dd>
-    </div>)}</dl>
-  </section>;
-  return <section aria-label="Yêu cầu theo ngày tạo" className="min-w-0 rounded-md border border-border p-3"><h3 className="text-sm font-semibold">Yêu cầu theo ngày tạo</h3><div className="mt-2 flex flex-wrap gap-4 text-xs">{sources.map(source=><span key={source} className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2 w-4 rounded-sm" style={{background:colors[source]}}/>{sourceName[source]}</span>)}</div><svg viewBox={`0 0 ${width+40} ${height+40}`} role="img" aria-label={`Số yêu cầu mỗi ngày, thang từ 0 đến ${max}; bảng dữ liệu ở bên dưới.`} className="mt-3 w-full"><line x1="30" y1={height+10} x2={width+30} y2={height+10} stroke="#dce3ea"/><text x="0" y="18" fontSize="11" fill="#64748b">{max}</text><text x="8" y={height+10} fontSize="11" fill="#64748b">0</text>{sources.map(source=><polyline key={source} fill="none" stroke={colors[source]} strokeWidth="2" points={data.series.map((row,index)=>`${30+index*width/Math.max(1,data.series.length-1)},${height+10-row[source]/max*height}`).join(' ')}><title>{sourceName[source]}: số yêu cầu thực theo ngày tạo</title></polyline>)}<text x="30" y={height+30} fontSize="11" fill="#64748b">{data.range.from}</text><text x={width+30} y={height+30} textAnchor="end" fontSize="11" fill="#64748b">{data.range.to}</text></svg><details className="mt-2 text-xs"><summary className="min-h-8 cursor-pointer font-medium">Xem bảng số liệu theo ngày</summary><div className="mt-2 max-h-64 overflow-auto"><table className="w-full text-left"><caption className="sr-only">Số yêu cầu distinct theo ngày tạo tại Việt Nam</caption><thead><tr><th className="p-2">Ngày</th>{sources.map(source=><th className="p-2" key={source}>{sourceName[source]}</th>)}</tr></thead><tbody>{data.series.map(row=><tr key={row.day} className="border-t border-border"><th className="p-2 font-normal">{row.day}</th>{sources.map(source=><td className="p-2 tabular-nums" key={source}>{count(row[source])}</td>)}</tr>)}</tbody></table></div></details></section>;
+ const[active,setActive]=useState<number|null>(null);
+ const sources=data.modules.map(module=>module.source),max=Math.ceil(Math.max(1,...data.series.flatMap(row=>sources.map(source=>row[source])))/4)*4,selected=Math.min(active??data.series.length-1,data.series.length-1),point=data.series[selected],colors={contact:'#145f9f',quote:'#b45c11'};
+ if(!sources.length)return null;
+ return <section className={styles.surface} aria-label="Yêu cầu theo ngày tạo"><h3>Khách gửi yêu cầu khi nào?</h3><div className={styles.legend}>{sources.map(source=><span key={source}><i style={{background:colors[source]}}/>{sourceName[source]}</span>)}</div>
+  {point&&<div className={styles.chartReadout} aria-live="polite"><span>{reportDate(point.day)}</span><div>{sources.map(source=><span key={source}>{sourceName[source]} <b>{count(point[source])}</b></span>)}</div></div>}
+  {data.series.length>1?<svg className={styles.trend} viewBox="0 0 640 200" role="img" tabIndex={0} aria-label="Yêu cầu theo ngày. Dùng phím trái hoặc phải để xem số của từng ngày." onPointerMove={event=>{const bounds=event.currentTarget.getBoundingClientRect(),relative=(event.clientX-bounds.left)/bounds.width*640;setActive(Math.max(0,Math.min(data.series.length-1,Math.round((relative-32)/580*(data.series.length-1)))));}} onKeyDown={event=>{if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();setActive(Math.max(0,Math.min(data.series.length-1,selected+(event.key==='ArrowRight'?1:-1))));}}}>
+   {[0,1,2,3,4].map(tick=><g key={tick}><line x1="32" x2="612" y1={16+tick*35} y2={16+tick*35} stroke="#e4eaf0"/><text x="24" y={20+tick*35} textAnchor="end" fontSize="10" fill="#64748b">{Math.round(max*(4-tick)/4)}</text></g>)}
+   {sources.map(source=><polyline key={source} fill="none" stroke={colors[source]} strokeWidth="2.5" points={data.series.map((row,index)=>`${32+index*580/(data.series.length-1)},${156-row[source]/max*140}`).join(' ')}/>)}
+   {point&&<line x1={32+selected*580/(data.series.length-1)} x2={32+selected*580/(data.series.length-1)} y1="16" y2="156" stroke="#8a9db0" strokeDasharray="3 3"/>}
+   <text x="32" y="188" fontSize="11" fill="#64748b">{reportDate(data.range.from)}</text><text x="612" y="188" textAnchor="end" fontSize="11" fill="#64748b">{reportDate(data.range.to)}</text>
+  </svg>:<div className={styles.singleDay}>{sources.map(source=><div key={source}><span>{sourceName[source]}</span><strong>{count(point?.[source]??0)}</strong></div>)}</div>}
+  <details className={styles.disclosure}><summary>Xem bảng số liệu theo ngày</summary><div className={styles.tableScroll} tabIndex={0} aria-label="Bảng số yêu cầu theo ngày"><table className={styles.table}><thead><tr><th>Ngày tạo</th>{sources.map(source=><th key={source}>{sourceName[source]}</th>)}</tr></thead><tbody>{data.series.map(row=><tr key={row.day}><td>{reportDate(row.day)}</td>{sources.map(source=><td key={source}>{count(row[source])}</td>)}</tr>)}</tbody></table></div></details>
+ </section>;
 }

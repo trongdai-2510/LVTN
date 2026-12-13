@@ -9,7 +9,7 @@ import {OperationsWork} from '../../src/modules/operations/operationsWork';
 
 test('dashboard work overview derives current responsibility, blockers and configured deadlines',async suite=>{
   assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const actor=randomUUID(),other=randomUUID(),role=randomUUID(),rule=randomUUID(),ids:string[]=Array.from({length:6},()=>randomUUID());

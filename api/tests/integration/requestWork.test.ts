@@ -18,7 +18,7 @@ import type { CurrentUser } from '../../src/common/auth/auth.types';
 
 test('request work: real PostgreSQL version, immutable history, idempotency and permission concurrency', async suite => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER, 'mock'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   const db = knex(createDatabaseConfig());
   const connection = { db } as unknown as KnexService;
   const work = new RequestWorkService(connection); const publicRepo = new PublicRepository(connection);

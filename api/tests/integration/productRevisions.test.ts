@@ -16,7 +16,7 @@ import { NiaTools } from '../../src/modules/nia/nia.tools';
 
 test('published product revisions preserve the live row until an authorized atomic review', async (suite) => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER, 'mock'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   const app = await NestFactory.create(AppModule, { logger: false });
   await app.init();
   const connection = app.get(KnexService);
@@ -62,6 +62,17 @@ test('published product revisions preserve the live row until an authorized atom
       assert.equal(Number((await db('product_group_revision').where({ product_group_id: productId }).count('* as total').first())!.total), 1);
       await assert.rejects(db('product_group_revision').where({ id: initialRevision.id }).update({ patch: { name: 'Tampered' } }), /immutable/);
     });
+    await suite.test('the review queue is restricted, paginated and contains no raw draft payloads', async () => {
+      await assert.rejects(revisions.pending(authorId), { code: 'AUTH_FORBIDDEN' });
+      await assert.rejects(revisions.pending(reviewerId, { page_size: 51 }), { code: 'VALIDATION_ERROR' });
+      const queue = await revisions.pending(reviewerId, { q: `qa-revision-${productId}`, page_size: 1 });
+      assert.equal(queue.pagination.total, 1);
+      assert.equal(queue.items[0].id, initialRevision.id);
+      assert.equal(queue.items[0].is_stale, false);
+      assert.equal(queue.items[0].change_kind, 'product');
+      assert.ok(!('base_snapshot' in queue.items[0]) && !('patch' in queue.items[0]));
+      assert.equal((await revisions.pending(reviewerId, { q: `qa-revision-${productId}`, page_size: 1, page: 2 })).items.length, 0);
+    });
     await suite.test('an editor cannot self-publish and a reject retains both the live row and the original patch', async () => {
       await assert.rejects(revisions.decide(productId, initialRevision.id, authorId, 'publish'), { code: 'AUTH_FORBIDDEN' });
       await assert.rejects(revisions.decide(productId, initialRevision.id, reviewerId, 'reject', ' '), { code: 'VALIDATION_ERROR' });
@@ -80,6 +91,8 @@ test('published product revisions preserve the live row until an authorized atom
     await suite.test('competing revisions detect a changed live source instead of overwriting an earlier publication', async () => {
       const first = await submit('QA first competing'); const second = await submit('QA second competing');
       await revisions.decide(productId, first.id, reviewerId, 'publish');
+      const queue = await revisions.pending(reviewerId, { q: `qa-revision-${productId}` });
+      assert.equal(queue.items.find((item) => item.id === second.id)?.is_stale, true);
       await assert.rejects(revisions.decide(productId, second.id, reviewerId, 'publish'), { code: 'PRODUCT_REVISION_STALE' });
       assert.equal(await liveName(), 'QA first competing');
       assert.equal((await db('product_group_revision').where({ id: second.id }).first()).status, 'pending_review');
@@ -122,6 +135,11 @@ test('published product revisions preserve the live row until an authorized atom
       assert.equal(Number((await db('product_group_revision').where({ product_group_id: productId }).count('* as total').first())!.total), before + 1);
       const evidence = await app.get(NiaTools).execute('product_revisions', { id: productId }, authorId);
       assert.ok(JSON.stringify(evidence.data).includes('pending_review'));
+      const pending = (await actions.list(conversation.id, authorId)).find((item) => item.id === proposal.id)!;
+      assert.equal((pending.result as { review_status?: string } | null)?.review_status, 'pending_review');
+      await revisions.decide(productId, outcome.result!.revision_id!, reviewerId, 'publish');
+      const reviewed = (await actions.list(conversation.id, authorId)).find((item) => item.id === proposal.id)!;
+      assert.equal((reviewed.result as { review_status?: string } | null)?.review_status, 'published');
     });
   } finally {
     await db('product_group').where({ id: productId }).update({ deleted_at: db.fn.now() });

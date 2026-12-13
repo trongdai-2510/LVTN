@@ -3,9 +3,7 @@ setlocal
 
 set "ROOT=%~dp0..\.."
 
-rem Development always uses the deterministic mock. No model or paid AI process is started.
-set "AI_PROVIDER=mock"
-set "AI_LIVE_REQUESTS_ENABLED=false"
+rem Preserve backend environment and api/.env; never override the configured provider or key.
 
 echo Starting Song Thanh API on http://localhost:4000
 start "Song Thanh API" cmd /k "cd /d ""%ROOT%\api"" && npm.cmd run dev"

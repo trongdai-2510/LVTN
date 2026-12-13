@@ -77,7 +77,7 @@ export function targetFromSearch(item: MediaItem, hint: string, products: Produc
   return makeTask(item, product.id, null, product.name, `Tên/mã “${hint}” khớp một sản phẩm trong project`, warning);
 }
 
-function makeTask(item: MediaItem, groupId: string, variantId: string | null, targetName: string, reason: string, warning?: string): MediaTask {
+export function makeTask(item: MediaItem, groupId: string, variantId: string | null, targetName: string, reason: string, warning?: string): MediaTask {
   const attachment: MediaAttachment = item.mime_type.startsWith('image/')
     ? { kind: 'image', product_group_id: groupId, product_variant_id: variantId, set_thumbnail: false }
     : { kind: 'document', product_group_id: groupId, product_variant_id: variantId, document_type: 'other' };

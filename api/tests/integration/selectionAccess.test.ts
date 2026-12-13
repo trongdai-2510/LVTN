@@ -9,7 +9,7 @@ import {SelectionConfigService} from '../../src/modules/product-selection/select
 const selectionMigration=require('../../migrations/202612020001_selectionPermissions.js') as {up:(db:unknown)=>Promise<void>};
 
 test('selection configuration uses explicit current capabilities rather than a seeded role name',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const codes=['selection_profile.read','selection_profile.update','selection_profile.review','selection_profile.publish'];

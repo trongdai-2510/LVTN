@@ -28,7 +28,7 @@ async function reviewFixture(trx: Knex | Knex.Transaction, groupId: string) {
 
 test('technical SQL epochs invalidate source lifecycle without treating page views as spec changes', async (suite) => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER, 'mock'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   const db: Knex = require('knex')({ client: 'pg', connection: { host: process.env.DATABASE_HOST, port: Number(process.env.DATABASE_PORT), database: process.env.DATABASE_NAME, user: process.env.DATABASE_USER, password: process.env.DATABASE_PASSWORD } });
   class ExpectedRollback extends Error {}
   try {
@@ -214,7 +214,7 @@ test('technical SQL epochs invalidate source lifecycle without treating page vie
 
 test('independent PostgreSQL connections serialize review retries and reject competing stale decisions', async () => {
   assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-  assert.equal(process.env.AI_PROVIDER, 'mock'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+  assert.equal(process.env.AI_PROVIDER, 'openai'); assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
   const db: Knex = require('knex')({ client: 'pg', pool: { min: 0, max: 4 }, connection: { host: process.env.DATABASE_HOST, port: Number(process.env.DATABASE_PORT), database: process.env.DATABASE_NAME, user: process.env.DATABASE_USER, password: process.env.DATABASE_PASSWORD } });
   const groupId = randomUUID();
   let fixture: Awaited<ReturnType<typeof reviewFixture>> | undefined;

@@ -31,7 +31,7 @@ npm.cmd run test:unit
 npm.cmd run build
 ```
 
-Bộ kiểm thử nằm ngay trong project: `api/tests/`, `admin/tests/`, `frontend/tests/` và `scripts/qa/`. Chỉ chạy các test ghi dữ liệu trên DB QA biệt lập, với mock AI và live mode bị khóa. Xem README gốc để biết vị trí harness và kết quả hồi quy.
+Bộ kiểm thử nằm ngay trong project: `api/tests/`, `admin/tests/`, `frontend/tests/` và `scripts/qa/`. Chỉ chạy các test ghi dữ liệu trên DB QA biệt lập, với transport HTTP giả trong thư mục kiểm thử, endpoint QA và khóa tổng hợp; lớp chặn mạng ngoài luôn được bật. Xem README gốc để biết vị trí harness và kết quả hồi quy.
 
 ## Dữ liệu và migration
 

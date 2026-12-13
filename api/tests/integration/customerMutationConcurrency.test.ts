@@ -12,7 +12,7 @@ import {CustomerService} from '../../src/modules/customer/customer.service';
 import {CustomerMatchService} from '../../src/modules/request-work/customerMatch.service';
 
 test('customer optimistic writes serialize; permanent deletion cannot deadlock a source reader',{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),actorId=randomUUID(),customerId=randomUUID(),contactId=randomUUID();
   const actor:CurrentUser={id:actorId,email:'',display_name:'QA',status:'active',roles:[],permissions:[]};
   const connection={db}as unknown as KnexService,service=new CustomerService(new CustomerRepository(connection));

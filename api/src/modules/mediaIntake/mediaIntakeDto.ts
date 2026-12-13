@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
 
 export class MediaConversationTurnDto {
   @IsIn(['user', 'assistant'])
@@ -34,6 +34,11 @@ export class AddMediaItemDto {
 export class ConfirmMediaItemDto {
   @IsObject()
   decision!: Record<string, unknown>;
+}
+
+export class ApplyMediaBatchDto {
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true })
+  item_ids?: string[];
 }
 
 export class AskMediaBatchDto {

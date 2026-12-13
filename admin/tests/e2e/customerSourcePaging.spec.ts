@@ -9,7 +9,7 @@ const requireApi=createRequire(resolve('../api/package.json'));
 
 test('B2 customer history beyond 100 requests opens complete scoped pagination, including archives, without mixing another customer or quote lines',async({page,request})=>{
   expect(process.env.DATABASE_NAME).toMatch(/_qa_nia_\d{13}$/);
-  expect(process.env.AI_PROVIDER).toBe('mock');expect(process.env.AI_LIVE_REQUESTS_ENABLED).toBe('false');
+  expect(process.env.AI_PROVIDER).toBe('openai');expect(process.env.AI_LIVE_REQUESTS_ENABLED).toBe('true');
   const db=requireApi('knex')({client:'pg',connection:{host:process.env.DATABASE_HOST,port:Number(process.env.DATABASE_PORT||5432),database:process.env.DATABASE_NAME,user:process.env.DATABASE_USER,password:process.env.DATABASE_PASSWORD}});
   const customerId=randomUUID(),otherId=randomUUID(),name=`QA source paging ${randomUUID()}`;
   const auth=await getQaAuth(request,api),headers={Authorization:`Bearer ${auth.access_token}`};

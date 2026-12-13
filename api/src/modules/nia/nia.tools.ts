@@ -30,19 +30,43 @@ import {productReportFilter} from '../dashboard/productReporting';
 
 const readSchema = { type: 'object', additionalProperties: false,
   properties: { q: { type: ['string', 'null'], maxLength: 120 }, id: { type: ['string', 'null'], format: 'uuid' }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 20 } }, required: ['q', 'id', 'limit'] };
+const searchSchema = { type: 'object', additionalProperties: false,
+  properties: { q: readSchema.properties.q, limit: readSchema.properties.limit }, required: ['q', 'limit'] };
+const searchTools = new Set(['navigation_find', 'permission_explain', 'product_search', 'contact_search', 'quote_search', 'customer_search', 'import_list', 'file_list', 'media_batches', 'knowledge_search', 'project_search', 'service_search', 'dashboard_metrics', 'audit_search']);
+const catalogFields = new Set(['id', 'name', 'product_group_id', 'product_group_name', 'model_code', 'variant_name', 'brand_name', 'category_level_1_name', 'category_level_2_name', 'status', 'review_status', 'publish_status', 'variant_count', 'search_match']);
+export function catalogSearchResult(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || !('items' in data) || !Array.isArray(data.items)) return data;
+  return { ...data, items: data.items.map((row) => row && typeof row === 'object' ? Object.fromEntries(Object.entries(row).filter(([key]) => catalogFields.has(key))) : row) };
+}
+export function requestSearchResult(data: unknown): unknown {
+  if (!data || typeof data!=='object' || !('items' in data) || !Array.isArray(data.items)) return data;
+  const fields=new Set(['id','full_name','company_name','subject','status','assigned_to','assigned_to_name','created_at','updated_at','version']);
+  return {...data,items:data.items.map(row=>row&&typeof row==='object'?Object.fromEntries(Object.entries(row).filter(([key])=>fields.has(key))):row)};
+}
 const proposalSchema = { type: 'object', additionalProperties: false,
-  properties: { resource: { type: 'string', enum: ['contact', 'quote', 'product', 'media'] }, target_id: { type: 'string', format: 'uuid' },
-    operation: { type: 'string', enum: ['status', 'assignment', 'note', 'description', 'analysis'] }, value: { type: ['string', 'integer', 'null'] } }, required: ['resource', 'target_id', 'operation', 'value'] };
+  properties: { resource: { type: 'string', enum: ['contact', 'quote', 'product', 'media','content'] }, target_id: { type: 'string', format: 'uuid' },
+    operation: { type: 'string', enum: ['status', 'assignment', 'note', 'description', 'analysis','draft'] }, value: { type: ['string', 'integer', 'null'] } }, required: ['resource', 'target_id', 'operation', 'value'] };
 const mediaAnalysisSchema = { type: 'object', additionalProperties: false, properties: { batch_id: { type: 'string', format: 'uuid' }, item_id: { type: 'string', format: 'uuid' } }, required: ['batch_id', 'item_id'] };
 const variantUpdateSchema={type:'object',additionalProperties:false,properties:{variant_id:{type:'string',format:'uuid'},attribute_name:{type:'string',minLength:1,maxLength:128},attribute_value:{type:'string',minLength:1,maxLength:4000},add_if_missing:{type:'boolean'}},required:['variant_id','attribute_name','attribute_value','add_if_missing']};
 const requestMetricsSchema={type:'object',additionalProperties:false,properties:{from:{type:['string','null'],format:'date'},to:{type:['string','null'],format:'date'}},required:['from','to']};
 const productMetricsSchema={type:'object',additionalProperties:false,properties:{from:{type:['string','null'],format:'date'},to:{type:['string','null'],format:'date'},product_group_id:{type:['string','null'],format:'uuid'}},required:['from','to','product_group_id']};
 const operationsMetricsSchema={type:'object',additionalProperties:false,properties:{source:{type:['string','null'],enum:[...workSources,null]},deleted_scope:{type:'string',enum:['active','deleted','all']}},required:['source','deleted_scope']};
+const overviewSchema={type:'object',additionalProperties:false,properties:{},required:[]};
 const operationsCapabilities=(user:CurrentUser)=>workSources.filter(source=>sourceReadPermissions(source).every(code=>user.permissions.includes(code)));
 const isRequestMetrics=(name:string)=>name==='contact_request_metrics'||name==='quote_request_metrics';
-export function isProposalTool(name: string) { return name === 'prepare_action' || name === 'media_prepare_analysis' || name === 'variant_prepare_update'; }
+export function isProposalTool(name: string) { return name === 'prepare_action' || name === 'media_prepare_analysis' || name === 'variant_prepare_update' || name === 'import_prepare_conflict' || name === 'import_prepare_apply' || name === 'media_prepare_link'; }
 
+const mediaLinkSchema={type:'object',additionalProperties:false,properties:{item_id:{type:'string',format:'uuid'},batch_id:{type:'string',format:'uuid'},product_group_id:{type:'string',format:'uuid'},product_variant_id:{type:['string','null'],format:'uuid'},kind:{type:'string',enum:['image','document']}},required:['item_id','batch_id','product_group_id','product_variant_id','kind']};
+const importConflictSchema = {type:'object',additionalProperties:false,properties:{conflict_id:{type:'string',format:'uuid'},decision:{type:'string',enum:['keep_existing','skip']},note:{type:'string',maxLength:1000}},required:['conflict_id','decision','note']};
+const importApplySchema = {type:'object',additionalProperties:false,properties:{batch_id:{type:'string',format:'uuid'},preview_id:{type:'string',format:'uuid'},expected_version:{type:'integer',minimum:1},selected_keys:{type:'array',maxItems:20,items:{type:'string',maxLength:300}}},required:['batch_id','preview_id','expected_version','selected_keys']};
 const definitions = [
+  ['media_prepare_link',['file.read','product_group.read','product_variant.read'],'Chuẩn bị gán đúng một tệp vào một nhóm/model đã xác định; nêu nguồn và chờ xác nhận. Ảnh không tự công bố, PDF riêng tư. Cần quyền cập nhật sản phẩm hoặc tạo tài liệu tương ứng.'],
+  ['import_pending_groups',['import.read'],'Đọc các nhóm đang chờ duyệt trong lô nhập.'],
+  ['import_pending_variants',['import.read'],'Đọc các dòng biến thể và trạng thái trong lô nhập.'],
+  ['import_field_preview',['import.read','product_group.read','product_variant.read'],'Tạo bản đối chiếu từng trường trước/sau theo Import Workspace hiện hữu, chưa duyệt hoặc áp dụng. Chỉ dùng khi lô đã ready_to_apply.'],
+  ['import_prepare_conflict',['import.read','import.conflict_resolve'],'Chuẩn bị giữ dữ liệu hiện tại hoặc bỏ qua đúng một xung đột, nêu lý do và chờ xác nhận. Không tự ghi đè Excel.'],
+  ['import_prepare_apply',['import.read','import.review','import.apply','product_group.read','product_variant.read'],'Chuẩn bị duyệt và áp dụng đúng selected_keys của bản đối chiếu đã đọc. Lô còn nhóm/model cần tạo mới phải mở Import Workspace để duyệt phần tạo mới trước. Cần người dùng xem trước và xác nhận; giữ nguyên blockers và bản sửa chờ duyệt.'],
+
   ['navigation_find', [], 'Tìm màn hình và hướng dẫn quy trình được cấp quyền.'],
   ['permission_explain', [], 'Giải thích tập quyền hiệu lực hiện tại, không thay đổi quyền.'],
   ['product_search', ['product_group.read'], 'Tìm nhóm sản phẩm theo tên/model trong catalog thật.'],
@@ -59,6 +83,7 @@ const definitions = [
   ['contact_request_metrics',['contact.read'],'Đọc số liệu liên hệ do backend tính theo ngày tạo tại Việt Nam: distinct request, trạng thái và thời gian đến sự kiện đầu tiên. Giữ rõ số mẫu/thiếu mốc; không coi done là bán hàng.'],
   ['quote_request_metrics',['quote.read'],'Đọc số liệu báo giá do backend tính: mỗi yêu cầu đếm một lần dù nhiều items, mốc từ event thật; không có dòng yêu cầu/PII và không suy đoán doanh thu hay conversion.'],
   ['operations_metrics',[],'Đọc tổng hợp công việc vận hành hiện tại từ backend theo cùng quyền và trách nhiệm với Công việc. Bốn trạng thái không trùng, deadline đúng phiên bản; không có tên nhân sự/khách hàng hoặc bản ghi nguồn. Đây là snapshot mọi ngày tạo, không phải xu hướng, doanh thu hoặc xếp hạng nhân sự.'],
+  ['operations_overview',[],'Đọc việc cần ưu tiên hiện tại như trên Tổng quan: số việc của tôi, chờ nhận, bị chặn, đến hạn và tối đa 3 việc cụ thể cần chú ý kèm đường mở xử lý. Chỉ trong quyền và trách nhiệm hiện tại.'],
   ['product_metrics',['product_group.read'],'Đọc lượt xem nhóm sản phẩm và số báo giá distinct do backend tính theo kỳ Việt Nam. Số báo giá chỉ khi có quote.read; không chia lượt xem cho model, không suy ra người dùng, doanh thu hay conversion. Tối đa 20 nhóm kèm phạm vi/độ đầy đủ; không có dòng yêu cầu hoặc PII.'],
   ['customer_search', ['customer.read'], 'Tìm hồ sơ khách hàng; không gộp các tên gần giống.'],
   ['customer_profile', ['customer.read'], 'Đọc thông tin hồ sơ tối thiểu, không tự đọc yêu cầu liên quan.'],
@@ -112,33 +137,41 @@ export class NiaTools {
     private readonly operations: OperationsWork
   ) {}
 
+  isPreparation(name: string) { return name === 'import_field_preview'; }
+
   catalog(user: CurrentUser): Array<AiTool & { required_permissions: string[]; output_schema: unknown; timeout_ms: number; retry: string }> {
-    return definitions.filter(([name, codes]) => codes.every((code) => user.permissions.includes(code))&&(name!=='operations_metrics'||operationsCapabilities(user).length>0)).map(([name, codes, description]) => ({
-      name, description, parameters: name==='product_metrics'?productMetricsSchema:name==='operations_metrics'?operationsMetricsSchema:isRequestMetrics(name)?requestMetricsSchema:name === 'prepare_action' ? proposalSchema : name === 'media_prepare_analysis' ? mediaAnalysisSchema : name==='variant_prepare_update'?variantUpdateSchema:readSchema,
-      required_permissions: ['ai.use', ...(name==='operations_metrics'?[...new Set(operationsCapabilities(user).flatMap(sourceReadPermissions))]:codes)], timeout_ms: 15_000,
-      retry: isProposalTool(name) ? 'idempotency_key' : 'read_only',
+    return definitions.filter(([name, codes]) => codes.every((code) => user.permissions.includes(code))&&(!['operations_metrics','operations_overview'].includes(name)||operationsCapabilities(user).length>0)).map(([name, codes, description]) => ({
+      name, description, parameters: name==='media_prepare_link'?mediaLinkSchema:name==='import_prepare_conflict'?importConflictSchema:name==='import_prepare_apply'?importApplySchema:name==='operations_overview'?overviewSchema:name==='product_metrics'?productMetricsSchema:name==='operations_metrics'?operationsMetricsSchema:isRequestMetrics(name)?requestMetricsSchema:name === 'prepare_action' ? proposalSchema : name === 'media_prepare_analysis' ? mediaAnalysisSchema : name==='variant_prepare_update'?variantUpdateSchema:searchTools.has(name)?searchSchema:readSchema,
+      required_permissions: ['ai.use', ...(['operations_metrics','operations_overview'].includes(name)?[...new Set(operationsCapabilities(user).flatMap(sourceReadPermissions))]:codes)], timeout_ms: 15_000,
+      effect: isProposalTool(name) || this.isPreparation(name) ? 'prepare' : 'read', risk: isProposalTool(name) ? 'requires_confirmation' : 'low', confirmation: isProposalTool(name) ? 'explicit_preview' : 'none', record_scope: 'effective_actor_and_business_policy', max_records: 20, verification: 'permission_and_fingerprint',
+      retry: isProposalTool(name) || this.isPreparation(name) ? 'idempotency_key' : 'read_only',
       output_schema: { type: 'object', required: ['evidence_id', 'tool_name', 'read_at', 'kind', 'data'], properties: {
         evidence_id: { type: 'string', format: 'uuid' }, tool_name: { type: 'string' }, read_at: { type: 'string', format: 'date-time' }, kind: { enum: ['verified_source', 'draft'] }, data: { type: ['object', 'array'] }
       } }
     }));
   }
 
-  async execute(name: string, args: Record<string, unknown>, actorId: string, conversationId?: string, idempotencyKey = randomUUID()): Promise<Evidence> {
+  async execute(name: string, args: Record<string, unknown>, actorId: string, conversationId?: string, idempotencyKey: string = randomUUID()): Promise<Evidence> {
     const actor = await this.policy.actor(actorId);
     const definition = definitions.find(([key]) => key === name);
     if (!definition) throw aiError('NIA_TOOL_UNKNOWN', 'Công cụ không được hỗ trợ.', 400);
     requirePermissions(actor, ['ai.use', ...definition[1]]);
-    if(name==='operations_metrics'&&!operationsCapabilities(actor).length)throw aiError('AUTH_FORBIDDEN','Bạn chưa có quyền nguồn công việc phù hợp.',403);
+    if(['operations_metrics','operations_overview'].includes(name)&&!operationsCapabilities(actor).length)throw aiError('AUTH_FORBIDDEN','Bạn chưa có quyền nguồn công việc phù hợp.',403);
     if (!args || Array.isArray(args) || typeof args !== 'object') throw aiError('VALIDATION_ERROR', 'Tham số công cụ không hợp lệ.', 400);
     let data: unknown;
     let required: string[] = ['ai.use', ...definition[1]];
     if (isProposalTool(name)) {
-      const allowedKeys = name === 'prepare_action' ? ['resource', 'target_id', 'operation', 'value'] : name==='variant_prepare_update'?['variant_id','attribute_name','attribute_value','add_if_missing']:['batch_id', 'item_id'];
+      const allowedKeys = name==='media_prepare_link'?['item_id','batch_id','product_group_id','product_variant_id','kind']:name === 'import_prepare_conflict'?['conflict_id','decision','note']:name==='import_prepare_apply'?['batch_id','preview_id','expected_version','selected_keys']:name === 'prepare_action' ? ['resource', 'target_id', 'operation', 'value'] : name==='variant_prepare_update'?['variant_id','attribute_name','attribute_value','add_if_missing']:['batch_id', 'item_id'];
       if (!conversationId || Object.keys(args).some((key) => !allowedKeys.includes(key))) throw aiError('VALIDATION_ERROR', 'Thiếu hội thoại hoặc tham số đề xuất không hợp lệ.', 400);
-      const spec: ActionSpec = name === 'prepare_action' ? args as unknown as ActionSpec : name==='variant_prepare_update'?{resource:'variant',target_id:uuid(args.variant_id),operation:'attribute',value:{attribute_name:args.attribute_name as string,attribute_value:args.attribute_value as string,add_if_missing:args.add_if_missing as boolean}}:{ resource: 'media', target_id: uuid(args.item_id), operation: 'analysis', value: uuid(args.batch_id) };
+      const spec: ActionSpec = name==='media_prepare_link'?{resource:'media',target_id:uuid(args.item_id),operation:'link',value:{batch_id:uuid(args.batch_id),product_group_id:uuid(args.product_group_id),product_variant_id:args.product_variant_id===null?null:uuid(args.product_variant_id),kind:args.kind as 'image'|'document'}}:name === 'import_prepare_conflict'?{resource:'import',target_id:uuid(args.conflict_id),operation:'conflict',value:{decision:args.decision as string,note:args.note as string}}:name==='import_prepare_apply'?{resource:'import',target_id:uuid(args.batch_id),operation:'apply',value:{preview_id:args.preview_id as string,expected_version:args.expected_version as number,selected_keys:args.selected_keys as string[]}}:name === 'prepare_action' ? args as unknown as ActionSpec : name==='variant_prepare_update'?{resource:'variant',target_id:uuid(args.variant_id),operation:'attribute',value:{attribute_name:args.attribute_name as string,attribute_value:args.attribute_value as string,add_if_missing:args.add_if_missing as boolean}}:{ resource: 'media', target_id: uuid(args.item_id), operation: 'analysis', value: uuid(args.batch_id) };
       const proposal = await this.actions.prepare(conversationId, actorId, spec, idempotencyKey);
       required = proposal.required_permissions;
       data = { proposal_id: proposal.id, spec: proposal.spec, preview: proposal.preview, expires_at: proposal.expires_at, status: proposal.status };
+    } else if(name==='operations_overview'){
+      if(Object.keys(args).length)throw aiError('VALIDATION_ERROR','Tổng quan công việc không nhận bộ lọc tự tạo.',400);
+      const report=await this.operations.overview(actorId);
+      required=['ai.use',...new Set(report.capabilities.flatMap(sourceReadPermissions))];
+      data={counts:report.counts,items:report.attention.map(item=>({id:item.source_record_id,title:item.title,path:item.route,source_module:item.source_module,blocker_reason:item.blocker_reason,due_at:item.due_at})),scope:'Danh sách gồm tối đa 3 việc bị chặn hoặc đến hạn trong 24 giờ. Danh sách trống không có nghĩa là không còn việc đang mở. Các góc nhìn đếm có thể giao nhau, không cộng thành tổng.'};
     } else if(name==='product_metrics'){
       if(Object.keys(args).some(key=>!['from','to','product_group_id'].includes(key)))throw aiError('VALIDATION_ERROR','Chỉ nhập kỳ và nhóm cho công cụ số liệu sản phẩm.',400);
       const input=Object.fromEntries(Object.entries(args).filter(([,value])=>value!=null));productReportFilter(input);
@@ -174,7 +207,7 @@ export class NiaTools {
           data = { product_group: { id: parent.id, name: parent.name, publish_status: parent.publish_status, review_status: parent.review_status }, revisions: (await this.revisions.list(requireId(),actorId)).items };
           break;
         }
-        case 'variant_list': data = await this.variants.listProductVariants({ ...query, product_group_id: id, include_attributes: 'true' }); break;
+        case 'variant_list': data = await this.variants.listProductVariants({ ...query, product_group_id: id, include_attributes: 'false' }); break;
         case 'variant_specs': data = { ...(await this.variants.getProductVariantDetail(requireId())), attributes: await this.variants.listVariantAttributes(requireId()), interpretation: 'Thông số nguồn; chưa tự xác nhận facts chuẩn.' }; break;
         case 'variant_technical_facts': {
           const result = await this.technicalSpecs.read(requireId(), actorId);
@@ -185,9 +218,9 @@ export class NiaTools {
             facts: result.facts.slice(0, 20), interpretation: 'Nguồn phải status verified và đúng model/ngữ cảnh hiện tại. Bản trích không đủ nguồn hoặc có xung đột không được dùng để kết luận lựa chọn.' };
           break;
         }
-        case 'contact_search': data = await this.contacts.listContacts(query); break;
+        case 'contact_search': data = requestSearchResult(await this.contacts.listContacts(query)); break;
         case 'contact_detail': data = await this.contacts.getContactDetail(requireId()); break;
-        case 'quote_search': data = await this.quotes.listQuotes(query); break;
+        case 'quote_search': data = requestSearchResult(await this.quotes.listQuotes(query)); break;
         case 'quote_items': data = await this.quotes.getQuoteDetail(requireId()); break;
         case 'customer_search': {
           const result = await this.customers.list({ filters: { q: q ?? null, source_kind: 'all', deleted_scope: 'active' }, limit, offset: 0 });
@@ -197,6 +230,9 @@ export class NiaTools {
         case 'customer_profile': data = await this.customers.findById(requireId()); if (!data) throw aiError('NOT_FOUND', 'Không tìm thấy khách hàng.', 404); break;
         case 'customer_contacts': data = await this.customers.listRelatedContacts(requireId()); break;
         case 'customer_quotes': data = await this.customers.listRelatedQuotes(requireId()); break;
+        case 'import_pending_groups': data = await this.imports.listPendingProductGroups(requireId(),query); break;
+        case 'import_pending_variants': data = await this.imports.listPendingVariants(requireId(),query); break;
+        case 'import_field_preview': data = await this.imports.createFieldPreview(requireId(),actor,idempotencyKey); break;
         case 'import_list': data = await this.imports.listImportBatches(query); break;
         case 'import_preview': data = await this.imports.getImportBatchDetail(requireId()); break;
         case 'import_conflicts': data = await this.imports.listConflicts(requireId(), query); break;
@@ -218,9 +254,9 @@ export class NiaTools {
     }
     // Recheck after asynchronous business reads, before exposing any results to LLM/UI.
     requirePermissions(await this.policy.actor(actorId), required);
-    const safe = isProposalTool(name)&& (data as {spec?:ActionSpec})?.spec?.resource==='variant'?safeVariantProposal(data as {spec:unknown;preview:unknown}):minimize(data);
+    const safe = isProposalTool(name)&& (data as {spec?:ActionSpec})?.spec?.resource==='variant'?safeVariantProposal(data as {spec:unknown;preview:unknown}):minimize(['product_search', 'variant_list'].includes(name) ? catalogSearchResult(data) : data);
     if (JSON.stringify(safe).length > 48_000) throw aiError('NIA_CONTEXT_LIMIT', 'Kết quả quá lớn. Hãy thu hẹp dữ liệu.', 413);
     return { evidence_id: randomUUID(), tool_name: name, arguments: args, required_permissions: required,
-      read_at: new Date().toISOString(), fingerprint: fingerprint(safe), data: safe, kind: isProposalTool(name) ? 'draft' : 'verified_source' };
+      read_at: new Date().toISOString(), fingerprint: fingerprint(safe), data: safe, kind: isProposalTool(name) || this.isPreparation(name) ? 'draft' : 'verified_source' };
   }
 }

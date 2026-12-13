@@ -11,7 +11,7 @@ import {SelectionConfigService} from '../../src/modules/product-selection/select
 import {ProductSelectionService} from '../../src/modules/product-selection/productSelection.service';
 
 test('C22 every active leaf with public products has a working published/basic profile and complete result pagination',async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),report:Array<{category_id:string;name:string;tier:'A'|'B';profile_version:number;models_or_shared_groups:number;pages_checked:number;incomplete_sources:number;elapsed_ms:number}>=[];
   try{await db.transaction(async trx=>{
     const categories=await trx('product_category as c').leftJoin('product_category as p','p.id','c.parent_id').where('c.status','active').whereNull('c.deleted_at').where(scope=>scope.whereNull('c.parent_id').orWhere(parent=>parent.where('p.status','active').whereNull('p.deleted_at'))).whereNotExists(trx('product_category as child').select(trx.raw('1')).whereRaw('child.parent_id=c.id').where('child.status','active').whereNull('child.deleted_at')).select('c.id','c.name').orderBy('c.id');

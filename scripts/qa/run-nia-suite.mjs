@@ -1,3 +1,4 @@
+import {niaSourceDigest} from './nia-source-digest.mjs';
 import { createRequire } from 'node:module';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -25,7 +26,7 @@ const database = previous?.database ?? `${source}_qa_nia_${Date.now()}`;
 if (!source || database === source || !/^[A-Za-z0-9_]+_qa_nia_\d{13}$/.test(database)) throw new Error('Unsafe QA database name');
 const env = { ...process.env, ...local, NODE_ENV: 'test', DATABASE_NAME: database,
   TEMP: temporary, TMP: temporary, TMPDIR: temporary, npm_config_cache: join(runtime, 'npm-cache'),
-  AI_PROVIDER: 'mock', AI_LIVE_REQUESTS_ENABLED: 'false', OPENAI_API_KEY: '', OPENAI_MODEL: '',
+  AI_PROVIDER: 'openai', AI_LIVE_REQUESTS_ENABLED: 'true', OPENAI_API_KEY: 'qa-fixture-key-never-sent', OPENAI_MODEL: 'qa-fixture-model', OPENAI_BASE_URL: 'https://nia-qa.invalid/v1', AI_VISION_ENABLED:'true',
   JWT_ACCESS_SECRET: randomBytes(48).toString('hex'), JWT_REFRESH_SECRET: randomBytes(48).toString('hex'),
   FILE_STORAGE_DRIVER: 'local',
   RECAPTCHA_ENABLED: 'false', NEXT_PUBLIC_RECAPTCHA_ENABLED: 'false', NEXT_PUBLIC_RECAPTCHA_SITE_KEY: '',
@@ -42,13 +43,17 @@ const children = [];
 const onlySpec = process.argv.find((arg) => arg.startsWith('--spec='))?.slice(7);
 if (onlySpec && !/^[a-zA-Z][a-zA-Z0-9_-]*\.spec\.ts$/.test(onlySpec)) throw new Error('Invalid focused E2E spec name');
 const productionAdmin=process.argv.includes('--build');
+const agentOnly=process.argv.includes('--agent-only');
 const uiOnly=process.argv.includes('--ui-only');
 if(uiOnly&&(!onlySpec||!previous||!productionAdmin))throw new Error('UI-only verification requires an explicit spec, an existing QA database and production builds');
-const summary = { database, ai_provider: 'mock', live_requests_enabled: false, live_verified: false, validation_mode:uiOnly?'focused_ui':'complete_stages',admin_runtime:productionAdmin?'production':'development',frontend_runtime:productionAdmin?'production':'development',e2e_scope: onlySpec || 'all', stages: [] };
+const sourceAtStart=niaSourceDigest(workspace);
+const agentSpecs=['nia.spec.ts','mediaAssistant.spec.ts','variantBulkAttributes.spec.ts'];
+const summary = { database, ai_provider: 'openai_with_test_http_transport', live_requests_enabled: true, live_verified: false, validation_mode:uiOnly?'focused_ui':agentOnly?'focused_agent':'complete_stages',admin_runtime:productionAdmin?'production':'development',frontend_runtime:productionAdmin?'production':'development',e2e_scope:onlySpec||(agentOnly?'nia_agent':'all'),e2e_specs:onlySpec?[onlySpec]:agentOnly?agentSpecs:[],source:sourceAtStart, stages: [] };
 async function run(label, args, cwd, extra = {}) {
   const logfile = join(runtime, label + '.log');
   const output = openSync(logfile, 'w');
   const guarded=cwd===join(workspace,'api')&&args.includes('--test')&&!args.includes(join(workspace,'scripts/qa/deny-external-ai.cjs'))?['--require',join(workspace,'scripts/qa/deny-external-ai.cjs'),...args]:args;
+  if (cwd===join(workspace,'api') && args.includes('--test')) guarded.unshift('--require',join(workspace,'api/tests/fixtures/preloadNia.cjs'));
   const child = spawn(process.execPath, guarded, { cwd, env: { ...env, ...extra }, windowsHide: true, stdio: ['ignore', output, output] });
   closeSync(output);
   const code = await new Promise((ok, fail) => { child.on('error', fail); child.on('exit', ok); });
@@ -68,7 +73,8 @@ async function waitHttp(url, child) {
 function start(label, args, cwd, extra = {}) {
   const logfile = join(runtime, label + '.log');
   const output = openSync(logfile, 'w');
-  const child = spawn(process.execPath, args, { cwd, env: { ...env, ...extra }, windowsHide: true, stdio: ['ignore', output, output] });
+  const startArgs = cwd===join(workspace,'api') ? ['--require',join(workspace,'api/tests/fixtures/preloadNia.cjs'),...args] : args;
+  const child = spawn(process.execPath, startArgs, { cwd, env: { ...env, ...extra }, windowsHide: true, stdio: ['ignore', output, output] });
   closeSync(output);
   children.push(child); return child;
 }
@@ -103,11 +109,17 @@ try {
   await run('migration', ['node_modules/knex/bin/cli.js', 'migrate:latest', '--knexfile', 'knexfile.js'], join(workspace, 'api'));
   if(!uiOnly)await run('migration-rehearsal', [join(workspace, 'scripts/qa/nia-migration-rehearsal.mjs')], join(workspace, 'api'));
   await run('api-build', ['node_modules/@nestjs/cli/bin/nest.js', 'build'], join(workspace, 'api'));
-  if(!uiOnly){
+  await run('nia-new-business-integration',['--require','ts-node/register','--test','tests/integration/niaBusinessActions.test.ts'],join(workspace,'api'));
+  if(agentOnly) {
+    await run('nia-agent-unit',['--require','ts-node/register','--test','--test-concurrency=2','tests/unit/*.test.ts'],join(workspace,'api'),{TEMP:unitTemporary,TMP:unitTemporary,TMPDIR:unitTemporary});
+    await run('nia-agent-integration',['--require','ts-node/register','--test','--test-concurrency=1','tests/integration/niaAgent.test.ts','tests/integration/nia.test.ts','tests/integration/niaVariantActions.test.ts','tests/integration/niaVariantConcurrency.test.ts'],join(workspace,'api'));
+    await run('nia-business-regression',['--require','ts-node/register','--test','--test-concurrency=1','tests/integration/importFieldPreviews.test.ts','tests/integration/importProductRevisions.test.ts','tests/integration/mediaIntake.test.ts','tests/integration/mediaProductRevisions.test.ts','tests/integration/requestWork.test.ts','tests/integration/contentOperations.test.ts','tests/integration/operationsOverview.test.ts','tests/integration/operationsReporting.test.ts','tests/integration/requestReporting.test.ts','tests/integration/productReporting.test.ts'],join(workspace,'api'));
+  }
+  if(!uiOnly&&!agentOnly){
   // The outside-root intake tests need a temp directory outside the development
   // intake root. Keep it on the workspace volume without relaxing intake guards.
   await run('api-all-unit', ['--require',join(workspace,'scripts/qa/deny-external-ai.cjs'),'--require', 'ts-node/register', '--test', '--test-concurrency=2', 'tests/unit/*.test.ts'], join(workspace, 'api'),{TEMP:unitTemporary,TMP:unitTemporary,TMPDIR:unitTemporary});
-  await run('postgres-integration', ['--require', 'ts-node/register', '--test','--test-concurrency=1', 'tests/integration/nia.test.ts','tests/integration/niaVariantActions.test.ts','tests/integration/niaVariantConcurrency.test.ts'], join(workspace, 'api'));
+  await run('postgres-integration', ['--require', 'ts-node/register', '--test','--test-concurrency=1', 'tests/integration/nia.test.ts','tests/integration/niaVariantActions.test.ts','tests/integration/niaVariantConcurrency.test.ts','tests/integration/niaAgent.test.ts'], join(workspace, 'api'));
   await run('product-revisions-integration', ['--require', 'ts-node/register', '--test', 'tests/integration/productRevisions.test.ts'], join(workspace, 'api'));
   await run('product-child-revision-core-unit', ['--require', join(workspace, 'scripts/qa/deny-external-ai.cjs'), '--require', 'ts-node/register', '--test', 'tests/unit/productChildRevisionPolicy.test.ts'], join(workspace, 'api'));
   await run('product-child-revision-core-integration', ['--require', join(workspace, 'scripts/qa/deny-external-ai.cjs'), '--require', 'ts-node/register', '--test', 'tests/integration/productChildRevisionCore.test.ts', 'tests/integration/productChildConcurrency.test.ts'], join(workspace, 'api'));
@@ -190,7 +202,7 @@ try {
   if (!session?.access_token || !session?.refresh_token) throw new Error('Invalid QA authentication response');
   writeFileSync(env.NIA_QA_AUTH_PATH, JSON.stringify(session), { mode: 0o600 });
   writeFileSync(join(runtime,'qa-auth-refresh.json'),JSON.stringify({count:0,tokens_logged:false}));
-  await run('playwright-e2e', ['node_modules/@playwright/test/cli.js', 'test', ...(onlySpec ? [onlySpec] : []), '--config', 'tests/nia.config.ts'], join(workspace, 'admin'));
+  await run('playwright-e2e', ['node_modules/@playwright/test/cli.js', 'test', ...(onlySpec?[onlySpec]:agentOnly?agentSpecs:[]), '--config', 'tests/nia.config.ts'], join(workspace, 'admin'));
   await run('product-identity-preservation', [join(workspace, 'scripts/qa/check-product-identities.mjs')], workspace);
   const workerFiles=readdirSync(networkDirectory).filter(name=>/^\d+-[a-f0-9-]{36}\.json$/.test(name));
   const network=workerFiles.reduce((total,name)=>{
@@ -200,7 +212,7 @@ try {
   },{allowed_loopback_requests:0,blocked_external_requests:0,observed_processes:0});
   if(network.observed_processes===0)throw new Error('Missing per-process network evidence');
   writeFileSync(env.NIA_NETWORK_AUDIT_PATH,JSON.stringify(network));
-  if (network.blocked_external_requests !== 0) throw new Error('AI/external request attempted despite mock policy');
+  if (network.blocked_external_requests !== 0) throw new Error('External request attempted despite fixture transport');
   summary.network = network;
   if (!onlySpec) {
     const accepted = join(runtime, `accepted-${Date.now()}`);
@@ -213,8 +225,9 @@ try {
     for(const name of workerFiles)copyFileSync(join(networkDirectory,name),join(acceptedNetwork,name));
     writeFileSync(join(accepted, 'summary.json'), JSON.stringify({ ...summary, passed: true }, null, 2));
   }
+  if(niaSourceDigest(workspace).sha256!==sourceAtStart.sha256)throw new Error('Application or test sources changed during acceptance; do not activate this run');
   summary.passed = true;
-  console.log('PASS mock-only NIA suite. No external AI HTTP requests.');
+  console.log('PASS NIA fixture-transport suite. No external AI HTTP requests.');
 } finally {
   for (const child of children.reverse()) {
     // An exited runtime's PID may already belong to an unrelated user process.

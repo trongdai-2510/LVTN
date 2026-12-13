@@ -12,7 +12,7 @@ import {readVariantAttributeTarget,confirmVariantAttribute} from '../../src/modu
 import {VariantBulkAttributesService} from '../../src/modules/product-variant/variantBulkAttributes.service';
 
 test('NIA retained preview and concurrent direct bulk apply serialize without a SHARE-to-UPDATE deadlock',{timeout:30000},async()=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig()),group=randomUUID(),variant=randomUUID(),actor=randomUUID(),conversation=randomUUID(),connection={db}as unknown as KnexService;
   let release!:()=>void,ready!:()=>void,pidReady!:(pid:number)=>void;
   const proceed=new Promise<void>(resolve=>{release=resolve;}),locked=new Promise<void>(resolve=>{ready=resolve;}),pidPromise=new Promise<number>(resolve=>{pidReady=resolve;});

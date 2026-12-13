@@ -712,7 +712,6 @@ export function BannerField({
   children,
   required,
   error,
-  hint,
   htmlFor,
   aside,
   fieldKey
@@ -743,7 +742,6 @@ export function BannerField({
       ) : null}
       {children}
       {error ? <p className="mt-1.5 text-xs text-red-600">{error}</p> : null}
-      {hint ? <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

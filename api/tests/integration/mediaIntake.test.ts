@@ -12,7 +12,7 @@ import { TechnicalDocumentRepository } from '../../src/modules/technical-documen
 class ExpectedRollback extends Error {}
 
 test('a real database batch moves from filename matching to verified content evidence', async () => {
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const database = knex(createDatabaseConfig());
   try {
     await assert.rejects(database.transaction(async (trx) => {
@@ -49,7 +49,7 @@ test('a real database batch moves from filename matching to verified content evi
 });
 
 test('confirmed image and PDF associations apply atomically and remain idempotent', async () => {
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const database = knex(createDatabaseConfig());
   try {
     await assert.rejects(database.transaction(async (trx) => {

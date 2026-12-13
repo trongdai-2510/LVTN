@@ -634,7 +634,6 @@ function PageContentDetailForm(props: {
 
 function SectionCard({
   title,
-  description,
   icon,
   children
 }: {
@@ -649,7 +648,6 @@ function SectionCard({
         <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-panel text-primary">{icon}</div>
         <div>
           <h2 className="text-sm font-semibold text-text">{title}</h2>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
         </div>
       </div>
       <div className="p-4">{children}</div>

@@ -8,7 +8,7 @@ import type {KnexService} from '../../src/db/knex.service';
 import {SelectionConfigService} from '../../src/modules/product-selection/selectionConfig.service';
 
 test('selection category configuration has independent immutable review and public projection',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');const db=knex(createDatabaseConfig());class Rollback extends Error{}
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const root=randomUUID(),leaf=randomUUID(),editor=randomUUID(),reviewer=randomUUID(),role=randomUUID();await trx('product_category').insert([{id:root,name:'QA selection root',slug:`qa-selection-${root}`,status:'active'},{id:leaf,parent_id:root,name:'QA selection leaf',slug:`qa-selection-${leaf}`,status:'active'}]);
     const superRole=await trx('admin_role').where({code:'super_admin'}).first('id');assert.ok(superRole);await trx('admin_role').insert({id:role,code:`qa_selection_${role}`,name:'QA category configuration editor',status:'active'});const permissions=await trx('admin_permission').whereIn('code',['product_category.read','product_category.update','selection_profile.read','selection_profile.update']).select('id','code');assert.equal(permissions.length,4);await trx('admin_role_permission').insert(permissions.map(permission=>({admin_role_id:role,admin_permission_id:permission.id})));

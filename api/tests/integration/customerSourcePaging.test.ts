@@ -12,8 +12,8 @@ import { QuoteRepository } from '../../src/modules/quote/quote.repository';
 import { QuoteService } from '../../src/modules/quote/quote.service';
 test('customer source drill-down uses a database filter and stable pagination without counting quote items as requests', async (suite) => {
     assert.match(process.env.DATABASE_NAME ?? '', /_qa_nia_\d{13}$/);
-    assert.equal(process.env.AI_PROVIDER, 'mock');
-    assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'false');
+    assert.equal(process.env.AI_PROVIDER, 'openai');
+    assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED, 'true');
     const db = knex(createDatabaseConfig());
     class Rollback extends Error {
     }

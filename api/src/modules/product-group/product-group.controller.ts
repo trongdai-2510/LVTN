@@ -13,6 +13,7 @@ import {
   ProductGroupListQueryDto,
   ProductGroupVersionDto,
   ProductRevisionDecisionDto,
+  PendingProductRevisionsQueryDto,
   ProductHighlightSpecQueryDto,
   ProductHighlightSpecSuggestionsQueryDto,
   ReorderProductHighlightSpecsDto,
@@ -28,6 +29,12 @@ import {ProductChildVersionDto} from './productChildRevision.dto';
 @UseGuards(AuthGuard, PermissionGuard, WorkflowApprovalGuard)
 export class ProductGroupController {
   constructor(private readonly productGroupService: ProductGroupService, private readonly revisions: ProductRevisionService) {}
+
+  @Get('revisions/pending')
+  @RequirePermissions('product_group.read', 'product_group.update')
+  pendingRevisions(@Query() query: PendingProductRevisionsQueryDto, @CurrentUser() user: CurrentUserContext) {
+    return this.revisions.pending(user.id, query);
+  }
 
   @Get(':id/revisions')
   @RequirePermissions('product_group.read')

@@ -1,53 +1,693 @@
 'use client';
 import Image from 'next/image';
 import Link from 'next/link';
-import {Fragment,useEffect,useRef,useState} from 'react';
-import {useSiteShell} from '@/features/site-shell/SiteShellProvider';
-import {getPublicProductGroups} from '@/lib/api/public-product-groups';
-import {resolvePublicFileSource} from '@/lib/public-file';
-import type {PublicProductGroupListItem} from '@/types/contracts/public-product-groups';
-import {useComparison} from './ComparisonProvider';
-import {comparisonKey} from './comparisonState';
-export function ComparisonPage(){
-  const comparison=useComparison(),{openQuoteRequest}=useSiteShell();
-  const [differences,setDifferences]=useState(false),[query,setQuery]=useState(''),[found,setFound]=useState<PublicProductGroupListItem[]>([]),[searching,setSearching]=useState(false),[searchError,setSearchError]=useState(''),[replaceKey,setReplaceKey]=useState<string|undefined>();
-  const searchInput=useRef<HTMLInputElement>(null),generation=useRef(0);
-  useEffect(()=>{comparison.refresh();return()=>{generation.current++;};},[comparison.refresh]);
-  async function search(){
-    const current=++generation.current;if(query.trim().length<2){setFound([]);setSearchError('Nhập ít nhất hai ký tự tên hoặc mã để tìm sản phẩm.');return;}setSearching(true);setSearchError('');
-    try{const response=await getPublicProductGroups({q:query.trim(),include_facets:false,page_size:6},{signal:AbortSignal.timeout(15000)});if(current===generation.current)setFound(response.items);}
-    catch(error){if(current===generation.current){setFound([]);setSearchError(error instanceof Error?error.message:'Không tìm được sản phẩm. Hãy thử lại.');}}
-    finally{if(current===generation.current)setSearching(false);}
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
+import { getPublicProductGroups } from '@/lib/api/public-product-groups';
+import { resolvePublicFileSource } from '@/lib/public-file';
+import type { PublicProductGroupListItem } from '@/types/contracts/public-product-groups';
+import { ProductGuideHeader } from '@/features/product-tools/ProductGuideHeader';
+import { ProductToolIcon } from '@/features/product-tools/ProductToolIcon';
+import styles from '@/features/product-tools/productTools.module.css';
+import { useComparison } from './ComparisonProvider';
+import { comparisonKey } from './comparisonState';
+import type { ComparisonItem } from './comparison.types';
+
+export function ComparisonPage() {
+  const comparison = useComparison(),
+    { openQuoteRequest } = useSiteShell();
+  const [differences, setDifferences] = useState(false),
+    [sources, setSources] = useState(false),
+    [specQuery, setSpecQuery] = useState(''),
+    [searchOpen, setSearchOpen] = useState(false),
+    [query, setQuery] = useState(''),
+    [found, setFound] = useState<PublicProductGroupListItem[]>([]),
+    [searching, setSearching] = useState(false),
+    [searched, setSearched] = useState(false),
+    [foundQuery, setFoundQuery] = useState(''),
+    [searchError, setSearchError] = useState(''),
+    [replaceKey, setReplaceKey] = useState<string | undefined>(),
+    [restoreWorkspaceFocus, setRestoreWorkspaceFocus] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null),
+    searchButton = useRef<HTMLButtonElement>(null),
+    matrixRef = useRef<HTMLDivElement>(null),
+    searchDialog = useRef<HTMLDialogElement>(null),
+    generation = useRef(0),
+    request = useRef<AbortController | null>(null),
+    timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchVisible = searchOpen;
+  useEffect(() => {
+    return () => {
+      generation.current++;
+      request.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (
+      replaceKey &&
+      !comparison.references.some(
+        (reference) => comparisonKey(reference) === replaceKey,
+      )
+    ) {
+      setReplaceKey(undefined);
+      setSearchOpen(false);
+      requestAnimationFrame(focusWorkspace);
+    }
+  }, [comparison.references, replaceKey]);
+  useEffect(() => {
+    generation.current++;
+    request.current?.abort();
+    if (query.trim().length < 2) setFound([]);
+    setSearched(false);
+    setSearchError('');
+    setSearching(searchVisible && query.trim().length >= 2);
+    if (searchVisible && query.trim().length >= 2)
+      timer.current = setTimeout(() => void search(), 300);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [query, searchVisible]);
+  async function search() {
+    if (timer.current) clearTimeout(timer.current);
+    const current = ++generation.current;
+    request.current?.abort();
+    if (query.trim().length < 2) {
+      setFound([]);
+      setSearchError('Nhập ít nhất hai ký tự tên hoặc mã sản phẩm.');
+      return;
+    }
+    const abort = new AbortController();
+    request.current = abort;
+    setSearching(true);
+    setSearchError('');
+    try {
+      const response = await getPublicProductGroups(
+        { q: query.trim(), include_facets: false, page_size: 6 },
+        { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]) },
+      );
+      if (current === generation.current && !abort.signal.aborted) {
+        setFound(response.items);
+        setFoundQuery(query.trim());
+        setSearched(true);
+      }
+    } catch (error) {
+      if (current === generation.current && !abort.signal.aborted) {
+        setFound([]);
+        setSearchError(
+          error instanceof Error
+            ? error.message
+            : 'Không tìm được sản phẩm. Hãy thử lại.',
+        );
+      }
+    } finally {
+      if (current === generation.current && !abort.signal.aborted)
+        setSearching(false);
+    }
   }
-  const items=comparison.result?.items??[],rows=(comparison.result?.rows??[]).filter(row=>!differences||row.different);
-  return <section className="mx-auto max-w-7xl space-y-6 px-3 py-7 text-secondary sm:px-6">
-    <nav aria-label="Đường dẫn" className="flex flex-wrap gap-2 text-sm text-body"><Link href="/">Trang chủ</Link><span>/</span><Link href="/san-pham">Sản phẩm</Link><span>/</span><span>So sánh</span></nav>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold sm:text-3xl">So sánh theo model</h1><p className="mt-2 max-w-3xl text-sm text-body">Đặt tối đa ba cấu hình cạnh nhau. Bảng giữ mọi thông số có dữ liệu; ô trống là nơi chưa có giá trị công bố.</p></div>{comparison.references.length?<button type="button" className="min-h-11 px-2 text-sm font-semibold text-primaryStrong" onClick={comparison.clear}>Xóa danh sách so sánh</button>:null}</div>
-    <form className="space-y-3 rounded-xl border border-borderSoft bg-white p-4" onSubmit={event=>{event.preventDefault();void search();}}>
-      <div className="flex flex-wrap items-end gap-3"><label className="min-w-0 flex-1 text-sm">{replaceKey?'Tìm sản phẩm thay cho lựa chọn đang chọn':'Thêm sản phẩm vào so sánh'}<input ref={searchInput} className="mt-1 block min-h-11 w-full rounded-lg border border-borderSoft px-3" value={query} maxLength={200} onChange={event=>setQuery(event.target.value)}/></label><button type="submit" disabled={searching} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">{searching?'Đang tìm…':'Tìm sản phẩm'}</button>{replaceKey?<button type="button" className="min-h-11 text-sm text-primaryStrong" onClick={()=>setReplaceKey(undefined)}>Hủy thay</button>:null}</div>
-      {searchError?<p role="alert" className="text-sm text-red-700">{searchError}</p>:null}
-      {found.length?<ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{found.map(group=><li key={group.id}><button type="button" className="min-h-11 w-full rounded-lg border border-borderSoft p-3 text-left hover:bg-subtle focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>comparison.chooseGroup(group,replaceKey)}><span className="block break-words text-sm font-semibold [overflow-wrap:anywhere]">{group.name}</span><span className="mt-1 block text-xs text-body">{group.brand_name??''} · Chọn model</span></button></li>)}</ul>:query&&!searching&&!searchError?<p className="text-sm text-body">Tìm kiếm để chọn sản phẩm công khai. Nếu không có kết quả, đổi tên hoặc mã.</p>:null}
-    </form>
-    {comparison.notice?<p role="status" className="text-sm text-primaryStrong">{comparison.notice}</p>:null}
-    {comparison.error?<div role="alert" aria-label="Không tải được so sánh" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{comparison.error}<button type="button" className="ml-2 min-h-11 underline" onClick={comparison.refresh}>Thử tải lại</button></div>:null}
-    {comparison.loading?<p role="status" className="text-sm text-body">Đang đối chiếu dữ liệu công khai hiện tại…</p>:null}
-    {comparison.result?.cross_category_warning?<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{comparison.result.cross_category_warning}</p>:null}
-    {comparison.result?.notice?<p className="text-sm text-amber-900">{comparison.result.notice}</p>:null}
-    {items.length?<>
-      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={differences} onChange={event=>setDifferences(event.target.checked)}/>Chỉ xem khác biệt</label>
-      <p className="text-xs text-body sm:hidden">Vuốt ngang bảng để xem đủ các model.</p>
-      <div className="max-h-[78dvh] overflow-auto rounded-xl border border-borderSoft bg-white" role="region" aria-label="Bảng so sánh thông số" tabIndex={0}>
-        <table className="w-full table-fixed border-collapse text-left text-sm" style={{minWidth:150+items.length*245}}>
-          <caption className="sr-only">Thông tin và thông số của các model đã chọn; ô thiếu dữ liệu để trống.</caption>
-          <colgroup><col style={{width:150}}/>{items.map(item=><col key={comparisonKey(item)} style={{width:245}}/>)}</colgroup>
-          <thead className="sticky top-0 z-20 bg-white"><tr><th scope="col" className="sticky left-0 z-30 border-b border-r border-borderSoft bg-subtle p-3 align-top">Thông tin / Thông số</th>{items.map(item=>{const image=resolvePublicFileSource(item.thumbnail_file);return <th key={comparisonKey(item)} scope="col" className="border-b border-r border-borderSoft p-3 align-top font-normal"><div className="space-y-2">{image?<Image src={image} alt={item.name} width={120} height={100} className="mx-auto h-24 w-32 object-contain"/>:null}<p className="break-words font-semibold [overflow-wrap:anywhere]">{item.name}</p>{item.model_code?<p className="break-words font-semibold text-primaryStrong [overflow-wrap:anywhere]">{item.model_code}</p>:<p className="text-xs text-body">{item.scope_label}</p>}<p className="text-xs text-body">{item.brand_name??''}</p><div className="flex flex-wrap gap-3"><button type="button" className="min-h-11 text-sm font-semibold text-primaryStrong" onClick={()=>{setReplaceKey(comparisonKey(item));searchInput.current?.focus();searchInput.current?.scrollIntoView({block:'center',behavior:'instant'});}}>Thay model</button><button type="button" className="min-h-11 text-sm text-primaryStrong" aria-label={`Xóa ${item.model_code??item.name} khỏi so sánh`} onClick={()=>comparison.remove(comparisonKey(item))}>Xóa</button></div></div></th>;})}</tr></thead>
-          <tbody>{rows.map((row,rowIndex)=><Fragment key={row.key}>{rowIndex===0||rows[rowIndex-1].section!==row.section?<tr><th colSpan={items.length+1} scope="colgroup" className="border-b border-borderSoft bg-primarySoft px-3 py-2 font-semibold">{row.section}</th></tr>:null}<tr><th scope="row" className="sticky left-0 z-10 break-words border-b border-r border-borderSoft bg-subtle p-3 align-top font-medium [overflow-wrap:anywhere]">{row.label}</th>{row.cells.map((cell,index)=><td key={index} className="break-words border-b border-r border-borderSoft p-3 align-top [overflow-wrap:anywhere]">{cell.text?<><span>{cell.text}</span>{cell.conflict?<p className="mt-1 text-xs text-amber-800">Nguồn có khác biệt; cần kiểm tra.</p>:null}<details className="mt-2 text-xs text-body"><summary className="cursor-pointer">Xem giá trị gốc</summary><ul className="mt-1 space-y-1">{cell.sources.map(source=><li key={source.kind+source.id}>{source.label}: {source.value}</li>)}</ul></details></>:null}</td>)}</tr></Fragment>)}</tbody>
-          <tfoot><tr><th className="sticky left-0 z-10 border-r border-borderSoft bg-subtle p-3 text-sm font-medium" scope="row">Thao tác</th>{items.map(item=><td key={comparisonKey(item)} className="border-r border-borderSoft p-3 align-top"><div className="flex flex-col items-start gap-2"><Link className="inline-flex min-h-11 items-center text-primaryStrong underline" href={`/san-pham/${encodeURIComponent(item.slug)}${item.product_variant_id?'?variant='+item.product_variant_id:''}`}>Xem đúng cấu hình</Link><button type="button" className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-white" onClick={()=>openQuoteRequest({product_group_id:item.product_group_id,...(item.product_variant_id?{product_variant_id:item.product_variant_id}:{}),product_name:item.name,variant_name:item.model_code??item.variant_name??undefined,request_kind:'quote',quantity:1})}>Yêu cầu báo giá</button></div></td>)}</tr></tfoot>
-        </table>
+  function focusWorkspace() {
+    setRestoreWorkspaceFocus(true);
+  }
+  useEffect(() => {
+    if (!restoreWorkspaceFocus || searchOpen || comparison.pickerOpen) return;
+    if (searchButton.current && !searchButton.current.disabled) {
+      searchButton.current.focus({ preventScroll: true });
+      setRestoreWorkspaceFocus(false);
+      return;
+    }
+    if (
+      comparison.loading ||
+      !comparison.result ||
+      !comparison.references.every((reference) =>
+        comparison.result!.items.some(
+          (item) => comparisonKey(item) === comparisonKey(reference),
+        ),
+      )
+    )
+      return;
+    if (matrixRef.current) {
+      matrixRef.current.focus({ preventScroll: true });
+      setRestoreWorkspaceFocus(false);
+    }
+  }, [
+    restoreWorkspaceFocus,
+    searchOpen,
+    comparison.pickerOpen,
+    comparison.loading,
+    comparison.result,
+    comparison.references,
+  ]);
+  useEffect(() => {
+    const panel = searchDialog.current;
+    if (!panel) return;
+    if (searchOpen) {
+      panel.showModal();
+      searchInput.current?.focus({ preventScroll: true });
+    } else panel.close();
+  }, [searchOpen]);
+  function closeSearch() {
+    setSearchOpen(false);
+    setReplaceKey(undefined);
+    requestAnimationFrame(focusWorkspace);
+  }
+  function openSearch(key?: string) {
+    setReplaceKey(key);
+    setSearchOpen(true);
+  }
+
+  const items = comparison.result?.items ?? [],
+    allRows = comparison.result?.rows ?? [];
+  const rows = allRows.filter(
+    (row) =>
+      (!differences || items.length < 2 || row.different) &&
+      (!specQuery.trim() ||
+        (row.label + ' ' + row.section)
+          .toLocaleLowerCase('vi')
+          .includes(specQuery.trim().toLocaleLowerCase('vi'))),
+  );
+  const differentCount = allRows.filter((row) => row.different).length;
+  const currentResult =
+    items.length === comparison.references.length &&
+    items.every(
+      (item, index) =>
+        comparisonKey(item) === comparisonKey(comparison.references[index]),
+    );
+  function quote(item: ComparisonItem) {
+    if (comparison.loading || !currentResult) return;
+    openQuoteRequest({
+      product_group_id: item.product_group_id,
+      ...(item.product_variant_id
+        ? { product_variant_id: item.product_variant_id }
+        : {}),
+      product_name: item.name,
+      variant_name: item.model_code ?? item.variant_name ?? undefined,
+      request_kind: 'quote',
+      quantity: 1,
+    });
+  }
+  function addModel(id: string) {
+    if (
+      comparison.references.some(
+        (ref) => ref.scope === 'variant' && ref.id === id,
+      )
+    ) {
+      if (!replaceKey) comparison.remove('variant:' + id);
+    } else comparison.addVariant(id, replaceKey);
+  }
+  function href(item: ComparisonItem) {
+    return (
+      '/san-pham/' +
+      encodeURIComponent(item.slug) +
+      (item.product_variant_id ? '?variant=' + item.product_variant_id : '')
+    );
+  }
+  return (
+    <section className={styles.page}>
+      <ProductGuideHeader active="compare" title="So sánh các model" />
+      <div className={styles.compareTopline}>
+        <div>
+          <ProductToolIcon name="compare" size={23} />
+          <h2>Model đang so sánh</h2>
+          <span>{comparison.references.length}/3</span>
+        </div>
+        <div>
+          <button
+            ref={searchButton}
+            type="button"
+            className={styles.primary}
+            onClick={() => openSearch()}
+            disabled={comparison.references.length >= 3}
+          >
+            <ProductToolIcon name="plus" size={18} />
+            Thêm model
+          </button>
+        </div>
       </div>
-      {!rows.length?<p className="text-sm text-body">{differences?'Không có khác biệt trong các thông số hiện có.':'Các lựa chọn chưa có thông số công bố để đưa vào bảng.'}</p>:null}
-      <p className="text-sm text-body">Bảng dùng thông tin công bố, không chứng nhận các thiết bị tương đương hoặc phù hợp tuyệt đối với công trình. Kiểm tra datasheet và điều kiện sử dụng trước khi quyết định.</p>
-    </>:!comparison.loading&&!comparison.error?<p className="rounded-xl border border-dashed border-borderSoft p-7 text-center text-sm text-body">Chưa có model để so sánh. Chọn sản phẩm ở trên hoặc dùng thao tác So sánh khi duyệt catalog.</p>:null}
-    <Link href="/san-pham/danh-sach" className="inline-flex min-h-11 items-center text-sm font-semibold text-primaryStrong underline">Tiếp tục xem catalog</Link>
-  </section>;
+      <dialog
+        onClose={() => setRestoreWorkspaceFocus(true)}
+        data-product-search
+        ref={searchDialog}
+        className={styles.searchDialog}
+        aria-label={replaceKey ? 'Thay model so sánh' : 'Chọn model so sánh'}
+        onCancel={(event) => {
+          event.preventDefault();
+          closeSearch();
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            const box = event.currentTarget.getBoundingClientRect();
+            if (
+              event.clientX < box.left ||
+              event.clientX > box.right ||
+              event.clientY < box.top ||
+              event.clientY > box.bottom
+            )
+              closeSearch();
+          }
+        }}
+      >
+        <div className={styles.searchWorkspace}>
+          <form
+            className={styles.searchPanel}
+            aria-label="Tìm model so sánh"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void search();
+            }}
+          >
+            <h2>
+              {replaceKey ? 'Thay model' : 'Thêm model'}
+              <span className={styles.pickerCount}>
+                {comparison.references.length}/3
+              </span>
+            </h2>
+            <div className={styles.searchRow}>
+              <label>
+                <span className="sr-only">
+                  {replaceKey
+                    ? 'Chọn sản phẩm thay model đang xem'
+                    : 'Tìm tên sản phẩm hoặc mã model'}
+                </span>
+                <span className={styles.searchInput}>
+                  <ProductToolIcon name="search" />
+                  <input
+                    ref={searchInput}
+                    value={query}
+                    maxLength={200}
+                    autoComplete="off"
+                    placeholder="Nhập tên hoặc mã hãng…"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </span>
+              </label>
+              <button
+                type="submit"
+                disabled={searching}
+                className={styles.primary}
+              >
+                {searching ? 'Đang tìm…' : 'Tìm sản phẩm'}
+              </button>
+              {
+                <button
+                  type="button"
+                  aria-label="Đóng tìm kiếm"
+                  className={styles.secondary}
+                  onClick={closeSearch}
+                >
+                  {comparison.references.length ? 'Xem so sánh' : 'Đóng'}
+                </button>
+              }
+            </div>
+            {searchError && (
+              <p role="alert" className={styles.error}>
+                {searchError}
+              </p>
+            )}
+            <div role="status" className={styles.searchState}>
+              {searching
+                ? 'Đang tìm…'
+                : searched && found.length
+                  ? found.length + ' sản phẩm'
+                  : ''}
+            </div>
+            {found.length > 0 && (
+              <ul className={styles.searchResults}>
+                {found.map((group) => {
+                  const image = resolvePublicFileSource(group.thumbnail_file);
+                  return (
+                    <li key={group.id}>
+                      <div className={styles.searchProduct}>
+                        {image && (
+                          <Image src={image} alt="" width={64} height={72} />
+                        )}
+                        <div>
+                          <strong>{group.name}</strong>
+                          <span>
+                            {group.brand_name ?? 'Sản phẩm công khai'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.textButton}
+                          disabled={searching || foundQuery !== query.trim()}
+                          aria-label={'Chọn model của ' + group.name}
+                          onClick={() =>
+                            comparison.chooseGroup(group, replaceKey)
+                          }
+                        >
+                          Xem model
+                          <ProductToolIcon name="arrow" size={16} />
+                        </button>
+                      </div>
+                      {Boolean(group.model_code_summary?.codes.length) && (
+                        <div className={styles.quickModels}>
+                          {group
+                            .model_code_summary!.codes.slice(0, 4)
+                            .map((model) => {
+                              const selected = comparison.references.some(
+                                (ref) =>
+                                  ref.scope === 'variant' &&
+                                  ref.id === model.id,
+                              );
+                              return (
+                                <button
+                                  key={model.id}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  disabled={
+                                    searching ||
+                                    foundQuery !== query.trim() ||
+                                    (selected && Boolean(replaceKey)) ||
+                                    (!selected &&
+                                      !replaceKey &&
+                                      comparison.references.length >= 3)
+                                  }
+                                  onClick={() => addModel(model.id)}
+                                >
+                                  <ProductToolIcon
+                                    name={selected ? 'check' : 'plus'}
+                                    size={16}
+                                  />
+                                  {model.code}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {searched && !found.length && !searching && !searchError && (
+              <p role="status" className={styles.matrixNote}>
+                Không tìm thấy sản phẩm. Thử tên hoặc mã hãng khác.
+              </p>
+            )}
+          </form>
+        </div>
+      </dialog>
+      {comparison.loading && !items.length && (
+        <div role="status" className={styles.skeleton}>
+          <span />
+          <span />
+          <p>Đang đọc thông số của {comparison.references.length} model…</p>
+        </div>
+      )}
+      {comparison.result?.cross_category_warning && (
+        <p className={styles.warning}>
+          {comparison.result.cross_category_warning}
+        </p>
+      )}
+      {!comparison.references.length && !comparison.loading && (
+        <div className={styles.compareEmpty}>
+          <ProductToolIcon name="compare" size={44} />
+          <h2>Chọn model để so sánh</h2>
+          <button
+            type="button"
+            className={styles.primary}
+            onClick={() => openSearch()}
+          >
+            <ProductToolIcon name="plus" size={18} />
+            Chọn model
+          </button>
+        </div>
+      )}
+      {items.length > 0 && (
+        <>
+          <div className={styles.compareInsights}>
+            <button
+              type="button"
+              aria-pressed={differences}
+              onClick={() => setDifferences((value) => !value)}
+            >
+              {differentCount} thông số khác nhau
+              <ProductToolIcon name="arrow" size={15} />
+            </button>
+            <span className={styles.updateStatus} role="status">
+              {comparison.loading ? 'Đang cập nhật…' : ''}
+            </span>
+          </div>
+          <div className={styles.matrixToolbar}>
+            <label className={styles.specSearch}>
+              <ProductToolIcon name="search" size={18} />
+              <input
+                aria-label="Tìm thông số trong bảng"
+                placeholder="Tìm thông số, ví dụ: IP, điện áp…"
+                value={specQuery}
+                maxLength={150}
+                onChange={(event) => setSpecQuery(event.target.value)}
+              />
+            </label>
+            <div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={differences}
+                  onChange={(event) => setDifferences(event.target.checked)}
+                />
+                Chỉ xem khác biệt
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={sources}
+                  onChange={(event) => setSources(event.target.checked)}
+                />
+                Hiện nguồn thông số
+              </label>
+            </div>
+          </div>
+          <div
+            ref={matrixRef}
+            aria-busy={comparison.loading}
+            data-pending={!currentResult || undefined}
+            inert={!currentResult || undefined}
+            className={styles.matrixScroll}
+            role="region"
+            aria-label="Bảng so sánh thông số"
+            tabIndex={0}
+          >
+            <table
+              className={styles.matrix}
+              data-model-count={items.length}
+              style={{ '--model-count': items.length } as CSSProperties}
+            >
+              <caption className="sr-only">
+                Thông số của các model đã chọn. Dấu gạch ngang là thông tin chưa
+                công bố.
+              </caption>
+              <colgroup>
+                <col className={styles.labelColumn} />
+                {items.map((item) => (
+                  <col key={comparisonKey(item)} />
+                ))}
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col" className={styles.matrixCorner}>
+                    <ProductToolIcon name="compare" size={28} />
+                    <strong>Thông số</strong>
+                  </th>
+                  {items.map((item) => (
+                    <th key={comparisonKey(item)} scope="col">
+                      <div className={styles.compareIdentity}>
+                        <div className={styles.compareImage}>
+                          {resolvePublicFileSource(item.thumbnail_file) ? (
+                            <Image
+                              src={
+                                resolvePublicFileSource(item.thumbnail_file)!
+                              }
+                              alt={item.name}
+                              fill
+                              sizes="(max-width: 900px) 48px, 72px"
+                            />
+                          ) : (
+                            <ProductToolIcon name="box" size={34} />
+                          )}
+                        </div>
+                        <div>
+                          <span>{item.brand_name ?? 'Model sản phẩm'}</span>
+                          <strong>{item.model_code ?? item.name}</strong>
+                          <p>
+                            {item.model_code
+                              ? item.variant_name || item.name
+                              : item.scope_label}
+                          </p>
+                        </div>
+                      </div>
+                      <div className={styles.modelHeaderActions}>
+                        <button
+                          type="button"
+                          className={styles.replaceModel}
+                          aria-label="Thay model"
+                          onClick={() => openSearch(comparisonKey(item))}
+                        >
+                          <ProductToolIcon name="adjust" size={16} />
+                          <span>Thay model</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.removeModel}
+                          aria-label={
+                            'Xóa ' +
+                            (item.model_code ?? item.name) +
+                            ' khỏi so sánh'
+                          }
+                          onClick={() => comparison.remove(comparisonKey(item))}
+                        >
+                          <ProductToolIcon name="close" size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.modelQuote}
+                          disabled={comparison.loading}
+                          aria-label="Yêu cầu báo giá"
+                          onClick={() => quote(item)}
+                        >
+                          Báo giá
+                          <ProductToolIcon name="arrow" size={15} />
+                        </button>
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, index) => (
+                  <Fragment key={row.key}>
+                    {index === 0 || rows[index - 1].section !== row.section ? (
+                      <tr className={styles.sectionRow}>
+                        <th colSpan={items.length + 1} scope="colgroup">
+                          <span>{row.section}</span>
+                        </th>
+                      </tr>
+                    ) : null}
+                    <tr data-different={row.different || undefined}>
+                      <th scope="row">
+                        {row.label}
+                        {row.different && (
+                          <span className={styles.differenceMark}>
+                            Khác nhau
+                          </span>
+                        )}
+                      </th>
+                      {row.cells.map((cell, cellIndex) => (
+                        <td key={cellIndex}>
+                          {cell.text ? (
+                            <span>{cell.text}</span>
+                          ) : (
+                            <span
+                              className={styles.missing}
+                              aria-label="Chưa có thông số công bố"
+                            >
+                              —
+                            </span>
+                          )}
+                          {cell.conflict && (
+                            <span className={styles.conflict}>
+                              Nguồn chưa thống nhất
+                            </span>
+                          )}
+                          {sources && cell.sources.length > 0 && (
+                            <details className={styles.sourceDetails}>
+                              <summary>Xem giá trị gốc</summary>
+                              <ul>
+                                {cell.sources.map((source) => (
+                                  <li key={source.kind + source.id}>
+                                    {source.label}: {source.value}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  </Fragment>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">Hồ sơ sản phẩm</th>
+                  {items.map((item) => (
+                    <td key={comparisonKey(item)}>
+                      <Link href={href(item)}>
+                        Xem đúng cấu hình
+                        <ProductToolIcon name="arrow" size={16} />
+                      </Link>
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          {!rows.length && (
+            <div className={styles.empty}>
+              <h3>
+                {specQuery
+                  ? 'Không tìm thấy thông số này'
+                  : differences
+                    ? 'Các thông số hiện có giống nhau'
+                    : 'Chưa có thông số công bố'}
+              </h3>
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={() => {
+                  setSpecQuery('');
+                  setDifferences(false);
+                }}
+              >
+                Xem tất cả thông số
+              </button>
+            </div>
+          )}
+          <details className={styles.resultDetails}>
+            <summary>Thông tin đối chiếu</summary>
+            <p>
+              {comparison.result?.notice} Dấu — là thông số chưa có dữ liệu. Cần
+              xác nhận datasheet và điều kiện sử dụng trước khi chọn thiết bị.
+            </p>
+          </details>
+        </>
+      )}
+      {comparison.error && (
+        <div
+          role="alert"
+          aria-label="Không tải được so sánh"
+          className={styles.error}
+        >
+          {comparison.error}
+          <button type="button" onClick={comparison.refresh}>
+            Thử tải lại
+          </button>
+        </div>
+      )}
+      <footer className={styles.pageFooter}>
+        {comparison.references.length > 0 && (
+          <button
+            type="button"
+            className={styles.textButton}
+            onClick={comparison.clear}
+          >
+            Xóa danh sách so sánh
+          </button>
+        )}
+        <Link href="/san-pham/ho-tro-lua-chon">
+          Tìm thêm theo nhu cầu
+          <ProductToolIcon name="adjust" size={17} />
+        </Link>
+        <Link href="/san-pham/danh-sach">
+          Xem toàn bộ sản phẩm
+          <ProductToolIcon name="arrow" size={17} />
+        </Link>
+      </footer>
+    </section>
+  );
 }

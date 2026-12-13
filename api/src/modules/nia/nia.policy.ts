@@ -40,12 +40,15 @@ export function collectRecordIds(value: unknown, ids = new Set<string>()): Set<s
   return ids;
 }
 
+const routeUuid = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+const recordPath = new RegExp(`^/(?:media\\?batch_id=${routeUuid}|(?:contacts|quotes|customers|product-groups|product-variants|page-contents|projects|services|import)/${routeUuid}(?:\\?revision=${routeUuid})?)$`, 'i');
 /** Minimize before provider access, persistence and evidence rendering. */
 export function minimize(value: unknown, depth = 0, redactContacts = true, maxChars = 2500): unknown {
   if (depth > 9) return null;
   if (typeof value === 'string') {
     const safe = value.slice(0, maxChars).replace(/sk-[a-zA-Z0-9_-]{10,}/g, '[secret removed]');
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(safe)) return safe;
+    if (recordPath.test(safe)) return safe;
     return redactContacts ? safe.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]').replace(/\b(?:\+?84|0)[\d .-]{8,13}\b/g, '[phone]') : safe;
   }
   if (value instanceof Date) return value.toISOString();

@@ -12,7 +12,7 @@ import {NiaPolicy} from '../../src/modules/nia/nia.policy';
 
 interface Report{capabilities:string[];range:{timezone:string};modules:Array<{source:string;total:number;statuses:Record<string,number>;timings:Record<string,{average_minutes:number|null;measured:number;missing:number}>}>;items:Array<{id:string;source:string;title:string;first_assignment_at:string|null}>;pagination:{total:number};}
 test('request reporting counts distinct source requests and uses scoped recorded events rather than updated timestamps',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const actor=randomUUID(),other=randomUUID(),role=randomUUID(),root=randomUUID(),category=randomUUID(),brand=randomUUID(),group=randomUUID(),quote=randomUUID(),legacy=randomUUID(),contact=randomUUID(),outside=randomUUID(),archived=randomUUID();

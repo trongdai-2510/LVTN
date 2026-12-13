@@ -789,15 +789,6 @@ export function AdminUsersPage() {
                 </Select>
               </Field>
             </div> : null}
-
-            {modal.open && modal.mode === 'edit' ? (
-              <p className="text-xs leading-5 text-muted-foreground">
-                Không thể xem lại mật khẩu hiện tại vì hệ thống chỉ lưu mã băm.{' '}
-                {editTarget?.is_current_user
-                  ? 'Muốn đổi mật khẩu, chọn nút bên dưới và nhập mật khẩu hiện tại.'
-                  : 'Có thể đặt mật khẩu mới cho tài khoản này bằng nút bên dưới.'}
-              </p>
-            ) : null}
           </form>
         )}
       </Modal>

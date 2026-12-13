@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test';
 import { getQaAuth } from './qaAuth';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { openNiaAction, pickNiaRecord } from './niaUi';
 
 const api = process.env.API_BASE_URL!;
 async function envelope<T>(request: APIRequestContext, path: string, method: 'GET' | 'POST' = 'GET', data?: unknown): Promise<T> {
@@ -24,39 +25,40 @@ test('NIA mock: real tools, persisted history, feedback, sources and zero extern
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/admin/nia');
   await expect(page.getByRole('heading', { name: 'NIA', exact: true })).toBeVisible();
-  await expect(page.getByText('Mock · 0 token API', { exact: true })).toBeVisible();
+  await expect(page.getByText('Sẵn sàng', { exact: true })).toBeVisible();
   await page.getByLabel('Nội dung cần hỗ trợ').fill('Tìm sản phẩm QA NIA không tồn tại');
   await page.getByRole('button', { name: 'Gửi NIA', exact: true }).click();
   await expect(page.getByText('Mock NIA đã đọc dữ liệu', { exact: false })).toBeVisible();
-  await expect(page.getByText('Xác minh từ nguồn', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Nguồn tham khảo (1)', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('Nội dung cần hỗ trợ')).toHaveValue('');
-  await page.getByRole('button', { name: 'Hữu ích', exact: true }).click();
+  await page.getByRole('button', { name: 'Câu trả lời hữu ích', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu phản hồi' })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Lịch sử công việc').getByText('Tìm sản phẩm QA NIA không tồn tại', { exact: true })).toBeVisible();
-  await expect(page.getByText('Xác minh từ nguồn', { exact: true })).toBeVisible();
-  await page.getByText('Đọc dữ liệu qua công cụ', { exact: true }).click();
-  await page.getByLabel('Công cụ', { exact: true }).selectOption('navigation_find');
-  await page.getByRole('button', { name: 'Đọc dữ liệu', exact: true }).click();
-  await expect(page.getByText('Đọc dữ liệu: navigation_find', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nguồn tham khảo (1)', { exact: true })).toBeVisible();
+  await openNiaAction(page, 'Tra cứu');
+  await page.getByLabel('Bạn muốn tìm gì?', { exact: true }).selectOption('navigation_find');
+  await page.getByRole('dialog', { name: 'Tra cứu dữ liệu' }).getByRole('button', { name: 'Tra cứu', exact: true }).click();
+  await expect(page.getByText('Tìm chức năng quản trị', { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: resolve('../tmp/nia-qa/nia-desktop.png'), fullPage: true });
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
 });
 
 test('NIA confirm: public contact → real preview → one committed note, retained after reload', async ({ page, request }) => {
-  const publicResponse = await request.post(`${api}/public/contact-requests`, { data: { full_name: `QA NIA E2E ${Date.now()}`, phone: '0901234567', email: `nia-${Date.now()}@qa.invalid`, message: 'QA NIA E2E contact', source_page: '/qa/nia' } });
+  const fullName = `QA NIA E2E ${Date.now()}`;
+  const publicResponse = await request.post(`${api}/public/contact-requests`, { data: { full_name: fullName, phone: '0901234567', email: `nia-${Date.now()}@qa.invalid`, message: 'QA NIA E2E contact', source_page: '/qa/nia' } });
   expect(publicResponse.ok()).toBeTruthy();
   const result = (await publicResponse.json()).data;
   const contactId = result.contact_request.id as string;
   const note = `NIA E2E ghi chú ${Date.now()}`;
   await page.goto('/admin/nia');
-  await expect(page.getByText('Mock · 0 token API', { exact: true })).toBeVisible();
-  await page.getByText('Chuẩn bị thao tác có xác nhận', { exact: true }).click();
-  await page.getByLabel('Đối tượng', { exact: true }).selectOption('contact');
-  await page.getByLabel('ID đối tượng cần thay đổi').fill(contactId);
+  await expect(page.getByText('Sẵn sàng', { exact: true })).toBeVisible();
+  await openNiaAction(page, 'Cập nhật');
+  await page.getByLabel('Nội dung cần cập nhật', { exact: true }).selectOption('contact');
+  await pickNiaRecord(page, fullName);
   await page.getByLabel('Nội dung mới', { exact: true }).fill(note);
-  await page.getByRole('button', { name: 'Tạo bản xem trước', exact: true }).click();
+  await page.getByRole('button', { name: 'Xem trước thay đổi', exact: true }).click();
   const proposal = page.getByRole('article', { name: 'Đề xuất thay đổi' });
   await expect(proposal.getByRole('heading', { name: 'Xem trước thay đổi' })).toBeVisible();
   const before = await envelope<{ internal_notes: { note_text: string }[] }>(request, `/song-thanh/contacts/${contactId}`);
@@ -70,16 +72,17 @@ test('NIA confirm: public contact → real preview → one committed note, retai
 });
 
 test('NIA conflict: changed business record rejects stale preview and keeps unsaved input', async ({ page, request }) => {
-  const created = await request.post(`${api}/public/contact-requests`, { data: { full_name: `QA NIA stale ${Date.now()}`, phone: '0901234567', message: 'QA stale proposal' } });
+  const fullName = `QA NIA stale ${Date.now()}`;
+  const created = await request.post(`${api}/public/contact-requests`, { data: { full_name: fullName, phone: '0901234567', message: 'QA stale proposal' } });
   expect(created.ok()).toBeTruthy();
   const id = (await created.json()).data.contact_request.id as string;
   await page.goto('/admin/nia');
-  await expect(page.getByText('Mock · 0 token API', { exact: true })).toBeVisible();
-  await page.getByText('Chuẩn bị thao tác có xác nhận', { exact: true }).click();
-  await page.getByLabel('Đối tượng', { exact: true }).selectOption('contact');
-  await page.getByLabel('ID đối tượng cần thay đổi').fill(id);
+  await expect(page.getByText('Sẵn sàng', { exact: true })).toBeVisible();
+  await openNiaAction(page, 'Cập nhật');
+  await page.getByLabel('Nội dung cần cập nhật', { exact: true }).selectOption('contact');
+  await pickNiaRecord(page, fullName);
   await page.getByLabel('Nội dung mới').fill('Ghi chú còn giữ khi conflict');
-  await page.getByRole('button', { name: 'Tạo bản xem trước' }).click();
+  await page.getByRole('button', { name: 'Xem trước thay đổi' }).click();
   await expect(page.getByRole('heading', { name: 'Xem trước thay đổi' })).toBeVisible();
   const auth = await getQaAuth(request, api);
   const headers = { Authorization: `Bearer ${auth.access_token}` };
@@ -87,14 +90,15 @@ test('NIA conflict: changed business record rejects stale preview and keeps unsa
   const changed = await request.put(`${api}/song-thanh/contacts/${id}/status`, { headers, data: { status: 'in_progress', expected_version: detail.version } });
   expect(changed.ok()).toBeTruthy();
   await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'NIA_STALE_PROPOSAL' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Dữ liệu đã thay đổi' })).toBeVisible();
+  await openNiaAction(page, 'Cập nhật');
   await expect(page.getByLabel('Nội dung mới')).toHaveValue('Ghi chú còn giữ khi conflict');
 });
 
 test('NIA API rejects unauthenticated access and unknown tools; reports mock-only zero usage', async ({ request }) => {
   expect((await request.get(`${api}/song-thanh/nia/conversations`)).status()).toBe(401);
   const health = await envelope<{ provider: string; live_requests_enabled: boolean; live_verified: boolean }>(request, '/song-thanh/nia/health');
-  expect(health).toMatchObject({ provider: 'mock', live_requests_enabled: false, live_verified: false });
+  expect(health).toMatchObject({ provider: 'openai', live_requests_enabled: true, live_verified: false });
   const conversation = await envelope<{ id: string }>(request, '/song-thanh/nia/conversations', 'POST', { title: 'QA API E2E' });
   const auth = await getQaAuth(request, api);
   const unknown = await request.post(`${api}/song-thanh/nia/conversations/${conversation.id}/tools`, { headers: { Authorization: `Bearer ${auth.access_token}` }, data: { name: 'execute_sql', arguments: { sql: 'SELECT * FROM admin_user' } } });
@@ -113,44 +117,47 @@ test('NIA quote evidence links/selects the parent request ID instead of a line i
   expect(submitted.ok()).toBeTruthy();
   const quoteId = (await submitted.json()).data.quote_request.id as string;
   await page.goto('/admin/nia');
-  await expect(page.getByText('Mock · 0 token API', { exact: true })).toBeVisible();
-  await page.getByText('Đọc dữ liệu qua công cụ', { exact: true }).click();
-  await page.getByLabel('Công cụ', { exact: true }).selectOption('quote_items');
-  await page.getByLabel('ID bản ghi (nếu công cụ yêu cầu)').fill(quoteId);
-  await page.getByRole('button', { name: 'Đọc dữ liệu', exact: true }).click();
-  await page.getByText('Xác minh từ nguồn', { exact: true }).click();
+  await expect(page.getByText('Sẵn sàng', { exact: true })).toBeVisible();
+  await openNiaAction(page, 'Tra cứu');
+  await page.getByLabel('Bạn muốn tìm gì?', { exact: true }).selectOption('quote_items');
+  await pickNiaRecord(page, fullName);
+  await page.getByRole('dialog', { name: 'Tra cứu dữ liệu' }).getByRole('button', { name: 'Tra cứu', exact: true }).click();
+  await page.getByText('Nguồn tham khảo (1)', { exact: true }).click();
   await expect(page.getByRole('link', { name: fullName, exact: true })).toHaveAttribute('href', `/admin/quotes/${quoteId}`);
-  await page.getByRole('button', { name: `Chọn bản ghi ${fullName}`, exact: true }).click();
-  await expect(page.getByLabel('ID đối tượng cần thay đổi')).toHaveValue(quoteId);
-  await expect(page.getByLabel('Đối tượng', { exact: true })).toHaveValue('quote');
+  await page.getByRole('button', { name: `Cập nhật ${fullName}`, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Soạn thay đổi' }).getByText(fullName, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Nội dung cần cập nhật', { exact: true })).toHaveValue('quote');
   // UI boundary fixture: PostgreSQL revocation is independently tested in nia.test.ts.
   // Even a contradictory cached UI response must not reveal a revoked module.
   const auth = await getQaAuth(request, api);
   await page.route('**/auth/me', (route) => route.fulfill({ json: { ok: true, data: { user: auth.user, roles: auth.roles, permissions: auth.permissions.filter((code) => !code.startsWith('quote.') && !code.startsWith('quote_note.')) } } }));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('link', { name: fullName, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Tạo bản xem trước', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Xem trước thay đổi', exact: true })).toBeDisabled();
 });
 
 test('NIA mobile launcher: keyboard close restores focus, shared history and no horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/admin/dashboard');
-  const launcher = page.getByRole('button', { name: 'Mở NIA', exact: true });
+  const launcher = page.getByRole('button', { name: 'Hỏi NIA', exact: true });
   await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'NIA hỗ trợ nhanh' });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Trao đổi', exact: true }).click();
   await expect(dialog.getByLabel('Nội dung cần hỗ trợ')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: resolve('../tmp/nia-qa/nia-mobile.png'), fullPage: true });
   await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(dialog).not.toBeVisible();
   await expect(launcher).toBeFocused();
 });
 
 test('NIA UI shows an actionable API error instead of claiming success', async ({ page }) => {
   await page.route('**/song-thanh/nia/conversations', (route) => route.fulfill({ status: 503, json: { ok: false, error: { code: 'QA_OFFLINE', message: 'Mất kết nối thử nghiệm. Hãy thử lại.' } } }));
   await page.goto('/admin/nia');
-  await expect(page.getByRole('alert').filter({ hasText: 'QA_OFFLINE' })).toBeVisible();
+  const alert = page.getByRole('region', { name: 'Không gian NIA', exact: true }).getByRole('alert');
+  await expect(alert).toBeVisible();
+  await expect(alert).not.toContainText('QA_OFFLINE');
   await expect(page.getByLabel('Nội dung cần hỗ trợ')).toBeVisible();
 });
 
@@ -173,7 +180,7 @@ test('NIA retries a terminal provider failure as new work while retaining the qu
   await expect(question).toHaveValue('');
   expect(keys).toHaveLength(2);
   expect(keys[1]).not.toBe(keys[0]);
-  await expect(page.getByText('Bản nháp do AI đề xuất', { exact: true })).toBeVisible();
+  await expect(page.getByText('Phản hồi thử nghiệm', { exact: true })).toBeVisible();
 });
 
 test('media: upload sends no automatic AI job; explicit mock analysis is queued and preserves revisions', async ({ page, request }) => {
@@ -185,22 +192,27 @@ test('media: upload sends no automatic AI job; explicit mock analysis is queued 
   const fixture = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 255, g: 255, b: 255 } } }).png().toBuffer();
   const uploaded = page.waitForResponse((response) => response.request().method() === 'POST' && response.url() === `${api}/song-thanh/files/upload`);
   const created = page.waitForResponse((response) => response.request().method() === 'POST' && response.url() === `${api}/song-thanh/media-batches`);
-  await page.getByLabel('Chọn file từ máy', { exact: true }).setInputFiles({ name: filename, mimeType: 'image/png', buffer: fixture });
-  await page.getByRole('button', { name: 'Tải file và bắt đầu', exact: true }).click();
+  await page.getByLabel('Chọn ảnh hoặc PDF', { exact: true }).setInputFiles({ name: filename, mimeType: 'image/png', buffer: fixture });
   expect((await uploaded).ok()).toBeTruthy();
   const batchId = (await (await created).json()).data.batch.id as string;
-  await expect(page.getByRole('heading', { name: 'Kiểm tra từng file' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Kiểm tra và gán tệp', exact: true })).toBeVisible();
   expect(aiPosts).toEqual([]);
   const queued = await envelope<{ items: unknown[] }>(request, `/song-thanh/media-batches/${batchId}/analysis-jobs`);
   expect(queued.items).toEqual([]);
-  await page.getByRole('button', { name: 'Để AI đọc nội dung file', exact: true }).click();
-  const jobs = page.getByRole('region', { name: 'Hàng chờ phân tích AI' });
-  await expect(jobs.getByText(/Hoàn tất/)).toBeVisible();
+  const inspect = page.getByRole('button', { name: /^Xem và sửa qa-nia-media-/ });
+  const itemDialog = page.getByRole('dialog', { name: /^Kiểm tra tệp:/ });
+  await inspect.click();
+  await itemDialog.getByRole('button', { name: 'AI đọc tệp này', exact: true }).click();
+  await itemDialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+  const jobs = page.getByRole('region', { name: 'Tiến trình đọc tệp' });
+  await expect(jobs.getByText('AI đã đọc 1 tệp', { exact: true })).toBeVisible();
   const detail = await envelope<{ items: { id: string; local_analysis: { model: string } }[] }>(request, `/song-thanh/media-batches/${batchId}`);
-  expect(detail.items[0].local_analysis.model).toBe('mock-deterministic');
+  expect(detail.items[0].local_analysis.model).toBe('qa-fixture-model');
   const path = `/song-thanh/media-batches/${batchId}/items/${detail.items[0].id}/analysis-history`;
   expect((await envelope<{ items: unknown[] }>(request, path)).items).toHaveLength(1);
-  await page.getByRole('button', { name: 'Để AI đọc nội dung file', exact: true }).click();
+  await inspect.click();
+  await itemDialog.getByRole('button', { name: 'AI đọc tệp này', exact: true }).click();
+  await itemDialog.getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect.poll(async () => (await envelope<{ items: unknown[] }>(request, path)).items.length).toBe(2);
   expect(aiPosts).toHaveLength(2);
 });

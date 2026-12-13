@@ -17,7 +17,7 @@ test('login uses the company logo and keeps the form usable on desktop and mobil
   const logo = page.locator('[data-admin-brand-logo] img');
   await expect(logo).toBeVisible();
   await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  await expect(page.getByText('Tài khoản của bạn', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nếu không vào được', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Biểu mẫu đăng nhập' })).toBeVisible();
   await expect(page.locator('img[src*="cable.jpg"], img[src*="switchgear.jpg"]')).toHaveCount(0);
   const desktopAccessibility = await new AxeBuilder({ page })
@@ -58,7 +58,7 @@ test('login uses the company logo and keeps the form usable on desktop and mobil
     body: JSON.stringify({ ok: false, error: { code: 'AUTH_INVALID_CREDENTIALS', message: 'Email hoặc mật khẩu không đúng.' } })
   }));
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.locator('form [role="alert"]')).toHaveText('Email hoặc mật khẩu không đúng.');
+  await expect(page.locator('form [role="alert"]')).toHaveText('Email hoặc mật khẩu không đúng, hoặc phiên đăng nhập đã hết hạn.');
   await expect(page.getByLabel('Mật khẩu', { exact: true })).toHaveAttribute('aria-invalid', 'true');
 
   await page.setViewportSize({ width: 320, height: 700 });

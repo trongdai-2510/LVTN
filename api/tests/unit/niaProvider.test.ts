@@ -1,15 +1,16 @@
+import { MockAiProvider } from '../fixtures/niaAi';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { parseAiConfig, assertAiLiveAllowed } from '../../src/modules/nia/ai.config';
-import { MockAiProvider, OpenAiProvider, parseAiResponse, type AiRequest } from '../../src/modules/nia/ai.provider';
+import { OpenAiProvider, parseAiResponse, type AiRequest } from '../../src/modules/nia/ai.provider';
 import { AiGateway } from '../../src/modules/nia/ai.provider';
 import { LocalMediaAnalysis } from '../../src/modules/mediaIntake/localMediaAnalysis';
 import type { FileService } from '../../src/modules/file/file.service';
 
 const request: AiRequest = { input: [{ role: 'user', content: 'Xin chào' }], tools: [] };
 
-test('APIVN connection defaults remain mock and normalize a backend-only OpenAI-compatible base URL',()=>{
-  const config=parseAiConfig({});assert.equal(config.provider,'mock');assert.equal(config.liveEnabled,false);
+test('APIVN connection defaults use real API and normalize a backend-only OpenAI-compatible base URL',()=>{
+  const config=parseAiConfig({});assert.equal(config.provider,'openai');assert.equal(config.liveEnabled,true);
   assert.equal(Reflect.get(config,'baseUrl'),'https://apivn.vn/v1');assert.equal(config.model,'gemini-3.8-flash');
   assert.equal(Reflect.get(parseAiConfig({OPENAI_BASE_URL:'https://apivn.vn/v1/'}),'baseUrl'),'https://apivn.vn/v1');
   for(const base of ['http://apivn.vn/v1','https://secret@apivn.vn/v1','https://apivn.vn/v1?key=secret','https://apivn.vn/v1#secret','https://apivn.vn/v1/responses','not-a-url'])assert.throws(()=>parseAiConfig({OPENAI_BASE_URL:base}),{code:'AI_CONFIG_INVALID'});
@@ -20,8 +21,8 @@ test('APIVN Responses adapter sends the existing protocol once to the configured
   const config=parseAiConfig({AI_PROVIDER:'openai',AI_LIVE_REQUESTS_ENABLED:'true',OPENAI_API_KEY:'synthetic-adapter-key',OPENAI_BASE_URL:'https://apivn.vn/v1/',OPENAI_MODEL:'gemini-3.8-flash'});
   const transport:typeof fetch=async(url,init)=>{assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-adapter-key');assert.equal(init?.redirect,'error');assert.equal(init?.method,'POST');seen.push({url:String(url),body:JSON.parse(String(init?.body))});return new Response(JSON.stringify({status:'completed',output:seen.length===1?[{type:'function_call',call_id:'tool-1',name:'product_search',arguments:'{"q":"ABC"}'}]:[{type:'message',content:[{type:'output_text',text:JSON.stringify({kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']})}]}],usage:{input_tokens:10,output_tokens:2}}));};
   const provider=new OpenAiProvider(config,transport),result=await provider.respond({...request,tools:[{name:'product_search',description:'Find actual products',parameters:{type:'object',additionalProperties:false,properties:{q:{type:'string'}},required:['q']}}]});
-  assert.equal(seen.length,1);assert.equal(seen[0].url,'https://apivn.vn/v1/responses');assert.equal(seen[0].body.model,'gemini-3.8-flash');assert.equal(seen[0].body.store,false);assert.equal(seen[0].body.parallel_tool_calls,false);assert.equal(seen[0].body.max_output_tokens,1600);assert.equal(seen[0].body.include,undefined);assert.equal(result.calls[0].call_id,'tool-1');
-  const input=[...request.input,...result.continuation!,{type:'function_call_output',call_id:'tool-1',output:'{"evidence_id":"fixture-evidence"}'}];const final=await provider.respond({input,tools:[]});assert.equal(seen.length,2);assert.deepEqual(seen[1].body.input,input);assert.deepEqual(final.result,{kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']});assert.equal((seen[1].body.text as {format:{strict:boolean}}).format.strict,true);
+  assert.equal(seen.length,1);assert.equal(seen[0].url,'https://apivn.vn/v1/responses');assert.equal(seen[0].body.model,'gemini-3.8-flash');assert.equal(seen[0].body.store,false);const policy=(seen[0].body.input as Array<{role:string;content:string}>)[0];assert.equal(policy.role,'system');assert.match(policy.content,/chỉ xuất một đối tượng JSON/);assert.match(policy.content,/source_ids/);assert.deepEqual((seen[0].body.input as unknown[]).slice(1),request.input);assert.equal(seen[0].body.parallel_tool_calls,false);assert.equal(seen[0].body.max_output_tokens,1600);assert.equal(seen[0].body.include,undefined);assert.equal(result.calls[0].call_id,'tool-1');
+  const input=[...request.input,...result.continuation!,{type:'function_call_output',call_id:'tool-1',output:'{"evidence_id":"fixture-evidence"}'}];const final=await provider.respond({input,tools:[]});assert.equal(seen.length,2);assert.deepEqual(seen[1].body.input,[policy,...input]);assert.deepEqual(final.result,{kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']});assert.equal((seen[1].body.text as {format:{strict:boolean}}).format.strict,true);
 });
 
 test('APIVN failures never retry or fall back to another endpoint and never reveal upstream credentials',async()=>{
@@ -33,19 +34,17 @@ test('APIVN failures never retry or fall back to another endpoint and never reve
   }
 });
 
-test('AI defaults to mock and fails closed for every non-explicit live switch', () => {
-  assert.equal(parseAiConfig({}).provider, 'mock');
-  for (const flag of [undefined, '', '0', 'false', 'yes', 'TRUE', '1']) {
-    const config = parseAiConfig({ AI_PROVIDER: 'openai', AI_LIVE_REQUESTS_ENABLED: flag, OPENAI_API_KEY: 'test-key-never-sent' });
-    assert.throws(() => assertAiLiveAllowed(config), { code: 'AI_LIVE_DISABLED' });
-  }
-  assert.throws(() => parseAiConfig({ AI_PROVIDER: 'unknown' }));
+test('AI requires a supported provider and an explicit valid maintenance switch', () => {
+  assert.equal(parseAiConfig({}).provider, 'openai');
+  assert.throws(() => assertAiLiveAllowed(parseAiConfig({AI_LIVE_REQUESTS_ENABLED:'false',OPENAI_API_KEY:'test'})), {code:'AI_LIVE_DISABLED'});
+  for (const flag of ['0','yes','TRUE','1']) assert.throws(()=>parseAiConfig({AI_LIVE_REQUESTS_ENABLED:flag}),{code:'AI_CONFIG_INVALID'});
+  assert.throws(()=>parseAiConfig({AI_PROVIDER:'mock'}),{code:'AI_CONFIG_INVALID'});
 });
 
 test('locked OpenAI adapter rejects before invoking any transport even with a configured key', async () => {
   let calls = 0;
   const transport: typeof fetch = async () => { calls++; throw new Error('HTTP MUST NOT RUN'); };
-  const provider = new OpenAiProvider(parseAiConfig({ AI_PROVIDER: 'openai', OPENAI_API_KEY: 'test-key-never-sent' }), transport);
+  const provider = new OpenAiProvider(parseAiConfig({ AI_PROVIDER: 'openai', AI_LIVE_REQUESTS_ENABLED:'false', OPENAI_API_KEY: 'test-key-never-sent' }), transport);
   await assert.rejects(provider.respond(request), { code: 'AI_LIVE_DISABLED' });
   assert.equal(calls, 0);
 });
@@ -82,6 +81,15 @@ test('mock product statistics choose real aggregate capability and retain zero u
   const result=await new MockAiProvider().respond(input);assert.equal(result.calls[0]?.name,'product_metrics');assert.deepEqual(result.calls[0].arguments,{from:null,to:null,product_group_id:null});assert.deepEqual(result.usage,{input_tokens:0,output_tokens:0});assert.equal((await new MockAiProvider().respond({...input,tools:[]})).calls.length,0);
 });
 
+test('work priorities use the scoped overview instead of unrelated product tools',async()=>{
+  const input:AiRequest={input:[{role:'user',content:'Tóm tắt 3 việc cần ưu tiên hôm nay'}],tools:[{name:'operations_overview',description:'Read current priority work',parameters:{type:'object'}}]};
+  const result=await new MockAiProvider().respond(input);
+  assert.equal(result.calls[0]?.name,'operations_overview');
+  assert.deepEqual(result.calls[0]?.arguments,{});
+  assert.deepEqual(result.usage,{input_tokens:0,output_tokens:0});
+  assert.equal((await new MockAiProvider().respond({...input,tools:[]})).calls.length,0);
+});
+
 test('untrusted structured outputs cannot self-certify facts or forge sources', () => {
   const envelope = { status: 'completed', usage: { input_tokens: 12, output_tokens: 4 } };
   assert.throws(() => parseAiResponse({ ...envelope, output: [{ type: 'message', content: [{ type: 'output_text', text: '{"kind":"verified","answer":"invented","source_ids":[]}' }] }] }), { code: 'AI_MALFORMED' });
@@ -114,9 +122,21 @@ test('mock PDF analysis reports the actual number of locally extracted pages', a
   const start = Buffer.byteLength(source);
   source += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
   const files = { readMediaForLocalAnalysis: async () => ({ buffer: Buffer.from(source), mimeType: 'application/pdf', filename: 'fixture.pdf' }) } as unknown as FileService;
-  const analysis = await new LocalMediaAnalysis(files, new AiGateway()).analyze('fixture');
-  assert.equal(analysis.analyzed_pages, 1);
-  assert.deepEqual(analysis.observed_codes, ['ABC-100']);
+  const previous = { provider: process.env.AI_PROVIDER, live: process.env.AI_LIVE_REQUESTS_ENABLED };
+  const transport = global.fetch;
+  let requests = 0;
+  try {
+    process.env.AI_PROVIDER = 'openai'; process.env.AI_LIVE_REQUESTS_ENABLED = 'true';
+    global.fetch = async () => { requests++; throw new Error('Mock PDF test must not send HTTP'); };
+    const analysis = await new LocalMediaAnalysis(files, {health:()=>({provider:'openai',model:'fixture',live_requests_enabled:true,configured:true}),respond:async()=>({calls:[],result:{kind:'draft',answer:'ABC-100',source_ids:[]},usage:{input_tokens:0,output_tokens:0}})} as unknown as AiGateway).analyze('fixture');
+    assert.equal(analysis.analyzed_pages, 1);
+    assert.deepEqual(analysis.observed_codes, ['ABC-100']);
+    assert.equal(requests, 0);
+  } finally {
+    global.fetch = transport;
+    if (previous.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = previous.provider;
+    if (previous.live === undefined) delete process.env.AI_LIVE_REQUESTS_ENABLED; else process.env.AI_LIVE_REQUESTS_ENABLED = previous.live;
+  }
 });
 
 test('explicit image analysis also fails closed before HTTP with a synthetic configured key', async () => {

@@ -1,3 +1,4 @@
+import { MockAiProvider } from '../fixtures/niaAi';
 import 'reflect-metadata';
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
@@ -9,13 +10,13 @@ import {NiaPolicy} from '../../src/modules/nia/nia.policy';
 import {NiaActions} from '../../src/modules/nia/nia.actions';
 import {NiaTools} from '../../src/modules/nia/nia.tools';
 import {NiaService} from '../../src/modules/nia/nia.service';
-import {AiGateway,MockAiProvider} from '../../src/modules/nia/ai.provider';
+import {AiGateway} from '../../src/modules/nia/ai.provider';
 import {ProductRevisionService} from '../../src/modules/product-group/productRevision.service';
 import {VariantBulkAttributesService} from '../../src/modules/product-variant/variantBulkAttributes.service';
 import {productChildFingerprint} from '../../src/modules/product-group/productChildRevisionPolicy';
 
 test('NIA variant proposals use the actual attribute workflow with mock tool calling and atomic confirmation',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const group=randomUUID(),variant=randomUUID(),actor=randomUUID(),reviewer=randomUUID(),role=randomUUID();
@@ -33,7 +34,9 @@ test('NIA variant proposals use the actual attribute workflow with mock tool cal
       await suite.test(name,async()=>assert.rejects(trx.transaction(async transaction=>{
         const connection={db:transaction}as unknown as KnexService,policy=new NiaPolicy(connection),actions=new NiaActions(connection,policy);
         const forbidden=new Proxy({}, {get:()=>()=>{throw new Error('Unrelated business service accessed');}});
-        const tools=Reflect.construct(NiaTools,[policy,actions,...Array(15).fill(forbidden)])as NiaTools;
+        const services=Array(15).fill(forbidden);
+        services[1]={getProductVariantDetail:async(id:string)=>({product_variant:await transaction('product_variant').where({id}).first()}),listVariantAttributes:async(id:string)=>({items:await transaction('variant_attribute').where({product_variant_id:id}).orderBy('id')})};
+        const tools=Reflect.construct(NiaTools,[policy,actions,...services])as NiaTools;
         const service=new NiaService(connection,policy,tools,actions,new MockAiProvider()as unknown as AiGateway),conversation=(await service.create(actor,'QA NIA variant')).id;
         await body({transaction,actions,tools,service,conversation});throw new Rollback();
       }),Rollback));
@@ -44,7 +47,7 @@ test('NIA variant proposals use the actual attribute workflow with mock tool cal
       const mock=new MockAiProvider([{calls:[{call_id:'variant-change',name:'variant_prepare_update',arguments:args}],result:null,usage:{input_tokens:0,output_tokens:0}}]);
       const workflowService=new NiaService(connection,new NiaPolicy(connection),tools,actions,mock as unknown as AiGateway);
       const before=await transaction('product_variant').where({id:variant}).first(),attributes=await transaction('variant_attribute').where({product_variant_id:variant}).orderBy('id');
-      const sent=await workflowService.send(conversation,actor,'QA đổi đúng Công suất',randomUUID());assert.equal(sent.status,'awaiting_confirmation');
+      const sent=await workflowService.send(conversation,actor,'QA đổi đúng Công suất',randomUUID(),{resource:'variant',id:variant});assert.equal(sent.status,'awaiting_confirmation');
       const proposal=(await service.detail(conversation,actor)).proposals[0];assert.ok(proposal);assert.equal(JSON.stringify(proposal).includes('PRIVATE-'),false);
       assert.deepEqual(await transaction('variant_attribute').where({product_variant_id:variant}).orderBy('id'),attributes);
       const confirmed=await actions.confirm(proposal.id,actor);assert.equal(confirmed.replayed,false);assert.equal(confirmed.result?.state,'pending_review');

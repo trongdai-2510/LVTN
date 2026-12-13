@@ -1,5 +1,7 @@
 export type NiaEvidence = { evidence_id: string; tool_name: string; read_at: string; kind: string; data: unknown; required_permissions: string[] };
-export type NiaWorkflow = { id: string; question: string; status: string; error_code: string | null; needs_refresh: boolean;
+export type NiaWorkflow = { id: string; question: string; context?: { resource?: string; id?: string }; status: string; error_code: string | null; needs_refresh: boolean;
+  resumable?: boolean; usage?: {input_tokens:number;output_tokens:number}; unknown_reserved_tokens?:number;
+  plan?: {objective:string;steps:{id:string;title:string;status:string}[];hypotheses:{question:string;status:string}[]} | null;
   result: { kind: string; answer: string; source_ids: string[] } | null; evidence: NiaEvidence[];
   steps: { id: string; tool_name: string; status: string; error_code: string | null }[] };
 export type NiaProposal = { id: string; status: string; expires_at: string; required_permissions: string[]; result?: { state?: string; revision_id?: string;product_group_id?:string;review_status?:string } | null;

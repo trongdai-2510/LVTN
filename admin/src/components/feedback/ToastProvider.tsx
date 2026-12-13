@@ -30,7 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(420px,calc(100vw-32px))] flex-col gap-2" aria-label="Thông báo thao tác">
+      <div role="region" className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(420px,calc(100vw-32px))] flex-col gap-2" aria-label="Thông báo thao tác">
         {toasts.map((toast) => {
           const Icon = toast.tone === 'success' ? CheckCircle2 : toast.tone === 'error' ? AlertTriangle : Info;
           return (

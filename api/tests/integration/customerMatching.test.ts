@@ -8,7 +8,7 @@ import type {KnexService} from '../../src/db/knex.service';
 import {PublicRepository} from '../../src/modules/public/public.repository';
 
 test('customer matching preserves ambiguous contact identity for human review instead of first-match merging',async suite=>{
-  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'mock');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'false');
+  assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
   const db=knex(createDatabaseConfig());class Rollback extends Error{}
   try{await assert.rejects(db.transaction(async trx=>{
     const repository=new PublicRepository({db:trx} as unknown as KnexService),name=`QA identity ${randomUUID()}`,a=randomUUID(),b=randomUUID();

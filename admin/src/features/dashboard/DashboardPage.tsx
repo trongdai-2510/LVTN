@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   ArrowRight,
@@ -11,16 +11,15 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { useAuthState } from '@/features/auth/useAuthState';
-import { DashboardRequests, type DashboardRequest } from '@/features/dashboard/DashboardRequests';
-import {DashboardRequestReport} from './DashboardRequestReport';
+import {AssistantMascot} from '@/features/mediaAssistant/AssistantMascot';
+import {DashboardReports} from './DashboardReports';
 import {DashboardPriority} from './DashboardPriority';
-import {DashboardOperationsReport} from './DashboardOperationsReport';
-import {DashboardProductReport} from './DashboardProductReport';
 import { extractItems, extractPagination } from '@/features/shared/extract';
 import { apiClient } from '@/lib/api-client';
 import { endpoints } from '@/lib/api-endpoints';
 import { cn } from '@/lib/cn';
 import { PERMISSIONS, hasPermission } from '@/lib/permissions';
+import styles from './dashboard.module.css';
 
 type AnalyticsMode = 'days' | 'month' | 'year';
 
@@ -56,32 +55,14 @@ interface OperationsSnapshot {
   contacts: number | null;
   quotes: number | null;
   publishedProducts: number | null;
-  pendingProducts: number | null;
-  pendingPages: number | null;
-  imports: number | null;
 }
 
-interface DashboardData {
-  operations: OperationsSnapshot;
-  newRequests: DashboardRequest[];
-  activeRequests: DashboardRequest[];
-  selfAssignment: { contact: number | null; quote: number | null };
-  activeContactCount: number | null;
-  activeQuoteCount: number | null;
-  newRequestError: boolean;
-  activeRequestError: boolean;
-  hasUnavailableData: boolean;
-}
-
-const NO_SELF_ASSIGNMENT = { contact: null, quote: null };
+interface DashboardData {operations:OperationsSnapshot;newRequestError:boolean;hasUnavailableData:boolean}
 
 const EMPTY_OPERATIONS: OperationsSnapshot = {
   contacts: null,
   quotes: null,
-  publishedProducts: null,
-  pendingProducts: null,
-  pendingPages: null,
-  imports: null
+  publishedProducts: null
 };
 
 export default function DashboardPage() {
@@ -89,24 +70,14 @@ export default function DashboardPage() {
   const todayKey = vietnamTodayKey();
   const currentYear = Number(todayKey.slice(0, 4));
   const currentMonth = Number(todayKey.slice(5, 7));
+  const [view, setView] = useState<'work' | 'reports'>('work');
   const [mode, setMode] = useState<AnalyticsMode>('days');
   const [monthValue, setMonthValue] = useState(`${currentYear}-${pad(currentMonth)}`);
   const [year, setYear] = useState(currentYear);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [analyticsError, setAnalyticsError] = useState(false);
   const [operations, setOperations] = useState<OperationsSnapshot>(EMPTY_OPERATIONS);
-  const [newRequests, setNewRequests] = useState<DashboardRequest[]>([]);
-  const [activeRequests, setActiveRequests] = useState<DashboardRequest[]>([]);
-  const [activeContactCount, setActiveContactCount] = useState<number | null>(null);
-  const [activeQuoteCount, setActiveQuoteCount] = useState<number | null>(null);
-  const [selfAssignment, setSelfAssignment] = useState<{ email: string | null; contact: number | null; quote: number | null }>({ email: null, ...NO_SELF_ASSIGNMENT });
-  const [mineRequestedFor, setMineRequestedFor] = useState<string | null>(null);
-  const [mineItems, setMineItems] = useState<DashboardRequest[]>([]);
-  const [mineCount, setMineCount] = useState<number | null>(null);
-  const [mineLoading, setMineLoading] = useState(false);
-  const [mineError, setMineError] = useState(false);
   const [newRequestError, setNewRequestError] = useState(false);
-  const [activeRequestError, setActiveRequestError] = useState(false);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [operationsLoading, setOperationsLoading] = useState(true);
   const [operationsError, setOperationsError] = useState(false);
@@ -114,19 +85,13 @@ export default function DashboardPage() {
   const [priorityRefresh,setPriorityRefresh]=useState(0);
   const analyticsRun = useRef(0);
   const operationsRun = useRef(0);
-  const mineRun = useRef(0);
 
   const permissions = auth.permissions;
-  const mineRequested = Boolean(auth.user?.email && mineRequestedFor === auth.user.email);
-  const selfAssignmentForUser = selfAssignment.email === (auth.user?.email ?? null) ? selfAssignment : NO_SELF_ASSIGNMENT;
   const flags = useMemo(
     () => ({
       products: hasPermission(permissions, PERMISSIONS.productGroupRead),
       contacts: hasPermission(permissions, PERMISSIONS.contactRead),
-      contactsProcess: hasPermission(permissions, PERMISSIONS.contactUpdateStatus),
       quotes: hasPermission(permissions, PERMISSIONS.quoteRead),
-      quotesProcess: hasPermission(permissions, PERMISSIONS.quoteUpdateStatus),
-      pageContent: hasPermission(permissions, PERMISSIONS.pageContentRead),
       imports: hasPermission(permissions, PERMISSIONS.importRead)
     }),
     [permissions]
@@ -170,59 +135,21 @@ export default function DashboardPage() {
     const run = ++operationsRun.current;
     setOperationsLoading(true);
     try {
-      const result = await fetchDashboardData(flags, auth.user?.email ?? null);
+      const result = await fetchDashboardData(flags);
       if (run !== operationsRun.current) return;
       setOperations(result.operations);
-      setNewRequests(result.newRequests);
-      setActiveRequests(result.activeRequests);
-      setActiveContactCount(result.activeContactCount);
-      setActiveQuoteCount(result.activeQuoteCount);
-      setSelfAssignment({ email: auth.user?.email ?? null, ...result.selfAssignment });
       setNewRequestError(result.newRequestError);
-      setActiveRequestError(result.activeRequestError);
       setOperationsError(result.hasUnavailableData);
       setLastUpdated(new Date());
     } catch {
       if (run !== operationsRun.current) return;
       setOperations(EMPTY_OPERATIONS);
-      setNewRequests([]);
-      setActiveRequests([]);
-      setActiveContactCount(null);
-      setActiveQuoteCount(null);
-      setSelfAssignment({ email: auth.user?.email ?? null, ...NO_SELF_ASSIGNMENT });
       setNewRequestError(true);
-      setActiveRequestError(true);
       setOperationsError(true);
     } finally {
       if (run === operationsRun.current) setOperationsLoading(false);
     }
   }, [auth.hydrated, auth.user?.email, flags]);
-
-  const loadMine = useCallback(async () => {
-    const run = ++mineRun.current;
-    if (selfAssignmentForUser.contact === null && selfAssignmentForUser.quote === null) {
-      setMineItems([]);
-      setMineCount(null);
-      setMineError(false);
-      setMineLoading(false);
-      return;
-    }
-    setMineLoading(true);
-    try {
-      const result = await fetchMineRequests(selfAssignmentForUser);
-      if (run !== mineRun.current) return;
-      setMineItems(result.items);
-      setMineCount(result.hasError ? null : result.total);
-      setMineError(result.hasError);
-    } catch {
-      if (run !== mineRun.current) return;
-      setMineItems([]);
-      setMineCount(null);
-      setMineError(true);
-    } finally {
-      if (run === mineRun.current) setMineLoading(false);
-    }
-  }, [selfAssignmentForUser]);
 
   useEffect(() => {
     void loadAnalytics();
@@ -232,136 +159,50 @@ export default function DashboardPage() {
     void loadOperations();
   }, [loadOperations]);
 
-  useEffect(() => {
-    if (mineRequested) void loadMine();
-  }, [mineRequested, loadMine]);
-
   const loading = analyticsLoading || operationsLoading;
   const error = [analyticsError && 'Không tải được số liệu lượt xem.', operationsError && 'Một số công việc chưa tải được.'].filter(Boolean).join(' ');
-  const hasRequests = flags.contacts || flags.quotes;
-  const hasContentTasks = flags.products || flags.pageContent || flags.imports;
-  const visibleWorkCounts = [
-    flags.contacts ? operations.contacts : undefined,
-    flags.quotes ? operations.quotes : undefined,
-    flags.contacts ? activeContactCount : undefined,
-    flags.quotes ? activeQuoteCount : undefined,
-    flags.products ? operations.pendingProducts : undefined,
-    flags.pageContent ? operations.pendingPages : undefined,
-    flags.imports ? operations.imports : undefined
-  ].filter((value): value is number | null => value !== undefined);
-  const workIsClear = !operationsLoading && !operationsError && visibleWorkCounts.length > 0 && visibleWorkCounts.every((count) => count === 0);
-  const requestScopeLabel = flags.contacts && flags.quotes ? 'Liên hệ/Báo giá' : flags.contacts ? 'Liên hệ' : 'Báo giá';
   const overviewMetrics = [
     { label: 'Lượt xem trang', value: analyticsError ? null : analytics?.traffic.total ?? null, note: analytics?.range.label ?? 'Kỳ đang chọn', visible: flags.products, loading: analyticsLoading && !analytics },
-    { label: 'Yêu cầu mới', value: newRequestError ? null : sumAvailable(operations.contacts, operations.quotes), note: requestScopeLabel, visible: hasRequests, loading: operationsLoading },
-    { label: 'Đang xử lý', value: activeRequestError ? null : sumAvailable(activeContactCount, activeQuoteCount), note: requestScopeLabel, visible: hasRequests, loading: operationsLoading },
-    { label: 'Sản phẩm công khai', value: operations.publishedProducts, note: 'Đang hiển thị', visible: flags.products, loading: operationsLoading }
+    { label: 'Sản phẩm công khai', value: operations.publishedProducts, note: 'Hiện tại', visible: flags.products, loading: operationsLoading },
+    { label: 'Liên hệ mới', value: newRequestError ? null : operations.contacts, note: 'Chờ tiếp nhận', visible: flags.contacts, loading: operationsLoading },
+    { label: 'Báo giá mới', value: newRequestError ? null : operations.quotes, note: 'Chờ tiếp nhận', visible: flags.quotes, loading: operationsLoading }
   ].filter((metric) => metric.visible);
 
+  const hasWorkAccess = ['contact.read', 'quote.read', 'import.read', 'product_group.read', 'page_content.read', 'project.read', 'service.read'].some((code) => permissions.includes(code));
   return (
-    <section className="space-y-4 text-slate-900 sm:space-y-5">
-      <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="mb-1 text-xs font-semibold text-blue-800">Ngày {formatVietnamDate(todayKey)}</p>
-          <h1 className="text-[30px] font-semibold leading-9 tracking-tight sm:text-[34px]">Tổng quan</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          {lastUpdated ? (
-            <span className="text-xs text-slate-600">
-              Cập nhật {formatTime(lastUpdated)}
-            </span>
-          ) : null}
-          <Button type="button" variant="secondary" onClick={() => {setPriorityRefresh(value=>value+1);void Promise.all([loadAnalytics(), loadOperations()]);}} disabled={loading}>
-            <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} weight="regular" />
-            Làm mới
-          </Button>
+    <section className={styles.dashboard}>
+      <header className={styles.pageHeader}>
+        <div className={styles.pageTitle}><h1>Tổng quan</h1><p className={styles.pageDate}>{formatVietnamDate(todayKey)}</p></div>
+      <div className={styles.pageToolbar}><div className={styles.viewSwitch} role="group" aria-label="Nội dung tổng quan">
+        <button type="button" aria-pressed={view === 'work'} onClick={() => setView('work')}>Tổng quan</button>
+        {hasWorkAccess && <button type="button" aria-pressed={view === 'reports'} onClick={() => setView('reports')}>Báo cáo chi tiết</button>}
+      </div>{lastUpdated && <span className={styles.updatedTime}>Cập nhật {formatTime(lastUpdated)}</span>}</div>
+        <div className={styles.pageActions}>
+          {permissions.includes('ai.use') && <Button type="button" variant="secondary" onClick={() => window.dispatchEvent(new Event('song-thanh-media-assistant-open'))}><AssistantMascot state="idle" size={28} paused/>Hỏi NIA</Button>}
+          <Button type="button" variant="ghost" aria-label="Làm mới" onClick={() => { setPriorityRefresh((value) => value + 1); void Promise.all([loadAnalytics(), loadOperations()]); }} disabled={loading}><RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} /><span className={styles.refreshLabel}>Làm mới</span></Button>
         </div>
       </header>
-
-      {error ? (
-        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
+      {error && <div role="alert" className={styles.pageError}>{error}</div>}
+      {view === 'work' ? <>
+        {overviewMetrics.length > 0 && <section aria-label="Số liệu tổng quan" data-count={overviewMetrics.length} className={`${styles.metricStrip} ${overviewMetrics.length===1?styles.metricSolo:''}`}>
+          {overviewMetrics.map((metric) => <div key={metric.label}><span>{metric.label}</span>{metric.loading ? <div className={styles.metricSkeleton}/> : <strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}
+        </section>}
+        <div className={styles.commandLayout}>
+          <DashboardPriority refreshKey={priorityRefresh}/>
+          {flags.products && <aside className={styles.websiteSnapshot}>
+            <header><span className={styles.eyebrow}>WEBSITE SONG THÀNH</span><button type="button" onClick={()=>setView('reports')}>Xem báo cáo<ArrowRight size={15}/></button></header>
+            <div data-dashboard-analytics="true"><TrafficPanel compact analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey} controls={<Select aria-label="Khoảng thời gian tổng quan" value={mode} onChange={(event)=>setMode(event.target.value as AnalyticsMode)}><option value="days">20 ngày gần nhất</option><option value="month">Tháng {monthValue.slice(5)}/{monthValue.slice(0,4)}</option><option value="year">Năm {year}</option></Select>}/></div>
+            <div className={styles.shortcutRow}><Link href="/product-groups">Sửa sản phẩm<ArrowRight size={15}/></Link>{flags.imports&&<Link href="/import">Nhập Excel<ArrowRight size={15}/></Link>}{['file.read','product_variant.read'].every(code=>permissions.includes(code))&&<Link href="/media">Gán ảnh hàng loạt<ArrowRight size={15}/></Link>}</div>
+          </aside>}
         </div>
-      ) : null}
-
-      {overviewMetrics.length ? (
-        <section aria-label="Số liệu tổng quan" className={cn('grid overflow-hidden rounded-lg border border-slate-200 bg-white', overviewMetrics.length === 1 ? 'grid-cols-1' : 'grid-cols-2', overviewMetrics.length === 3 ? 'lg:grid-cols-3' : overviewMetrics.length >= 4 ? 'lg:grid-cols-4' : '')}>
-          {overviewMetrics.map((metric, index) => (
-            <div key={metric.label} className={cn('min-w-0 px-4 py-3 sm:px-5', index % 2 === 1 && 'border-l border-slate-100', index > 1 && 'border-t border-slate-100 lg:border-t-0', index === 2 && 'lg:border-l lg:border-slate-100')}>
-              <p className="text-xs font-medium text-slate-600">{metric.label}</p>
-              {metric.loading ? <div className="mt-2 h-7 w-16 animate-pulse rounded bg-slate-100" /> : <strong className="mt-1 block text-2xl font-semibold leading-7 tabular-nums text-slate-900">{metric.value === null ? '—' : formatNumber(metric.value)}</strong>}
-              <p className="mt-1 truncate text-xs text-slate-500">{metric.note}</p>
-            </div>
-          ))}
-        </section>
-      ) : null}
-
-      <DashboardPriority refreshKey={priorityRefresh}/>
-      <DashboardRequestReport/>
-      <DashboardOperationsReport/>
-      <DashboardProductReport/>
-      {flags.products ? (
-        <section className="space-y-3" aria-labelledby="dashboard-analytics-title" data-dashboard-analytics="true">
-          <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h2 id="dashboard-analytics-title" className="text-xl font-semibold tracking-tight">Hoạt động website</h2>
-            </div>
-            <AnalyticsPeriodControls
-              mode={mode}
-              monthValue={monthValue}
-              year={year}
-              currentYear={currentYear}
-              todayKey={todayKey}
-              onModeChange={setMode}
-              onMonthChange={setMonthValue}
-              onYearChange={setYear}
-            />
-          </div>
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)]">
-            <div className="min-w-0">
-              <TrafficPanel
-                analytics={analytics}
-                loading={analyticsLoading}
-                hasError={analyticsError}
-                mode={mode}
-                todayKey={todayKey}
-              />
-            </div>
-            <div className="min-w-0 space-y-4">
-              <TopProductsPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError} />
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      {!workIsClear && (hasRequests || hasContentTasks) ? <div className={cn('grid items-start gap-4', hasRequests && hasContentTasks && 'xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.75fr)]')}>
-        {hasRequests ? (
-          <DashboardRequests
-            key={auth.user?.id ?? 'guest'}
-            newItems={newRequests}
-            activeItems={activeRequests}
-            newCount={newRequestError ? null : sumAvailable(operations.contacts, operations.quotes)}
-            activeCount={activeRequestError ? null : sumAvailable(activeContactCount, activeQuoteCount)}
-            newCounts={{ contact: operations.contacts, quote: operations.quotes }}
-            activeCounts={{ contact: activeContactCount, quote: activeQuoteCount }}
-            mineItems={mineItems}
-            mineCount={mineCount}
-            mineLoading={mineLoading}
-            mineError={mineError}
-            selfAssignment={selfAssignmentForUser}
-            onMineSelect={() => { if (!mineRequested) { setMineLoading(true); setMineRequestedFor(auth.user?.email ?? null); } }}
-            loading={operationsLoading}
-            newError={newRequestError}
-            activeError={activeRequestError}
-            canViewContacts={flags.contacts}
-            canViewQuotes={flags.quotes}
-          />
-        ) : null}
-        {hasContentTasks ? <OperationsBar operations={operations} loading={operationsLoading} flags={flags} /> : null}
-      </div> : null}
-      {!flags.products && !flags.contacts && !flags.quotes && !flags.pageContent && !flags.imports ? (
-        <div className="rounded-lg border border-slate-200 bg-white px-5 py-8 text-sm text-slate-600">Tài khoản hiện chưa có quyền xem dữ liệu tổng quan. Liên hệ người quản trị để được cấp quyền phù hợp.</div>
-      ) : null}
+        {!hasWorkAccess && <div className={styles.noAccess}>Bạn chưa có quyền xem công việc. Liên hệ quản trị viên để được cấp quyền.</div>}
+      </> : <DashboardReports website={<div className={styles.reportingPage}>
+        <section aria-label="Số liệu tổng quan" className={styles.reportMetrics}>{overviewMetrics.filter(metric=>metric.label==='Lượt xem trang'||metric.label==='Sản phẩm công khai').map(metric=><div key={metric.label}><span>{metric.label}</span>{metric.loading?<div className="h-7 w-16 animate-pulse rounded bg-slate-100"/>:<strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}</section>
+        {flags.products&&<section className={styles.websiteReport} aria-labelledby="dashboard-analytics-title" data-dashboard-analytics="true">
+          <div className={styles.analyticsHeader}><h2 id="dashboard-analytics-title">Hoạt động website</h2><AnalyticsPeriodControls mode={mode} monthValue={monthValue} year={year} currentYear={currentYear} todayKey={todayKey} onModeChange={setMode} onMonthChange={setMonthValue} onYearChange={setYear}/></div>
+          <div className={styles.analyticsGrid}><TrafficPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey}/><TopProductsPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError}/></div>
+        </section>}
+      </div>}/>}
     </section>
   );
 }
@@ -454,13 +295,17 @@ function TrafficPanel({
   loading,
   hasError,
   mode,
-  todayKey
+  todayKey,
+  controls,
+  compact = false
 }: {
   analytics: AnalyticsResponse | null;
   loading: boolean;
   hasError: boolean;
   mode: AnalyticsMode;
   todayKey: string;
+  controls?: ReactNode;
+  compact?: boolean;
 }) {
   const [display, setDisplay] = useState<'chart' | 'table'>('chart');
   const allPoints = analytics?.traffic.series ?? [];
@@ -473,29 +318,29 @@ function TrafficPanel({
 
   return (
     <section
-      className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+      className={cn(styles.trafficPanel, compact && styles.trafficCompact)}
       data-dashboard-traffic="true"
       aria-busy={loading}
     >
-      <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
+      <div className={styles.trafficHeader}>
         <div>
-          <h3 className="text-lg font-semibold tracking-tight">Lượt xem trang</h3>
+          <h2>Lượt xem trang</h2>
           <p className="mt-0.5 text-xs text-slate-600">{analytics?.range.label ?? (loading ? 'Đang tải dữ liệu' : 'Dữ liệu theo thời gian')}{excludesFuture ? ' · tính đến hôm nay' : ''}</p>
-        </div>
+        </div>{controls}
       </div>
 
-      <div className="relative px-4 pb-3 pt-3 sm:px-5">
+      <div className={styles.trafficBody}>
         {analytics && !hasError && visiblePoints.length > 0 ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Cách xem lượt xem trang">
               {([['chart', 'Biểu đồ'], ['table', 'Bảng số liệu']] as const).map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={display === value} onClick={() => setDisplay(value)} className={cn(
                   'min-h-11 rounded px-3 text-sm font-medium transition-colors sm:min-h-10',
-                  display === value ? 'bg-blue-800 text-white shadow-sm' : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  display === value ? 'bg-white text-primary shadow-sm' : 'text-slate-600 hover:bg-white hover:text-slate-900'
                 )}>{label}</button>
               ))}
             </div>
-            <span className="text-xs text-slate-600">{visiblePoints.length} {displayedMode === 'year' ? 'tháng' : 'ngày'} được thống kê</span>
+
           </div>
         ) : null}
         {loading && !analytics ? (
@@ -507,13 +352,10 @@ function TrafficPanel({
         ) : hasError ? (
           <DataUnavailable />
         ) : visiblePoints.length > 0 ? (
-          display === 'chart' ? <TrafficChart points={visiblePoints} mode={displayedMode} /> : <TrafficTable points={visiblePoints} mode={displayedMode} />
+          display === 'chart' ? <TrafficChart points={visiblePoints} mode={displayedMode} compact={compact}/> : <TrafficTable points={visiblePoints} mode={displayedMode} />
         ) : (
           <EmptyAnalytics />
         )}
-        {analytics && !hasError && display === 'chart' && visiblePoints.length > 0 ? (
-          <p className="mt-2 text-xs leading-5 text-slate-600">Chạm biểu đồ hoặc dùng phím ← → để xem từng mốc.</p>
-        ) : null}
         <div aria-hidden="true" className={cn('pointer-events-none absolute inset-0 z-10 rounded-b-lg bg-white transition-opacity duration-200 ease-out motion-reduce:transition-none', loading && analytics ? 'opacity-50' : 'opacity-0')} />
         {loading && analytics ? <span role="status" className="pointer-events-none absolute right-3 top-3 z-20 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-800 shadow-sm">Đang cập nhật kỳ mới…</span> : null}
       </div>
@@ -521,7 +363,7 @@ function TrafficPanel({
   );
 }
 
-function TrafficChart({ points, mode }: { points: TrafficPoint[]; mode: AnalyticsMode }) {
+function TrafficChart({ points, mode, compact = false }: { points: TrafficPoint[]; mode: AnalyticsMode; compact?: boolean }) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const maxDaily = Math.max(0, ...points.map((point) => point.view_count));
   const rawStep = (Math.max(1, maxDaily) * 1.12) / 4;
@@ -550,16 +392,16 @@ function TrafficChart({ points, mode }: { points: TrafficPoint[]; mode: Analytic
 
   return (
     <div data-dashboard-chart="true">
-      <div data-traffic-readout="true" aria-live="polite" className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-slate-100 pb-3">
-        <strong className="text-2xl font-semibold leading-none tabular-nums text-slate-950">{formatNumber(selectedPoint.view_count)}</strong>
+      <div data-traffic-readout="true" aria-live="polite" className={styles.trafficReadout}>
+        <strong className="text-base font-semibold leading-none tabular-nums text-slate-950">{formatNumber(selectedPoint.view_count)}</strong>
         <span className="text-xs font-medium text-blue-800">lượt · {selectedPoint.label}</span>
         <span className="ml-auto text-xs text-slate-600">Cao nhất trong kỳ: <strong className="tabular-nums text-slate-800">{formatNumber(maxDaily)}</strong></span>
       </div>
-      <div className="rounded-lg border border-[#dbe9f4] bg-[#f8fbfe] px-3 pb-2 pt-3 sm:px-4 sm:pb-3">
+      <div className={styles.chartPlot}>
         <div className="mb-2 text-xs font-medium text-blue-800">
           <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-5 rounded-full bg-blue-700" />Lượt xem theo {mode === 'year' ? 'tháng' : 'ngày'}</span>
         </div>
-        <div className="flex h-[220px] gap-2 sm:h-[260px] sm:gap-4">
+        <div className={cn('flex gap-2 sm:gap-4', compact ? styles.compactPlot : 'h-[220px] sm:h-[260px]')}>
           <div className="flex w-8 shrink-0 flex-col justify-between pb-2 pt-1 text-right text-[10px] tabular-nums text-slate-500 sm:w-10">
             {[4, 3, 2, 1, 0].map((tick) => <span key={tick}>{formatNumber(tick * step)}</span>)}
           </div>
@@ -591,7 +433,7 @@ function TrafficChart({ points, mode }: { points: TrafficPoint[]; mode: Analytic
               ))}
               <path data-traffic-area="true" d={areaPath} fill="url(#trafficAreaFill)" />
               <line x1={selectedCoordinate.x} x2={selectedCoordinate.x} y1="30" y2="220" stroke="#8db9d8" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
-              <path data-traffic-trend="true" d={linePath} fill="none" stroke="#1469a5" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              <path data-traffic-trend="true" d={linePath} fill="none" stroke="#1469a5" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
               {points.map((point, index) => {
                 const { x } = coordinates[index];
                 const left = index === 0 ? 0 : (coordinates[index - 1].x + x) / 2;
@@ -690,14 +532,14 @@ function smoothTrendPath(coordinates: Array<{ x: number; y: number }>) {
   }, `M ${coordinates[0].x} ${coordinates[0].y}`);
 }
 
-function TopProductsPanel({ analytics, loading, hasError }: { analytics: AnalyticsResponse | null; loading: boolean; hasError: boolean }) {
-  const products = (analytics?.top_products ?? []).filter((product) => product.period_view_count > 0).slice(0, 6);
+function TopProductsPanel({ analytics, loading, hasError, compact=false }: { analytics: AnalyticsResponse | null; loading: boolean; hasError: boolean; compact?: boolean }) {
+  const products = (analytics?.top_products ?? []).filter((product) => product.period_view_count > 0).slice(0, compact ? 3 : 6);
 
   return (
-    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white" data-dashboard-featured-products="true" aria-busy={loading}>
+    <section className={compact?styles.topProductsCompact:"overflow-hidden rounded-lg border border-slate-200 bg-white"} data-dashboard-featured-products="true" aria-busy={loading}>
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
         <div className="min-w-0">
-          <h3 className="text-lg font-semibold tracking-tight">Sản phẩm được xem nhiều</h3>
+          <h2 className="text-base font-semibold tracking-tight">Sản phẩm được xem nhiều</h2>
           <p className="mt-0.5 text-xs text-slate-600">{analytics?.range.label ?? (loading ? 'Đang tải dữ liệu' : 'Kỳ đang chọn')} · lượt xem sản phẩm</p>
         </div>
         <Link href="/product-groups" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-xs font-semibold text-blue-700 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">Danh sách</Link>
@@ -735,32 +577,6 @@ function TopProductsPanel({ analytics, loading, hasError }: { analytics: Analyti
   );
 }
 
-function OperationsBar({ operations, loading, flags }: { operations: OperationsSnapshot; loading: boolean; flags: { products: boolean; contacts: boolean; quotes: boolean; pageContent: boolean; imports: boolean } }) {
-  const items = [
-    { label: 'Sản phẩm chờ duyệt', value: operations.pendingProducts, href: '/product-groups?review_status=pending_review', visible: flags.products },
-    { label: 'Trang nội dung chờ duyệt', value: operations.pendingPages, href: '/page-contents?review_status=pending_review&lane=all', visible: flags.pageContent },
-    { label: 'Lô nhập đang xử lý', value: operations.imports, href: '/import?status=created%2Cvalidated%2Cin_review%2Cready_to_apply', visible: flags.imports }
-  ].filter((item) => item.visible);
-
-  if (items.length === 0) return null;
-  return (
-    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white" data-dashboard-operations="true">
-      <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
-        <h2 className="text-lg font-semibold tracking-tight">Nội dung và nhập liệu</h2>
-      </div>
-      <div className="divide-y divide-slate-100 px-4 sm:px-5">
-        {items.map((item) => (
-          <Link key={item.label} href={item.href} className="group flex min-h-[58px] items-center gap-3 rounded-sm py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-            {loading ? <span className="h-6 w-8 shrink-0 animate-pulse rounded bg-slate-100" /> : <strong className={cn('w-8 shrink-0 text-xl font-semibold tabular-nums', item.value ? 'text-blue-800' : 'text-slate-600')}>{item.value === null ? '—' : formatNumber(item.value)}</strong>}
-            <span className="min-w-0 flex-1 text-sm font-medium text-slate-800 group-hover:text-blue-800">{item.label}</span>
-            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-blue-700" />
-          </Link>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function EmptyAnalytics() {
   return (
     <div className="flex min-h-[170px] flex-col items-center justify-center px-6 text-center">
@@ -775,108 +591,14 @@ function DataUnavailable() {
   return <div className="flex min-h-[170px] items-center justify-center px-6 text-center text-sm text-slate-600">Chưa tải được số liệu. Chọn Làm mới để thử lại.</div>;
 }
 
-async function fetchDashboardData(flags: {
-  products: boolean;
-  contacts: boolean;
-  contactsProcess: boolean;
-  quotes: boolean;
-  quotesProcess: boolean;
-  pageContent: boolean;
-  imports: boolean;
-}, email: string | null): Promise<DashboardData> {
-  const [contacts, quotes, activeContacts, activeQuotes, publishedProducts, pendingProducts, pendingPages, imports] = await Promise.allSettled([
-    flags.contacts ? fetchRequests(endpoints.songThanh.contacts, 'contact', 'new') : Promise.resolve(null),
-    flags.quotes ? fetchRequests(endpoints.songThanh.quotes, 'quote', 'new') : Promise.resolve(null),
-    flags.contacts ? fetchRequests(endpoints.songThanh.contacts, 'contact', 'in_progress') : Promise.resolve(null),
-    flags.quotes ? fetchRequests(endpoints.songThanh.quotes, 'quote', 'in_progress') : Promise.resolve(null),
-    flags.products ? fetchTotal(endpoints.songThanh.productGroups, { status: 'active', review_status: 'approved', publish_status: 'published' }) : Promise.resolve(null),
-    flags.products ? fetchTotal(endpoints.songThanh.productGroups, { review_status: 'pending_review', publish_status: 'all', status: 'all' }) : Promise.resolve(null),
-    flags.pageContent ? fetchTotal(endpoints.songThanh.pageContents, { review_status: 'pending_review', publish_status: 'all' }) : Promise.resolve(null),
-    flags.imports ? fetchTotal(endpoints.songThanh.importBatches, { status: 'created,validated,in_review,ready_to_apply' }) : Promise.resolve(null)
+async function fetchDashboardData(flags:{products:boolean;contacts:boolean;quotes:boolean}):Promise<DashboardData>{
+  const results=await Promise.allSettled([
+    flags.contacts?fetchTotal(endpoints.songThanh.contacts,{status:'new'}):Promise.resolve(null),
+    flags.quotes?fetchTotal(endpoints.songThanh.quotes,{status:'new'}):Promise.resolve(null),
+    flags.products?fetchTotal(endpoints.songThanh.productGroups,{status:'active',review_status:'approved',publish_status:'published'}):Promise.resolve(null)
   ]);
-
-  const contactData = contacts.status === 'fulfilled' ? contacts.value : null;
-  const quoteData = quotes.status === 'fulfilled' ? quotes.value : null;
-  const activeContactData = activeContacts.status === 'fulfilled' ? activeContacts.value : null;
-  const activeQuoteData = activeQuotes.status === 'fulfilled' ? activeQuotes.value : null;
-  const newRequests = [...(contactData?.items ?? []), ...(quoteData?.items ?? [])]
-    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
-    .slice(0, 2);
-  const activeRequests = [...(activeContactData?.items ?? []), ...(activeQuoteData?.items ?? [])]
-    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
-    .slice(0, 2);
-  return {
-    operations: {
-      contacts: contactData?.total ?? null,
-      quotes: quoteData?.total ?? null,
-      publishedProducts: publishedProducts.status === 'fulfilled' ? publishedProducts.value : null,
-      pendingProducts: pendingProducts.status === 'fulfilled' ? pendingProducts.value : null,
-      pendingPages: pendingPages.status === 'fulfilled' ? pendingPages.value : null,
-      imports: imports.status === 'fulfilled' ? imports.value : null
-    },
-    newRequests,
-    activeRequests,
-    selfAssignment: {
-      contact: flags.contactsProcess ? findAssigneeId(contactData?.assigneeOptions, email) : null,
-      quote: flags.quotesProcess ? findAssigneeId(quoteData?.assigneeOptions, email) : null
-    },
-    activeContactCount: activeContactData?.total ?? null,
-    activeQuoteCount: activeQuoteData?.total ?? null,
-    newRequestError: contacts.status === 'rejected' || quotes.status === 'rejected',
-    activeRequestError: activeContacts.status === 'rejected' || activeQuotes.status === 'rejected',
-    hasUnavailableData: [contacts, quotes, activeContacts, activeQuotes, publishedProducts, pendingProducts, pendingPages, imports].some((item) => item.status === 'rejected')
-  };
-}
-
-async function fetchRequests(base: string, type: DashboardRequest['type'], status: 'new' | 'in_progress', assignedTo?: number) {
-  const query = new URLSearchParams({ page: '1', page_size: '2', deleted_scope: 'active', status });
-  if (assignedTo !== undefined) query.set('assigned_to', String(assignedTo));
-  const response = await apiClient.get<unknown>(`${base}?${query.toString()}`);
-  const records = extractItems(response);
-  const assigneeOptions = response && typeof response === 'object' && 'assignee_options' in response && Array.isArray(response.assignee_options)
-    ? response.assignee_options as Array<{ id?: unknown; email?: unknown }>
-    : [];
-  const items: DashboardRequest[] = records.flatMap((record) => {
-    if (typeof record.id !== 'string' || !record.id) return [];
-    return [{
-      id: record.id,
-      type,
-      status,
-      name: typeof record.full_name === 'string' && record.full_name.trim() ? record.full_name : 'Khách hàng',
-      company: typeof record.company_name === 'string' && record.company_name.trim() ? record.company_name : null,
-      assignee: typeof record.assigned_to_label === 'string' && record.assigned_to_label.trim() ? record.assigned_to_label : record.assigned_to ? 'Không tìm thấy người phụ trách' : null,
-      createdAt: typeof record.created_at === 'string' ? record.created_at : ''
-    }];
-  });
-  return { items, total: Number(extractPagination(response, items.length).total ?? items.length), assigneeOptions };
-}
-
-function findAssigneeId(options: Array<{ id?: unknown; email?: unknown }> | undefined, email: string | null) {
-  if (!email) return null;
-  const match = options?.find((option) => typeof option.email === 'string' && option.email.toLowerCase() === email.toLowerCase());
-  const id = Number(match?.id);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-}
-
-async function fetchMineRequests(selfAssignment: { contact: number | null; quote: number | null }) {
-  const [contactNew, contactActive, quoteNew, quoteActive] = await Promise.allSettled([
-    selfAssignment.contact === null ? Promise.resolve(null) : fetchRequests(endpoints.songThanh.contacts, 'contact', 'new', selfAssignment.contact),
-    selfAssignment.contact === null ? Promise.resolve(null) : fetchRequests(endpoints.songThanh.contacts, 'contact', 'in_progress', selfAssignment.contact),
-    selfAssignment.quote === null ? Promise.resolve(null) : fetchRequests(endpoints.songThanh.quotes, 'quote', 'new', selfAssignment.quote),
-    selfAssignment.quote === null ? Promise.resolve(null) : fetchRequests(endpoints.songThanh.quotes, 'quote', 'in_progress', selfAssignment.quote)
-  ]);
-  const results = [contactNew, contactActive, quoteNew, quoteActive];
-  const fulfilled = results.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : []);
-  return {
-    items: fulfilled.flatMap((result) => result.items).sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt)).slice(0, 2),
-    total: fulfilled.reduce((sum, result) => sum + result.total, 0),
-    hasError: results.some((result) => result.status === 'rejected')
-  };
-}
-
-function sumAvailable(left: number | null, right: number | null) {
-  if (left === null && right === null) return null;
-  return (left ?? 0) + (right ?? 0);
+  const value=(index:number)=>{const result=results[index];return result.status==='fulfilled'?result.value:null;};
+  return{operations:{contacts:value(0),quotes:value(1),publishedProducts:value(2)},newRequestError:results.slice(0,2).some(result=>result.status==='rejected'),hasUnavailableData:results.some(result=>result.status==='rejected')};
 }
 
 async function fetchTotal(base: string, params: Record<string, string>) {

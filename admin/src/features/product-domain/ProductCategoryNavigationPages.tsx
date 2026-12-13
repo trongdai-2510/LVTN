@@ -478,10 +478,6 @@ export function ProductCategoryScopedListPage({ scope }: { scope: CategoryScope 
   }, [children, childrenByParent, filters, parentNames, query, roots, scope]);
 
   const title = scope === 'main' ? 'Danh mục chính' : 'Danh mục con';
-  const subtitle =
-    scope === 'main'
-      ? 'Quản lý danh mục chính.'
-      : 'Quản lý danh mục con.';
   const createHref =
     scope === 'main' ? '/product-categories/new?level=main' : '/product-categories/new?level=sub';
   const hasActiveFilters = hasActiveCategoryFilters(query, filters);
@@ -501,7 +497,6 @@ export function ProductCategoryScopedListPage({ scope }: { scope: CategoryScope 
             <h1 className="text-[20px] font-semibold leading-7 tracking-tight text-text">
               {title}
             </h1>
-            <p className="mt-1 max-w-3xl text-sm text-[#444653]">{subtitle}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -33,9 +33,9 @@ test('C01/C08/C18-C20 real catalog picker, union blank cells, exact model quote 
   await picker.getByLabel('Tìm mã hoặc tên model',{exact:true}).fill(b.model_code);
   await picker.getByText(b.model_code,{exact:true}).click();await expect(picker).toHaveCount(0);
   await page.getByRole('link',{name:'So sánh ngay',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'So sánh theo model',exact:true})).toBeVisible();
-  const table=page.getByRole('table'),ip=table.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Cấp bảo vệ IP',exact:true})});
-  await expect(ip.getByRole('cell').nth(0)).toContainText('IP65');await expect(ip.getByRole('cell').nth(1)).toHaveText('');
+  await expect(page.getByRole('heading',{name:'So sánh các model',exact:true})).toBeVisible();
+  const table=page.getByRole('table'),ip=table.getByRole('row').filter({has:page.getByRole('rowheader',{name:/Cấp bảo vệ IP/})});
+  await expect(ip.getByRole('cell').nth(0)).toContainText('IP65');await expect(ip.getByRole('cell').nth(1)).toHaveText('—');
   await expect(page.getByLabel('Chỉ xem khác biệt',{exact:true})).not.toBeChecked();
   await page.getByLabel('Chỉ xem khác biệt',{exact:true}).check();await expect(ip).toBeVisible();await expect(table.getByRole('rowheader',{name:'Công suất tác dụng',exact:true})).toHaveCount(0);
   await page.getByLabel('Chỉ xem khác biệt',{exact:true}).uncheck();
@@ -47,7 +47,7 @@ test('C01/C08/C18-C20 real catalog picker, union blank cells, exact model quote 
   await page.getByRole('button',{name:'Đóng danh sách yêu cầu',exact:true}).click();await page.reload();
   await expect(page.getByRole('table').getByText(a.model_code,{exact:true})).toBeVisible();await expect(page.getByRole('table').getByText(b.model_code,{exact:true})).toBeVisible();
   await page.setViewportSize({width:320,height:780});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  const region=page.getByRole('region',{name:'Bảng so sánh thông số',exact:true});expect(await region.evaluate(element=>element.scrollWidth>element.clientWidth)).toBe(true);
+  const region=page.getByRole('region',{name:'Bảng so sánh thông số',exact:true});expect(await region.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
   for(const variant of f.variants)await expect(page.getByRole('main')).not.toContainText(variant.internal);
   await page.screenshot({path:resolve('../tmp/nia-qa/comparison-mobile.png'),fullPage:true});
   await page.goto(`${publicSite}/san-pham/danh-sach?q=${encodeURIComponent(f.group.name)}`);const opener=page.getByRole('button',{name:`So sánh ${f.group.name}`,exact:true});await opener.click();await expect(page.getByRole('dialog',{name:'Chọn model để so sánh',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(opener).toBeFocused();
