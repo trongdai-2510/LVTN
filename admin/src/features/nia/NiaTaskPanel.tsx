@@ -22,7 +22,7 @@ export function NiaTaskPanel({ mode, onClose, tools, permissions, busy, error, t
 }) {
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
-  const readable = tools.filter((tool) => toolLabels[tool.name] && tool.required_permissions.every((code) => permissions.includes(code)));
+  const readable = tools.filter((tool) => toolLabels[tool.name]&&!/prepare|^action_apply$|^product_revision_resolv|^task_plan$|^tools_discover$/.test(tool.name) && tool.required_permissions.every((code) => permissions.includes(code)));
   const groups = readable.reduce<Record<string, NiaTool[]>>((result, item) => { (result[toolGroup(item.name)] ??= []).push(item); return result; }, {});
   const [tool, setTool] = useState('product_search');
   const chosenTool = readable.some((item) => item.name === tool) ? tool : readable[0]?.name ?? '';

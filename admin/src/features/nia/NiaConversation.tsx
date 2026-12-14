@@ -12,13 +12,19 @@ import styles from './nia.module.css';
 
 const root = '/song-thanh/nia';
 function failureMessage(code: string) {
-  if (code === 'NIA_BUDGET_EXCEEDED' || code === 'NIA_CONTEXT_LIMIT') return 'Yêu cầu cần đọc nhiều dữ liệu. Hãy chọn một sản phẩm hoặc thu hẹp nội dung rồi gửi lại.';
+  if (code === 'NIA_BUDGET_EXCEEDED') return 'NIA đã dừng vì chạm hạn mức xử lý và giữ lại tiến độ. Bạn có thể tiếp tục từ phần đã làm; nếu vẫn dừng ngay, quản trị viên cần kiểm tra hạn mức dịch vụ.';
+  if (code === 'NIA_CONTEXT_LIMIT') return 'Nguồn dữ liệu quá lớn để đọc trong một lượt. NIA cần chia nhỏ phạm vi kiểm tra.';
+  if(code==='PRODUCT_REVISION_COMMIT_FAILED')return 'Chưa công bố được bản sửa vì kết quả lưu chưa đầy đủ. Bước công bố đã được hủy; bản đang công bố giữ nguyên.';
+  if(['NIA_STALE_EVIDENCE','NIA_STALE_PROPOSAL'].includes(code))return 'Dữ liệu đã đổi trong lúc xử lý. Hãy gửi lại yêu cầu để NIA đọc dữ liệu mới.';
+  if(code==='AUTH_FORBIDDEN')return 'Tài khoản hiện tại không còn quyền thực hiện bước này. Cần người có quyền xử lý hoặc duyệt thay đổi.';
+  if(code==='AI_API_ERROR')return 'Chưa kết nối được dịch vụ AI. Tiến độ đã lưu được giữ lại; hãy thử lại sau.';
+  if(code==='NIA_TOOL_LIMIT')return 'Công việc còn bước chưa xong. Tiếp tục để NIA xử lý phần còn lại từ tiến độ đã lưu.';
   if (code === 'AI_CONFIG_INVALID') return 'Backend thiếu cấu hình API hợp lệ. Cần quản trị viên kiểm tra cấu hình dịch vụ.';
   if (code === 'AI_RATE_LIMIT') return 'Nhà cung cấp AI đang giới hạn lượt gọi. Công việc được giữ lại; hãy thử lại sau.';
   if (code === 'AI_MALFORMED') return 'Dịch vụ AI trả về phản hồi chưa hợp lệ. Hãy gửi lại câu hỏi.';
-  if (code === 'AI_TIMEOUT') return 'Dịch vụ AI phản hồi quá chậm. Nội dung của bạn vẫn được giữ để gửi lại.';
+  if (code === 'AI_TIMEOUT') return 'Dịch vụ AI phản hồi quá chậm. Nội dung và tiến độ đã lưu vẫn được giữ lại.';
   if (code === 'AI_LIVE_DISABLED') return 'Kết nối AI đang tắt. Hãy kiểm tra cấu hình dịch vụ.';
-  return 'NIA chưa hoàn tất yêu cầu này. Bạn có thể gửi lại nội dung ở bên dưới.';
+  return 'NIA gặp lỗi xử lý và chưa hoàn tất việc này. Kiểm tra các thay đổi đã lưu bên dưới trước khi thử lại.';
 }
 export function NiaConversation({ detail, permissions, busy, perform, refresh, onNotice, onSelect, onRetry }: {
   detail: NiaDetail; permissions: string[]; busy: boolean;
@@ -44,10 +50,10 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
       return <article key={flow.id} className={styles.turn}>
         <div className={styles.userMessage}><span className="sr-only">Bạn</span><p>{flow.question.startsWith('Đọc dữ liệu: ') ? toolLabels[flow.question.slice('Đọc dữ liệu: '.length)] ?? 'Tra cứu dữ liệu' : flow.question}</p></div>
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
-        {!hidden && <NiaProgress flow={flow} conversationId={detail.conversation.id} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
+        {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
         {result && <p className={styles.answer}>{result.answer}</p>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
-        {flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button></p>}
+        {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}
         {attempts.has(flow.id)&&<details className={styles.previousAttempts}><summary>{attempts.get(flow.id)!.length} lần thử trước</summary><ul>{attempts.get(flow.id)!.map(attempt=><li key={attempt.id}>{failureMessage(attempt.error_code??'')}</li>)}</ul></details>}
         {sources.length > 0 && <details className={styles.sources}><summary>Nguồn tham khảo ({sources.length})</summary><div>{sources.map((item) => <NiaEvidencePanel key={item.evidence_id} item={item} onSelect={onSelect} canSelect={canSelect} />)}{flow.steps.length > 0 && <details className={styles.execution}><summary>Chi tiết xử lý</summary><ul>{flow.steps.map((step) => <li key={step.id}>{toolLabels[step.tool_name] ?? 'Tra cứu dữ liệu'} · {step.status === 'completed' ? 'Hoàn tất' : 'Chưa hoàn tất'}</li>)}</ul></details>}</div></details>}
         {result && <div className={styles.responseActions}>

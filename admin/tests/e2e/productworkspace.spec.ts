@@ -208,9 +208,9 @@ test('the category overview keeps large trees collapsed until an admin opens a b
   const expectedRoots:string[]=[];
   for(let current=1;;current++){const response=await request.get(`${API_BASE_URL}/song-thanh/product-categories?page=${current}&page_size=100&deleted_scope=active`,{headers:authHeaders(session)});expect(response.ok()).toBeTruthy();const data=unwrap(await response.json()),items=extractItems(data);expectedRoots.push(...items.filter(item=>!item.parent_id&&!item.deleted_at).map(item=>String(item.id)));const pagination=asRecord(data.pagination);if(current*Number(pagination.page_size??100)>=Number(pagination.total??items.length))break;}
   const seen:string[]=[],navigation=page.getByRole('navigation',{name:'Trang cây danh mục',exact:true});
-  for(;;){expect(await branches.count()).toBeLessThanOrEqual(8);await expect(page.locator('[data-category-children="true"]')).toHaveCount(0);seen.push(...await branches.evaluateAll(elements=>elements.map(element=>element.getAttribute('data-category-root-id')!)));if(!await navigation.count()||await navigation.getByRole('button',{name:'Trang sau',exact:true}).isDisabled())break;const before=await branches.first().getAttribute('data-category-root-id');await navigation.getByRole('button',{name:'Trang sau',exact:true}).click();await expect(branches.first()).not.toHaveAttribute('data-category-root-id',before!);}
+  for(;;){expect(await branches.count()).toBeLessThanOrEqual(8);await expect(page.locator('[data-category-children="true"]')).toHaveCount(0);seen.push(...await branches.evaluateAll(elements=>elements.map(element=>element.getAttribute('data-category-root-id')!)));if(!await navigation.count()||await navigation.getByRole('button',{name:'Sau',exact:true}).isDisabled())break;const before=await branches.first().getAttribute('data-category-root-id');await navigation.getByRole('button',{name:'Sau',exact:true}).click();await expect(branches.first()).not.toHaveAttribute('data-category-root-id',before!);}
   expect([...seen].sort()).toEqual([...expectedRoots].sort());expect(new Set(seen).size).toBe(seen.length);
-  if(await navigation.count()){await page.getByPlaceholder('Tìm trong cây danh mục...').fill(`NO_CATEGORY_${Date.now()}`);await expect(branches).toHaveCount(0);await page.getByPlaceholder('Tìm trong cây danh mục...').fill('');await expect(navigation.getByRole('button',{name:'Trang trước',exact:true})).toBeDisabled();await expect(branches.first()).toHaveAttribute('data-category-root-id',firstRootId!);}
+  if(await navigation.count()){await page.getByPlaceholder('Tìm trong cây danh mục...').fill(`NO_CATEGORY_${Date.now()}`);await expect(branches).toHaveCount(0);await page.getByPlaceholder('Tìm trong cây danh mục...').fill('');await expect(navigation.getByRole('button',{name:'Trước',exact:true})).toBeDisabled();await expect(branches.first()).toHaveAttribute('data-category-root-id',firstRootId!);}
 
   const expandableBranch = branches.filter({ has: page.locator('button[aria-expanded]') }).first();
   await expect(expandableBranch).toBeVisible();
@@ -316,7 +316,7 @@ test('the product detail presents one workbench with clear navigation and varian
   await expect(page).toHaveURL(/view=variants/);
   await expect(page.locator('#product-group-main')).toHaveCount(0);
   await expect(page.locator('#product-group-variants')).toBeVisible();
-  await expect(page.locator('#product-group-variants').getByRole('button', { name: 'Thêm biến thể' })).toHaveCount(1);
+  await expect(page.locator('#product-group-variants').getByRole('button', { name: 'Thêm mã sản phẩm' })).toHaveCount(1);
 
   const firstVariant = page.locator('[data-variant-workspace-trigger="true"]').first();
   await expect(firstVariant).toBeVisible();

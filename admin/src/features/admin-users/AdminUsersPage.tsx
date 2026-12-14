@@ -3,7 +3,6 @@
 import {
   useEffect,
   useState,
-  type ButtonHTMLAttributes,
   type FormEvent
 } from 'react';
 
@@ -26,7 +25,7 @@ import { adminPath } from '@/lib/admin-navigation';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/formatters';
 import { PERMISSIONS, hasPermission } from '@/lib/permissions';
-import { buildPageTokens } from '@/lib/pageTokens';
+import {Pagination} from '@/components/data-table/Pagination';
 import { ChangePasswordModal } from './ChangePasswordModal';
 
 type UserStatus = 'active' | 'inactive' | 'locked';
@@ -638,7 +637,7 @@ export function AdminUsersPage() {
                 );
               })}
             </div>
-            <UsersPagination
+            <Pagination
               page={pagination.page}
               pageSize={pagination.page_size}
               total={pagination.total}
@@ -1062,76 +1061,6 @@ function StatusChip({ status }: { status: UserStatus }) {
       />
       {userStatusLabel(status)}
     </span>
-  );
-}
-
-function UsersPagination({
-  page,
-  pageSize,
-  total,
-  onPageChange
-}: {
-  page: number;
-  pageSize: number;
-  total: number;
-  onPageChange: (page: number) => void;
-}) {
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const pageTokens = buildPageTokens(page, pageCount);
-
-  return (
-    <div className="flex min-h-[52px] flex-col gap-3 border-t-[0.5px] border-[#E5E5EA] bg-[#FAFAFA] px-6 py-3 text-[12px] text-[#64647A] md:flex-row md:items-center md:justify-between">
-      <span>{total} kết quả</span>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <PaginationButton disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-          Trước
-        </PaginationButton>
-        <div className="flex flex-wrap items-center gap-1" aria-label="Chọn trang">
-          {pageTokens.map((token) =>
-            typeof token === 'number' ? (
-              <PaginationButton
-                key={token}
-                active={token === page}
-                disabled={token === page}
-                aria-current={token === page ? 'page' : undefined}
-                onClick={() => onPageChange(token)}
-              >
-                {token}
-              </PaginationButton>
-            ) : (
-              <span
-                key={token}
-                className="inline-flex h-8 min-w-8 items-center justify-center px-1 text-[12px] text-[#626275]"
-              >
-                ...
-              </span>
-            )
-          )}
-        </div>
-        <PaginationButton disabled={page >= pageCount} onClick={() => onPageChange(page + 1)}>
-          Sau
-        </PaginationButton>
-      </div>
-    </div>
-  );
-}
-
-function PaginationButton({
-  active = false,
-  className,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
-  return (
-    <button
-      className={cn(
-        'inline-flex h-8 min-w-8 items-center justify-center rounded-[8px] border-[0.5px] px-2.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        active
-          ? 'border-[#185FA5] bg-[#185FA5] text-white'
-          : 'border-[#E5E5EA] bg-white text-[#1A1A2E] hover:border-[#C8C8D4] hover:bg-[#F9F9FB]',
-        className
-      )}
-      {...props}
-    />
   );
 }
 

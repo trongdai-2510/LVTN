@@ -15,6 +15,8 @@ import { ContactService } from '../contact/contact.service';
 import { ContactRepository } from '../contact/contact.repository';
 import { QuoteService } from '../quote/quote.service';
 import { QuoteRepository } from '../quote/quote.repository';
+import {workInstructions} from './operationsGuide';
+import {mediaCounters} from '../mediaIntake/mediaOperations';
 const invalid=()=>new AppError({code:'VALIDATION_ERROR',message:'Bộ lọc công việc chưa hợp lệ.',statusCode:400});
 const terminalStatuses=terminalWorkStatuses;
 export interface WorkFilter { view?:string; source?:string; status?:string; q?:string; page?:string; owner?:string;state?:string;deleted_scope?:string }
@@ -22,6 +24,24 @@ export interface WorkFilter { view?:string; source?:string; status?:string; q?:s
 @Injectable()
 export class OperationsWork {
   constructor(private readonly connection:KnexService) {}
+  async guide(actorId:string,module:string,id:string) {
+    if(!workSources.includes(module as WorkSource))throw invalid();
+    const sourceModule=module as WorkSource;
+    return this.connection.db.transaction(async trx=>{
+      const actor=operationsActor(await authorizeEffectiveActor(trx,actorId,sourceReadPermissions(sourceModule)));
+      const row=await trx.from(this.sourceQuery(trx,actor,sourceModule).as('w')).where('w.source_record_id',id).first();
+      if(!row)throw new AppError({code:'NOT_FOUND',message:'Công việc không còn trong phạm vi trách nhiệm của bạn.',statusCode:404});
+      const source=(await loadSources(trx,sourceModule,[id])).get(id);
+      if(!source)throw new AppError({code:'NOT_FOUND',message:'Không tìm thấy công việc.',statusCode:404});
+      const state=workState(source),done=state==='done';
+      return {source_module:sourceModule,source_record_id:id,title:source.title,route:source.route,
+        ...(source.product_group_id?{product_group_id:source.product_group_id}:{}),
+        required_permissions:[...new Set([...sourceReadPermissions(sourceModule),...(source.requires_variant_read?['product_variant.read']:[]),...(source.requires_import_read?['import.read']:[])])],
+        source_status:source.status,work_state:state,blocker_reason:source.blocker_reason??(row.blocked?'Người phụ trách không còn đủ quyền xử lý.':null),
+        ...workInstructions(sourceModule,state==='blocked',done),
+        progress:sourceModule==='media'?await mediaCounters(trx,id):null};
+    });
+  }
   async report(actorId:string,input:unknown={}){
     const filter=operationsReportFilter(input);
     return this.connection.db.transaction(async trx=>{
@@ -58,7 +78,7 @@ export class OperationsWork {
         const sources=await loadSources(trx,module,ids);
         for(const row of rows.filter(row=>row.source_module===module)){
           const source=sources.get(row.source_record_id);if(!source)continue;
-          attention.push({source_module:source.module,source_record_id:source.id,title:source.title,route:source.route,work_state:workState(source),blocker_reason:source.blocker_reason??(row.blocked?'Người đang được giao không còn đủ quyền xử lý.':null),due_at:row.due_at?new Date(row.due_at).toISOString():null});
+          attention.push({source_module:source.module,source_record_id:source.id,...(source.product_group_id?{product_group_id:source.product_group_id}:{}),title:source.title,route:source.route,work_state:workState(source),blocker_reason:source.blocker_reason??(row.blocked?'Người đang được giao không còn đủ quyền xử lý.':null),due_at:row.due_at?new Date(row.due_at).toISOString():null});
         }
       }
       attention.sort((left,right)=>rows.findIndex(row=>row.source_module===left.source_module&&row.source_record_id===left.source_record_id)-rows.findIndex(row=>row.source_module===right.source_module&&row.source_record_id===right.source_record_id));

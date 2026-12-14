@@ -37,6 +37,7 @@ export function renderReviewSurfaceNotice(kind: BusinessKind) {
 export async function loadProductGroupWorkspace(productGroupId: string,capabilities={variants:true,documents:true}) {
   const variantParams = new URLSearchParams({
     product_group_id: productGroupId,
+    include_attributes: 'true',
     page_size: '100',
     deleted_scope: 'active'
   });

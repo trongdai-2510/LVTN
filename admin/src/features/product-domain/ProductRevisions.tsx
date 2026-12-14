@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
-import { FormFeedback } from '@/components/form/FormFeedback';
-import { apiClient } from '@/lib/api-client';
+import { ApiClientError,apiClient } from '@/lib/api-client';
 import {useAuthState} from '@/features/auth/useAuthState';
 import {MediaThumbnail} from '@/features/mediaAssistant/MediaThumbnail';
 import {ImportRevisionDiff} from './ImportRevisionDiff';
@@ -21,62 +20,107 @@ const labels: Record<string, string> = { name: 'Tên sản phẩm', slug: 'Đư�
 function text(value: unknown) { return value == null ? 'Chưa có' : String(value); }
 export function ProductRevisions(props:Parameters<typeof ProductRevisionsContent>[0]){
   const auth=useAuthState();
-  return <ProductRevisionsContent key={`${auth.user?.id??''}:${[...auth.permissions].sort().join(',')}`} {...props}/>;
+  return <ProductRevisionsContent key={`${auth.user?.id??''}:${[...auth.roles].sort().join(',')}:${[...auth.permissions].sort().join(',')}`} {...props}/>;
 }
 function ProductRevisionsContent({ productId, refreshKey, canReview, canEdit, onChanged, onEdit }: {
   productId: string; refreshKey: string; canReview: boolean; canEdit: boolean;
   onChanged: () => Promise<void>; onEdit: (patch: Record<string, unknown>) => void;
 }) {
-  const auth = useAuthState();
-  const reviewer = canPublishProductRevisions(auth.roles, auth.permissions);
-  const [items, setItems] = useState<Revision[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [reason, setReason] = useState<Record<string, string>>({});
-  const [decision, setDecision] = useState<{ id: string; action: 'publish' | 'reject' } | null>(null);
-  const root = `/song-thanh/product-groups/${productId}/revisions`;
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    apiClient.get<{ items: Revision[] }>(root).then((result) => { if (active) setItems(result.items); })
-      .catch((cause) => { if (active) setError(cause); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [root, refreshKey]);
-  useEffect(() => {
-    if (!loading && /^#revision-[0-9a-f-]{36}$/i.test(window.location.hash)) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  }, [items, loading]);
-  async function decide() {
-    if (!decision || busy || decision.action === 'reject' && !reason[decision.id]?.trim()) return;
-    setBusy(true); setError(null);
-    try {
-      await apiClient.post(`${root}/${decision.id}/decision`, { decision: decision.action, reason: reason[decision.id] || undefined });
-      setItems((await apiClient.get<{ items: Revision[] }>(root)).items);
-      await onChanged(); setDecision(null);
-    } catch (cause) { setDecision(null); setError(cause); }
-    finally { setBusy(false); }
+  const auth=useAuthState(),reviewer=canReview&&canPublishProductRevisions(auth.roles,auth.permissions);
+  const [items,setItems]=useState<Revision[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
+  const [error,setError]=useState<unknown>(null),[notice,setNotice]=useState('');
+  const [decision,setDecision]=useState<{item:Revision;action:'publish'|'reject'}|null>(null);
+  const [resolution,setResolution]=useState<{item:Revision;preview:Resolution}|null>(null);
+  const focused=useRef('');
+  const root=`/song-thanh/product-groups/${productId}/revisions`;
+  useEffect(()=>{
+    let active=true;setLoading(true);setError(null);
+    apiClient.get<{items:Revision[]}>(root).then(data=>{if(active)setItems(data.items);}).catch(cause=>{if(active)setError(cause);}).finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[root,refreshKey]);
+  useEffect(()=>{
+    if(loading)return;
+    const id=new URLSearchParams(window.location.search).get('revision')||window.location.hash.replace('#revision-','');
+    if(!/^[0-9a-f-]{36}$/i.test(id)||focused.current===`${productId}:${id}`)return;
+    const element=document.getElementById(`revision-${id}`);
+    if(!element)return;
+    focused.current=`${productId}:${id}`;
+    let parent:HTMLElement|null=element;
+    while(parent){if(parent instanceof HTMLDetailsElement)parent.open=true;parent=parent.parentElement;}
+    element?.scrollIntoView({block:'center'});
+  },[items,loading,productId]);
+  async function refreshed(message:string){
+    setItems((await apiClient.get<{items:Revision[]}>(root)).items);setNotice(message);
+    setDecision(null);setResolution(null);window.dispatchEvent(new Event('operations-inbox-changed'));await onChanged();
   }
+  async function decide(){
+    if(!decision||busy)return;setBusy(true);setError(null);
+    try{await apiClient.post(`${root}/${decision.item.id}/decision`,{decision:decision.action,reason:decision.action==='reject'?'Giữ nội dung hiện tại sau khi xem thay đổi.':undefined});await refreshed(decision.action==='publish'?'Đã cập nhật lên website.':'Đã giữ nội dung hiện tại và đóng yêu cầu.');}
+    catch(cause){setError(cause);}finally{setBusy(false);}
+  }
+  async function inspect(item:Revision){
+    setBusy(true);setError(null);setNotice('');
+    try{setResolution({item,preview:await apiClient.get<Resolution>(`${root}/${item.id}/resolution`)});}catch(cause){setError(cause);}finally{setBusy(false);}
+  }
+  async function resolve(choice:'apply'|'keep'){
+    if(!resolution||busy)return;setBusy(true);setError(null);
+    try{const result=await apiClient.post<{message:string}>(`${root}/${resolution.item.id}/resolve`,{decision:choice,expected_fingerprint:resolution.preview.current_fingerprint});await refreshed(result.message);}
+    catch(cause){setError(cause);}finally{setBusy(false);}
+  }
+  const pending=items.filter(item=>item.status==='pending_review'),history=items.filter(item=>item.status!=='pending_review');
   return <Card className="my-5 p-5" role="region" aria-label="Bản sửa sản phẩm">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-base font-semibold">{reviewer ? 'Thay đổi chưa công bố' : 'Thay đổi chờ duyệt'}</h2>{reviewer && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href="/product-revisions">Công bố hàng loạt</Link>}</div>
-    <FormFeedback error={error} context="module-action" />
-    {loading && <p role="status">Đang tải bản sửa…</p>}
-    {!loading && !items.length && <p className="mt-3 text-sm text-muted-foreground">Chưa có bản sửa được gửi.</p>}
-    {items.map((item) => <details key={item.id} id={`revision-${item.id}`} className="mt-4 scroll-mt-24 rounded-sm border border-border p-3" open={item.status === 'pending_review'}>
-      <summary className="cursor-pointer text-sm font-semibold">{item.status === 'pending_review' ? reviewer ? 'Chưa công bố' : 'Thay đổi chờ duyệt' : item.status === 'published' ? 'Đã công bố bản sửa' : 'Đã bỏ thay đổi này'} · {new Date(item.submitted_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</summary>
-      <p className="my-2 text-xs text-muted-foreground">Tác giả: {item.author_name || 'Chưa có tên hiển thị'}</p>
-      {item.is_stale && <div className="my-3 space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>Bản đang công bố đã thay đổi. Đối chiếu lại trước khi công bố bản sửa này.</p>{canEdit && (item.patch.child_edit ? <Link className="inline-flex min-h-11 items-center font-semibold underline" href={typeof object(item.patch.child_edit).variant_id === 'string' ? `/product-variants/${object(item.patch.child_edit).variant_id}` : `/product-groups/${productId}`}>Mở nội dung hiện tại để chỉnh lại</Link> : item.patch.import_edit ? <Link className="inline-flex min-h-11 items-center font-semibold underline" href="/import">Mở lô nhập để đối chiếu</Link> : <Button type="button" variant="secondary" onClick={() => onEdit(item.patch)}>Mở thay đổi để chỉnh lại</Button>)}</div>}
-      {item.patch.import_edit?<ImportRevisionDiff patch={item.patch.import_edit} base={item.base_snapshot}/>:item.patch.child_edit?<ChildRevisionDiff revision={item}/>:<div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead><tr><th className="p-2">Trường</th><th className="p-2">Bản đang công bố lúc gửi</th><th className="p-2">Bản sửa đề xuất</th></tr></thead><tbody>{Object.entries(item.patch).map(([field, value]) => <tr key={field} className="border-t border-border"><th className="p-2 align-top">{labels[field] ?? field}</th><td className="max-w-sm p-2 align-top"><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-sans">{text(item.base_snapshot[field])}</pre></td><td className="max-w-sm p-2 align-top"><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-sans">{text(value)}</pre></td></tr>)}</tbody></table></div>}
-      {item.review_reason && <p className="mt-2 text-sm">Lý do: {item.review_reason}</p>}
-      {item.status === 'rejected' && canEdit && (item.patch.import_edit?<p className="mt-3 text-sm text-muted-foreground">Mở lô nhập nguồn để đối chiếu lại với dữ liệu hiện tại và tạo bản sửa mới.</p>:item.patch.child_edit?<Link className="mt-3 inline-block text-sm font-medium text-primary hover:underline" href={`/product-groups/${encodeURIComponent(productId)}${object(item.patch.child_edit).kind==='gallery.replace'?'':'?view=variants'}`}>{object(item.patch.child_edit).kind==='gallery.replace'?'Mở sản phẩm để chỉnh lại thư viện ảnh':'Mở biến thể để chỉnh lại thông số'}</Link>:<Button type="button" variant="secondary" className="mt-3" onClick={() => onEdit(item.patch)}>Sửa và gửi lại thay đổi</Button>)}
-      {item.status === 'pending_review' && canReview && <div className="mt-3 space-y-3">
-        <div className="flex flex-wrap gap-2"><Button type="button" disabled={busy || item.is_stale} onClick={() => setDecision({ id: item.id, action: 'publish' })}>Đưa thay đổi lên website</Button><Button type="button" variant="secondary" disabled={busy} onClick={() => setDecision({ id: item.id, action: 'reject' })}>Bỏ bản thay đổi này</Button></div>
-      </div>}
-    </details>)}
-    <Modal open={!!decision} title={decision?.action === 'publish' ? 'Công bố bản sửa đã xem?' : 'Bỏ bản thay đổi này?'} closeDisabled={busy} onClose={() => setDecision(null)}>
-      {decision?.action === 'reject' ? <div><p className="mb-4 text-sm text-muted-foreground">Chỉ bỏ bản thay đổi đang đề xuất. Nội dung hiện có trên website được giữ nguyên. Bạn có thể chỉnh và gửi lại sau.</p><label className="block text-sm font-medium">Vì sao bỏ thay đổi này?<textarea required className="mt-2 block w-full rounded-md border border-border bg-panel p-3 font-normal" rows={3} maxLength={2000} value={reason[decision.id] ?? ''} onChange={(event) => setReason((current) => ({ ...current, [decision.id]: event.target.value }))}/></label></div> : <p className="text-sm text-muted-foreground">Thay đổi sẽ hiển thị trên website ngay sau khi công bố.</p>}
-      <div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setDecision(null)}>Hủy</Button><Button type="button" disabled={busy || decision?.action === 'reject' && !reason[decision.id]?.trim()} onClick={() => void decide()}>{decision?.action === 'publish' ? 'Xác nhận công bố bản sửa' : 'Bỏ thay đổi'}</Button></div>
+    <h2 className="text-base font-semibold">{pending.length?`Cần xử lý · ${pending.length} thay đổi`:'Thay đổi sản phẩm'}</h2>
+    <RevisionError error={!decision&&!resolution?error:null}/>
+    {notice&&<p role="status" className="mt-3 text-sm text-emerald-800">{notice}</p>}
+    {loading&&<p role="status">Đang tải thay đổi…</p>}
+    {!loading&&!pending.length&&<p className="mt-3 text-sm text-muted-foreground">Không còn thay đổi chờ xử lý.</p>}
+    {pending.map(item=><article key={item.id} id={`revision-${item.id}`} className="mt-4 scroll-mt-24 rounded-md border border-border p-4" aria-label="Thay đổi cần xử lý">
+      <h3 className="text-sm font-semibold">{changeTitle(item)}</h3>
+      <p className="mt-1 text-xs text-muted-foreground">{item.author_name||'Nhân viên'} · {new Date(item.submitted_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</p>
+      {item.is_stale?<p className="my-3 text-sm">Sản phẩm đã được sửa thêm sau khi gửi yêu cầu này. Xem phần còn khác để chọn áp dụng hoặc giữ nội dung hiện tại.</p>:<ChangeDiff revision={item}/>}
+      {reviewer?<div className="mt-3 flex flex-wrap gap-2">
+        <Button type="button" disabled={busy} onClick={()=>item.is_stale?void inspect(item):setDecision({item,action:'publish'})}>{item.is_stale?'Xem và xử lý':'Áp dụng lên website'}</Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={()=>setDecision({item,action:'reject'})}>Giữ nội dung hiện tại</Button>
+      </div>:<p className="mt-3 text-sm text-muted-foreground">Đang chờ Super Admin xem và áp dụng thay đổi.</p>}
+    </article>)}
+    {history.length>0&&<details className="mt-5 border-t border-border pt-4"><summary className="min-h-11 cursor-pointer text-sm font-medium">Lịch sử đã xử lý ({history.length})</summary>{history.map(item=><details id={`revision-${item.id}`} key={item.id} className="mt-3 scroll-mt-24 border-l-2 border-border pl-3"><summary className="min-h-11 cursor-pointer text-sm">{item.status==='published'?'Đã cập nhật website':'Đã đóng yêu cầu'} · {changeTitle(item)} · {new Date(item.decided_at||item.submitted_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</summary><ChangeDiff revision={item}/>{item.review_reason&&<p className="mt-2 text-sm">{item.review_reason}</p>}</details>)}</details>}
+    <Modal open={!!decision} title={decision?.action==='publish'?'Áp dụng thay đổi lên website?':'Giữ nội dung hiện tại?'} closeDisabled={busy} onClose={()=>{setDecision(null);setError(null);}}>
+      <p className="text-sm">{decision?.action==='publish'?'Nội dung bên trên sẽ được cập nhật lên website.':'Yêu cầu thay đổi này sẽ được đóng. Nội dung đang dùng được giữ nguyên.'}</p>
+      <RevisionError error={error}/>
+      <div className="mt-5 flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setDecision(null);setError(null);}}>Quay lại</Button><Button type="button" disabled={busy} onClick={()=>void decide()}>{decision?.action==='publish'?'Áp dụng thay đổi':'Giữ hiện tại và đóng yêu cầu'}</Button></div>
+    </Modal>
+    <Modal open={!!resolution} title="Xử lý thay đổi còn vướng" closeDisabled={busy} onClose={()=>{setResolution(null);setError(null);}}>
+      {resolution&&<>
+        <p className="mb-3 text-sm">{!resolution.preview.has_changes?'Nội dung đề xuất đã có trên website. Chỉ cần đóng yêu cầu cũ.':resolution.preview.requires_choice?'Nội dung này đã được sửa khác với đề xuất cũ. Chọn nội dung bạn muốn dùng sau khi xem hai bên.':'Đây là nội dung hiện tại và kết quả sau khi áp dụng phần thay đổi còn thiếu.'}</p>
+        {resolution.preview.has_changes&&<ChangeDiff revision={{...resolution.item,base_snapshot:resolution.preview.current_snapshot,patch:resolution.preview.patch}}/>}
+        {resolution.preview.message&&<p className="mt-3 text-sm text-muted-foreground">{resolution.preview.message}</p>}
+        {!resolution.preview.can_apply&&canEdit&&(resolution.item.patch.import_edit?<Link href="/import" className="inline-flex min-h-11 items-center text-primary underline">Mở lô nhập để chỉnh</Link>:resolution.item.patch.child_edit?<Link href={typeof object(resolution.item.patch.child_edit).variant_id==='string'?`/product-variants/${object(resolution.item.patch.child_edit).variant_id}`:`/product-groups/${productId}?view=images`} className="inline-flex min-h-11 items-center text-primary underline">Mở nội dung để chỉnh</Link>:<Button type="button" variant="secondary" onClick={()=>{onEdit(resolution.item.patch);setResolution(null);}}>Chỉnh lại nội dung</Button>)}
+        <RevisionError error={error}/>
+        {error&&<Button type="button" variant="secondary" disabled={busy} onClick={()=>void inspect(resolution.item)}>Đọc lại nội dung mới</Button>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setResolution(null);setError(null);}}>Quay lại</Button>{resolution.preview.has_changes&&<Button type="button" variant="secondary" disabled={busy} onClick={()=>void resolve('keep')}>Giữ hiện tại và đóng yêu cầu</Button>}{resolution.preview.can_apply&&<Button type="button" disabled={busy} onClick={()=>void resolve('apply')}>{!resolution.preview.has_changes?'Đóng yêu cầu đã xong':resolution.preview.requires_choice?'Dùng nội dung đề xuất':'Áp dụng phần còn thiếu'}</Button>}</div>
+      </>}
     </Modal>
   </Card>;
+}
+
+type Resolution={current_snapshot:Record<string,unknown>;current_fingerprint:string;patch:Record<string,unknown>;has_changes:boolean;can_apply:boolean;requires_choice?:boolean;message:string};
+function RevisionError({error}:{error:unknown}){
+  if(!error)return null;
+  const messages:Record<string,string>={PRODUCT_REVISION_STALE:'Nội dung vừa thay đổi. Đọc lại nội dung mới rồi chọn phần muốn áp dụng.',PRODUCT_REVISION_REVIEW_REQUIRED:'Thay đổi này cần được kiểm tra lại trong trang chỉnh sửa.',PRODUCT_REVISION_COMMIT_FAILED:'Chưa lưu được đầy đủ thay đổi, nên lần cập nhật này đã được hủy. Nội dung đang dùng vẫn giữ nguyên.',PERMISSION_DENIED:'Tài khoản hiện tại không còn quyền xử lý thay đổi này.',AUTH_FORBIDDEN:'Tài khoản hiện tại không còn quyền duyệt thay đổi này.'};
+  return <p role="alert" className="my-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error instanceof ApiClientError?messages[error.code]||error.message:'Chưa xử lý được thay đổi. Hãy thử lại.'}</p>;
+}
+function changeTitle(item:Revision){
+  const child=object(item.patch.child_edit),kind=String(child.kind||'');
+  if(kind==='gallery.replace')return 'Thay đổi ảnh sản phẩm';
+  if(kind.startsWith('variant.'))return 'Thay đổi model sản phẩm';
+  if(kind.startsWith('attribute.'))return 'Thay đổi thông số model';
+  if(kind.startsWith('highlight.'))return 'Thay đổi thông số nổi bật';
+  return item.patch.import_edit?'Cập nhật từ dữ liệu nhập':Object.keys(item.patch).map(key=>labels[key]||'Nội dung sản phẩm').join(', ');
+}
+function ChangeDiff({revision}:{revision:Revision}){
+  if(revision.patch.import_edit)return <ImportRevisionDiff patch={revision.patch.import_edit} base={revision.base_snapshot}/>;
+  if(revision.patch.child_edit)return <ChildRevisionDiff revision={revision}/>;
+  return <dl className="my-3 divide-y divide-border text-sm">{Object.entries(revision.patch).map(([field,value])=><div className="py-3" key={field}><dt className="font-medium">{labels[field]||'Nội dung'}</dt><dd className="mt-2 grid min-w-0 gap-3 sm:grid-cols-2"><div className="min-w-0"><p className="text-xs text-muted-foreground">Hiện tại</p><p className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words">{text(revision.base_snapshot[field])}</p></div><div className="min-w-0"><p className="text-xs text-muted-foreground">Sau khi áp dụng</p><p className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words">{text(value)}</p></div></dd></div>)}</dl>;
 }
 
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
@@ -96,7 +140,7 @@ function ChildRevisionDiff({revision}:{revision:Revision}){
     return <section aria-label="Đối chiếu thư viện ảnh" className="my-3 min-w-0 space-y-3 text-sm">
       <p className="font-medium [overflow-wrap:anywhere]">Thư viện ảnh: {text(group.name)}</p>
       {Boolean(edit.thumbnail_file_id)&&<div><p>Ảnh đại diện đề xuất</p><MediaThumbnail file={{id:String(edit.thumbnail_file_id),original_filename:"Ảnh đại diện",mime_type:"image/*"}} alt="Ảnh đại diện đề xuất" className="h-24 w-24"/></div>}
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">{[["Bản công bố lúc gửi",prior],["Thay đổi đề xuất",proposed]].map(([title,images])=><div className="min-w-0" key={String(title)}><h3 className="mb-2 font-semibold">{String(title)} · {(images as Record<string,unknown>[]).length} ảnh</h3><ol className="space-y-3">{(images as Record<string,unknown>[]).map((image,index)=><li className="rounded-sm border border-border p-2 [overflow-wrap:anywhere]" key={`${image.file_id}:${index}`}>
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">{[["Hiện tại",prior],["Sau khi áp dụng",proposed]].map(([title,images])=><div className="min-w-0" key={String(title)}><h3 className="mb-2 font-semibold">{String(title)} · {(images as Record<string,unknown>[]).length} ảnh</h3><ol className="space-y-3">{(images as Record<string,unknown>[]).map((image,index)=><li className="rounded-sm border border-border p-2 [overflow-wrap:anywhere]" key={`${image.file_id}:${index}`}>
         <MediaThumbnail file={{id:String(image.file_id),original_filename:typeof image.alt_text==='string'&&image.alt_text||`Ảnh ${index+1}`,mime_type:'image/*'}} alt={typeof image.alt_text==='string'?image.alt_text:`Ảnh ${index+1}`} className="h-28 w-full"/><p className="mt-2 font-medium">Ảnh {index+1}</p>{Boolean(image.alt_text)&&<p>Mô tả: {text(image.alt_text)}</p>}
         <p>{image.product_variant_id?<Link className="text-primary underline" href={`/product-variants/${encodeURIComponent(String(image.product_variant_id))}`}>Xem biến thể gắn ảnh</Link>:'Ảnh chung của sản phẩm'}</p>
       </li>)}</ol>{!(images as Record<string,unknown>[]).length&&<p>Không có ảnh.</p>}</div>)}</div>
@@ -110,8 +154,8 @@ function ChildRevisionDiff({revision}:{revision:Revision}){
     {entries.length?<dl className="divide-y divide-border text-sm">{entries.map(([key,before,after])=><div className="space-y-2 py-3" key={String(key)}>
       <dt className="font-semibold">{fieldLabels[String(key)]||'Thông số'}</dt>
       <dd className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <div className="min-w-0"><p className="mb-1 text-xs text-muted-foreground">Bản công bố lúc gửi</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text(before)}</p></div>
-        <div className="min-w-0"><p className="mb-1 text-xs text-muted-foreground">Thay đổi đề xuất</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text(after)}</p></div>
+        <div className="min-w-0"><p className="mb-1 text-xs text-muted-foreground">Hiện tại</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text(before)}</p></div>
+        <div className="min-w-0"><p className="mb-1 text-xs text-muted-foreground">Sau khi áp dụng</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text(after)}</p></div>
       </dd>
     </div>)}</dl>:<p className="text-sm text-amber-900">Loại thay đổi này cần được hỗ trợ trước khi công bố.</p>}
   </section>;

@@ -174,6 +174,7 @@ export function AttributeNameCombobox({
         value={query}
         disabled={disabled}
         placeholder={placeholder}
+        aria-label={placeholder}
         autoComplete="off"
         role="combobox"
         aria-expanded={isOpen}

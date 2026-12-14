@@ -442,8 +442,8 @@ test('quản trị sản phẩm tạo bản nháp, thêm biến thể và không
       await page.getByRole('navigation', { name: 'Khu vực sản phẩm' })
         .getByRole('link', { name: 'Biến thể', exact: true }).click();
       await expect(page).toHaveURL(/(?:\?|&)view=variants(?:&|$)/);
-      await page.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
-      let dialog = page.getByRole('dialog', { name: 'Thêm biến thể' });
+      await page.getByRole('button', { name: 'Thêm mã sản phẩm', exact: true }).click();
+      let dialog = page.getByRole('dialog', { name: 'Thêm mã sản phẩm' });
       await expect(dialog).toBeVisible();
 
       await dialog.getByLabel('Tên biến thể').fill(`Bản nháp ${runId}`);
@@ -453,8 +453,8 @@ test('quản trị sản phẩm tạo bản nháp, thêm biến thể và không
       await discardDialog.getByRole('button', { name: 'Bỏ thay đổi', exact: true }).click();
       await expect(dialog).toBeHidden();
 
-      await page.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
-      dialog = page.getByRole('dialog', { name: 'Thêm biến thể' });
+      await page.getByRole('button', { name: 'Thêm mã sản phẩm', exact: true }).click();
+      dialog = page.getByRole('dialog', { name: 'Thêm mã sản phẩm' });
       await expect(dialog).toBeVisible();
       await dialog.getByLabel('Tên biến thể').fill(variantName);
       await dialog.getByLabel('Cách hiển thị giá').selectOption('public_price');
@@ -462,14 +462,14 @@ test('quản trị sản phẩm tạo bản nháp, thêm biến thể và không
       await dialog.getByLabel('Giá công khai (đồng)').fill('1250000');
       await expect(dialog.getByText(/Xem trước: 1\.250\.000/)).toBeVisible();
       await dialog.getByLabel('Mã model').fill(`MODEL-${runId}`);
-      await dialog.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Lưu mã sản phẩm', exact: true }).click();
       await expect(dialog).toBeHidden();
 
-      await page.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
-      dialog = page.getByRole('dialog', { name: 'Thêm biến thể' });
+      await page.getByRole('button', { name: 'Thêm mã sản phẩm', exact: true }).click();
+      dialog = page.getByRole('dialog', { name: 'Thêm mã sản phẩm' });
       await dialog.getByLabel('Tên biến thể').fill(variantName);
       await dialog.getByLabel('Mã model').fill(`MODEL-ALT-${runId}`);
-      await dialog.getByRole('button', { name: 'Thêm biến thể', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Lưu mã sản phẩm', exact: true }).click();
       await expect(dialog).toBeHidden();
 
       const variantTriggers = page.locator('[data-variant-workspace-trigger="true"]');

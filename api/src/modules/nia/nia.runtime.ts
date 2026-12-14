@@ -53,7 +53,7 @@ export function taskLimits(profile: 'quick' | 'extended', env = process.env) {
   return {
     rounds: aiInteger(env, `${prefix}_MAX_ROUNDS`, extended ? 16 : 6, 1, 24),
     tools: aiInteger(env, `${prefix}_MAX_TOOLS`, extended ? 48 : 12, 1, 80),
-    tokens: aiInteger(env, `${prefix}_MAX_TOKENS`, extended ? 40000 : 20000, 1000, 100000),
+    tokens: aiInteger(env, `${prefix}_MAX_TOKENS`, extended ? 250000 : 20000, 1000, 1000000),
     durationMs: aiInteger(env, `${prefix}_TIMEOUT_MS`, extended ? 180000 : 60000, 1000, 300000)
   };
 }

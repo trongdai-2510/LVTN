@@ -1,4 +1,4 @@
-export type NiaResource = 'product' | 'variant' | 'contact' | 'quote' | 'customer' | 'import' | 'file' | 'content' | 'media' | 'audit';
+export type NiaResource = 'product' | 'variant' | 'contact' | 'quote' | 'customer' | 'import' | 'file' | 'content' | 'media' | 'audit' | 'project' | 'service';
 export type NiaRecord = { id: string; label: string; secondary?: string };
 
 export const resources: Record<NiaResource, { label: string; endpoint: string }> = {
@@ -10,6 +10,8 @@ export const resources: Record<NiaResource, { label: string; endpoint: string }>
   import: { label: 'Lô nhập dữ liệu', endpoint: '/song-thanh/import-batches' },
   file: { label: 'Tệp', endpoint: '/song-thanh/files' },
   content: { label: 'Trang nội dung', endpoint: '/song-thanh/page-contents' },
+  project:{label:'Dự án',endpoint:'/song-thanh/projects'},
+  service:{label:'Dịch vụ',endpoint:'/song-thanh/services'},
   media: { label: 'Đợt xử lý tài liệu', endpoint: '/song-thanh/media-batches' },
   audit: { label: 'Hoạt động hệ thống', endpoint: '/song-thanh/audit-logs' }
 };
@@ -19,13 +21,14 @@ export const toolLabels: Record<string, string> = {
   import_field_preview: 'Đối chiếu từng trường', import_pending_groups:'Nhóm đang chờ nhập', import_pending_variants:'Model đang chờ nhập',
   import_prepare_conflict:'Chuẩn bị xử lý xung đột',import_prepare_apply:'Chuẩn bị áp dụng lô nhập',media_prepare_link:'Chuẩn bị gán tệp',task_plan:'Kế hoạch công việc',tools_discover:'Chọn công cụ phù hợp',
   product_search: 'Tìm sản phẩm', product_detail: 'Thông tin sản phẩm', product_revisions: 'Các bản sửa sản phẩm',
+  product_revision_resolution:'Phần thay đổi còn thiếu',product_revision_resolve:'Kết quả xử lý thay đổi',
   variant_list: 'Tìm model sản phẩm', variant_specs: 'Thông số của model', variant_technical_facts: 'Thông số đã kiểm chứng',
   contact_search: 'Tìm liên hệ', contact_detail: 'Nội dung một liên hệ', quote_search: 'Tìm yêu cầu báo giá', quote_items: 'Sản phẩm trong báo giá',
   customer_search: 'Tìm khách hàng', customer_profile: 'Hồ sơ khách hàng', customer_contacts: 'Liên hệ của khách hàng', customer_quotes: 'Báo giá của khách hàng',
   import_list: 'Tìm lô nhập', import_preview: 'Nội dung lô nhập', import_conflicts: 'Xung đột trong lô nhập', import_readiness: 'Điều kiện còn thiếu của lô nhập', import_apply_preview: 'Xem trước kết quả nhập',
   file_list: 'Tìm tệp', file_metadata: 'Thông tin tệp', media_batches: 'Tìm đợt xử lý tài liệu', media_batch: 'Kết quả xử lý tài liệu',
-  content_get_draft: 'Nội dung một trang', knowledge_search: 'Tìm trong nội dung đã duyệt', project_search: 'Tìm dự án', service_search: 'Tìm dịch vụ',
-  dashboard_metrics: 'Lượt xem website', product_metrics: 'Báo cáo sản phẩm', operations_metrics: 'Báo cáo công việc', operations_overview: 'Việc cần ưu tiên',
+  content_get_draft: 'Nội dung một trang', knowledge_search: 'Tìm trong nội dung đã duyệt', project_search: 'Tìm dự án', service_search: 'Tìm dịch vụ', project_detail:'Nội dung dự án',service_detail:'Nội dung dịch vụ',
+  dashboard_metrics: 'Lượt xem website', product_metrics: 'Báo cáo sản phẩm', operations_metrics: 'Báo cáo công việc', operations_overview: 'Việc cần ưu tiên', operations_work:'Công việc đã kiểm tra', operations_work_detail:'Công việc đang hỗ trợ', action_apply:'Kết quả thực hiện',
   contact_request_metrics: 'Báo cáo liên hệ', quote_request_metrics: 'Báo cáo yêu cầu báo giá', audit_search: 'Tìm hoạt động hệ thống', audit_detail: 'Chi tiết một hoạt động'
 };
 
@@ -33,7 +36,7 @@ export const toolTargets: Record<string, NiaResource> = {
   product_detail: 'product', product_revisions: 'product', variant_specs: 'variant', variant_technical_facts: 'variant',
   contact_detail: 'contact', quote_items: 'quote', customer_profile: 'customer', customer_contacts: 'customer', customer_quotes: 'customer',
   import_preview: 'import', import_conflicts: 'import', import_readiness: 'import', import_apply_preview: 'import',
-  file_metadata: 'file', media_batch: 'media', content_get_draft: 'content', audit_detail: 'audit'
+  file_metadata: 'file', media_batch: 'media', content_get_draft: 'content', audit_detail: 'audit',project_detail:'project',service_detail:'service'
 };
 
 export function toolGroup(name: string) {
@@ -54,6 +57,7 @@ const states: Record<string, string> = {
   active: 'Đang hoạt động', inactive: 'Tạm ngưng', new: 'Mới', in_progress: 'Đang xử lý', done: 'Đã xử lý', spam: 'Spam', invalid: 'Không hợp lệ',
   draft: 'Bản nháp', pending_review: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', published: 'Đã công bố', unpublished: 'Chưa công bố',
   completed: 'Hoàn tất', cancelled: 'Đã hủy', pending: 'Chờ xử lý', failed: 'Chưa hoàn tất', created: 'Mới tạo', validated: 'Đã kiểm tra', ready_to_apply: 'Sẵn sàng nhập'
+  ,unmatched:'Chưa khớp sản phẩm',applied:'Đã gán',skipped:'Đã bỏ qua',analyzed:'Đã phân tích',blocked:'Cần bổ sung'
 };
 export function statusLabel(value: unknown) { return typeof value === 'string' ? states[value] ?? 'Chưa cập nhật' : 'Chưa cập nhật'; }
 

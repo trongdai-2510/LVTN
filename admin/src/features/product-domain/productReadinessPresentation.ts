@@ -2,6 +2,7 @@ import type { ProductWorkspaceSection } from './businessTypes';
 import type { ProductReadiness, ProductReadinessIssue } from './productReadiness';
 
 export function sectionForProductIssue(issue: ProductReadinessIssue): ProductWorkspaceSection {
+  if(['product_technical_spec_missing','product_variant_missing'].includes(issue.code))return 'main';
   if (issue.source === 'variant') return 'variants';
   if (issue.source === 'document') return 'documents';
   if (issue.source === 'workflow') return 'main';
@@ -11,6 +12,7 @@ export function sectionForProductIssue(issue: ProductReadinessIssue): ProductWor
 }
 
 export function productIssueAnchor(issue: ProductReadinessIssue): string {
+  if(['product_technical_spec_missing','product_variant_missing'].includes(issue.code))return '#product-group-variants';
   return issue.source === 'workflow' && issue.code !== 'product_archived'
     ? '#product-group-display'
     : '';

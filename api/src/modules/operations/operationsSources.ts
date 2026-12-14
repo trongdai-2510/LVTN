@@ -8,7 +8,7 @@ import type { CurrentUser } from '../../common/auth/auth.types';
 import type { OperationsActor, OperationsSource, NotificationSource } from './operationsPolicy';
 import { revisionBlockedSql,revisionRequiresVariantReadSql,revisionRequiresImportReadSql } from '../product-group/productRevisionSql';
 
-export interface SourceView extends OperationsSource {title:string;route:string;created_at:string;assignee_name:string|null;customer_id:string|null}
+export interface SourceView extends OperationsSource {title:string;route:string;created_at:string;assignee_name:string|null;customer_id:string|null;product_group_id?:string}
 type Database = Knex | Knex.Transaction;
 const iso=(value:unknown)=>value instanceof Date?value.toISOString():String(value??'');
 export function operationsActor(user:CurrentUser & {logic_user_id:number|null}):OperationsActor {
@@ -55,6 +55,6 @@ export async function loadSources(db:Database,module:NotificationSource,ids:read
   const discovered=await db('product_group_revision').whereIn('id',[...ids]).select('id','product_group_id');
   const groupsQuery=db('product_group').whereIn('id',[...new Set(discovered.map(row=>row.product_group_id))]).orderBy('id').select('*');if(lock)groupsQuery.forShare();const groups=await groupsQuery;
   const revisionsQuery=db('product_group_revision as s').join('product_group as g','g.id','s.product_group_id').whereIn('s.id',[...ids]).orderBy('s.id').select('s.id','s.product_group_id','s.author_id','s.status','s.submitted_at','s.decided_at','s.base_fingerprint',{blocked:revisionBlockedSql(db,'s','g'),requires_variant_read:revisionRequiresVariantReadSql(db,'s'),requires_import_read:revisionRequiresImportReadSql(db,'s')});if(lock)revisionsQuery.forShare('s');const revisions=await revisionsQuery;
-  for(const row of revisions){const group=groups.find(g=>g.id===row.product_group_id);if(!group)continue;result.set(row.id,{module,id:row.id,exists:true,title:group.name,status:row.status,deleted_at:group.deleted_at?iso(group.deleted_at):null,assigned_to:null,assignee_name:null,version:`${row.base_fingerprint}:${row.status}:${iso(row.decided_at)}`,creator_id:row.author_id,created_at:iso(row.submitted_at),route:`/product-groups/${row.product_group_id}?revision=${row.id}`,customer_id:null,requires_variant_read:row.requires_variant_read,requires_import_read:row.requires_import_read,blocker_reason:row.blocked?'Bản công bố đã đổi; cần đối chiếu bản sửa.':null});}
+  for(const row of revisions){const group=groups.find(g=>g.id===row.product_group_id);if(!group)continue;result.set(row.id,{module,id:row.id,product_group_id:row.product_group_id,exists:true,title:group.name,status:row.status,deleted_at:group.deleted_at?iso(group.deleted_at):null,assigned_to:null,assignee_name:null,version:`${row.base_fingerprint}:${row.status}:${iso(row.decided_at)}`,creator_id:row.author_id,created_at:iso(row.submitted_at),route:`/product-groups/${row.product_group_id}?revision=${row.id}`,customer_id:null,requires_variant_read:row.requires_variant_read,requires_import_read:row.requires_import_read,blocker_reason:row.blocked?'Bản công bố đã đổi; cần đối chiếu bản sửa.':null});}
   return result;
 }

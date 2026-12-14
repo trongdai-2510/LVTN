@@ -523,7 +523,7 @@ function ProductBusinessListContent({ kind }: { kind: BusinessKind }) {
             ? 'grid w-full grid-cols-2 md:flex md:w-auto md:flex-wrap md:justify-end'
             : 'flex flex-wrap justify-end'
         )}>
-          {kind === 'productGroup' && canPrivilegedWorkflow && canUpdate && <LinkButton href="/product-revisions" variant="secondary">Công bố bản sửa</LinkButton>}
+          {kind === 'productGroup' && canPrivilegedWorkflow && canUpdate && <LinkButton href="/product-revisions" variant="secondary">Duyệt thay đổi</LinkButton>}
           {kind === 'productVariant' ? (
             <>
               {canCreate ? (
@@ -714,7 +714,7 @@ function ProductBusinessListContent({ kind }: { kind: BusinessKind }) {
           )
         ) : null}
 
-        {kind==='productVariant'&&canBulkUpdate&&selectedIds.length>0&&<VariantBulkAttributes key={`${auth.user?.id??''}:${[...permissions].sort().join(',')}:${[...selectedIds].sort().join(',')}`} ids={selectedIds}/>}
+        {kind==='productVariant'&&canBulkUpdate&&<VariantBulkAttributes key={`${auth.user?.id??''}:${[...permissions].sort().join(',')}`} ids={selectedIds}/>}
 
         {loading ? (
           <BusinessListSkeleton columns={tableColumnCount} />

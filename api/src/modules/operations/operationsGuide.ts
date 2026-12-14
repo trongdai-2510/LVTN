@@ -1,0 +1,15 @@
+import type { WorkSource } from './operationsPolicy';
+
+export function workInstructions(source:WorkSource,blocked:boolean,done:boolean) {
+  const guides:Record<WorkSource,{steps:string[];completion:string}>={
+    media:{steps:['Mở từng ảnh còn vướng, đối chiếu tên tệp và mã sản phẩm. Không chọn chung nếu ảnh thuộc các sản phẩm khác nhau.','Tìm và chọn đúng sản phẩm cho từng ảnh hoặc nhóm cùng sản phẩm; xem lại bản xem trước. Tệp không dùng thì bỏ qua có chủ đích.','Áp dụng phần đã chọn. Nếu được gửi chờ duyệt, người có quyền cần công bố bản sửa.'],completion:'Lượt ảnh kết thúc khi mọi tệp đã được áp dụng hoặc được bỏ qua. Chọn sản phẩm hoặc AI đọc ảnh chưa làm công việc hoàn tất.'},
+    product_revision:{steps:['Xem nội dung đang dùng và phần thay đổi còn thiếu.','Chọn áp dụng lên website hoặc giữ nội dung hiện tại.','Yêu cầu cũ được đóng ngay khi xử lý xong.'],completion:'Áp dụng thay đổi hoặc giữ nội dung hiện tại sẽ kết thúc yêu cầu này.'},
+    import:{steps:['Xem các dòng lỗi và xung đột; đối chiếu với tệp nguồn trước khi chọn giữ hoặc sửa.','Duyệt nhóm và model, xem trước từng trường sẽ thay đổi.','Áp dụng phần đã duyệt; các bản sửa sản phẩm đang công bố cần người có quyền duyệt tiếp.'],completion:'Lô nhập kết thúc khi được áp dụng thành công hoặc được hủy theo quy trình. Duyệt dữ liệu chưa đồng nghĩa đã áp dụng.'},
+    contact:{steps:[blocked?'Chọn lại người phụ trách còn quyền xử lý.':'Nhận hoặc kiểm tra người phụ trách yêu cầu.','Đọc nội dung khách gửi, phản hồi qua kênh phù hợp và ghi lại tương tác thực tế.','Cập nhật kết quả xử lý; chỉ kết thúc sau khi việc đã được giải quyết.'],completion:'Yêu cầu rời danh sách đang làm khi trạng thái là đã xử lý, không hợp lệ hoặc spam. Ghi chú hay xem yêu cầu chưa kết thúc công việc.'},
+    quote:{steps:[blocked?'Chọn lại người phụ trách còn quyền xử lý.':'Nhận hoặc kiểm tra người phụ trách yêu cầu báo giá.','Kiểm tra đúng model, số lượng và thông tin còn thiếu; ghi lại kết quả liên hệ với khách.','Cập nhật kết quả xử lý sau khi đã phản hồi yêu cầu.'],completion:'Yêu cầu kết thúc khi được cập nhật đã xử lý, không hợp lệ hoặc spam. Đã xử lý yêu cầu không có nghĩa là đã bán hàng.'},
+    page_content:{steps:['Đọc nội dung và kiểm tra thông tin còn thiếu.','Chỉnh sửa, xem trước và gửi duyệt.','Người có quyền kiểm tra rồi công bố hoặc từ chối nội dung.'],completion:'Công việc kết thúc khi nội dung được công bố, bị từ chối hoặc được lưu trữ theo quy trình.'},
+    project:{steps:['Kiểm tra mô tả, ảnh và thông tin dự án.','Chỉnh sửa phần còn thiếu, xem trước và gửi duyệt.','Người có quyền kiểm tra rồi công bố hoặc từ chối.'],completion:'Công việc kết thúc khi dự án được công bố, bị từ chối hoặc được lưu trữ theo quy trình.'},
+    service:{steps:['Kiểm tra nội dung dịch vụ và thông tin liên hệ.','Chỉnh sửa phần còn thiếu, xem trước và gửi duyệt.','Người có quyền kiểm tra rồi công bố hoặc từ chối.'],completion:'Công việc kết thúc khi dịch vụ được công bố, bị từ chối hoặc được lưu trữ theo quy trình.'}
+  };
+  return {...guides[source],done};
+}

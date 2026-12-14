@@ -9,7 +9,8 @@ export function Pagination({
   total,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions
+  pageSizeOptions,
+  disabled=false
 }: {
   page: number;
   pageSize: number;
@@ -17,6 +18,7 @@ export function Pagination({
   onPageChange: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
   pageSizeOptions?: readonly number[];
+  disabled?:boolean;
 }) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -35,6 +37,7 @@ export function Pagination({
             <span className="text-[12px] text-muted-foreground">/ trang</span>
             <select
               value={pageSize}
+              disabled={disabled}
               aria-label="Số dòng mỗi trang"
               className="h-11 rounded-sm border border-border bg-panel px-3 text-[13px] font-medium text-text outline-none transition-colors hover:border-primary focus:border-primary focus:ring-2 focus:ring-blue-100 md:h-7 md:px-2 md:text-[12px]"
               onChange={(event) => {
@@ -61,7 +64,7 @@ export function Pagination({
           size="sm"
           variant="secondary"
           className="w-full"
-          disabled={page <= 1}
+          disabled={disabled||page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
           Trước
@@ -73,7 +76,7 @@ export function Pagination({
           size="sm"
           variant="secondary"
           className="w-full"
-          disabled={page >= pageCount}
+          disabled={disabled||page >= pageCount}
           onClick={() => onPageChange(page + 1)}
         >
           Sau
@@ -83,7 +86,7 @@ export function Pagination({
         <Button
           size="sm"
           variant="secondary"
-          disabled={page <= 1}
+          disabled={disabled||page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
           Trước
@@ -95,7 +98,7 @@ export function Pagination({
                 key={token}
                 size="sm"
                 variant={token === page ? 'primary' : 'secondary'}
-                disabled={token === page}
+                disabled={disabled||token === page}
                 aria-current={token === page ? 'page' : undefined}
                 className="min-w-11 md:min-w-9"
                 onClick={() => onPageChange(token)}
@@ -115,7 +118,7 @@ export function Pagination({
         <Button
           size="sm"
           variant="secondary"
-          disabled={page >= pageCount}
+          disabled={disabled||page >= pageCount}
           onClick={() => onPageChange(page + 1)}
         >
           Sau

@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import type {Knex} from 'knex';
+import {revisionResolution} from './productRevisionResolution';
 import { KnexService } from '../../db/knex.service';
 import { ProductGroupRepository } from './product-group.repository';
 import { ProductGroupService } from './product-group.service';
@@ -16,6 +18,74 @@ import {parseImportProductEdit,importProductPermissions,loadImportProductSource,
 
 @Injectable()
 export class ProductRevisionService {
+  async resolutionPreview(productId:string,revisionId:string,actorId:string) {
+    return this.connection.db.transaction(async trx=>{
+      const result=await this.resolutionContext(trx,productId,revisionId,actorId);
+      return {current_snapshot:result.source,current_fingerprint:result.fingerprint,...result.resolution};
+    });
+  }
+
+  async resolve(productId:string,revisionId:string,actorId:string,decision:'apply'|'keep',expectedFingerprint:string,guard?:{workflowId:string;leaseId:string;conversationId:string;signal:AbortSignal}) {
+    productId=assertUuid('product_group_id',productId).toLowerCase();revisionId=assertUuid('revision_id',revisionId).toLowerCase();
+    if(!['apply','keep'].includes(decision)||!/^[a-f0-9]{64}$/.test(expectedFingerprint??''))throw revisionError('VALIDATION_ERROR','Lựa chọn xử lý thay đổi chưa hợp lệ.',400);
+    return this.connection.db.transaction(async trx=>{
+      guard?.signal.throwIfAborted();
+      if(guard&&!await trx('nia_workflow as w').join('nia_conversation as c','c.id','w.conversation_id').where({'w.id':guard.workflowId,'w.lease_id':guard.leaseId,'w.status':'running','c.id':guard.conversationId,'c.owner_id':actorId}).where('c.expires_at','>',trx.fn.now()).forShare('w').first('w.id'))throw revisionError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.');
+      const {revision,source,fingerprint,resolution}=await this.resolutionContext(trx,productId,revisionId,actorId);
+      if(revision.status!=='pending_review')return {revision,replayed:true,message:'Yêu cầu này đã được xử lý.'};
+      if(fingerprint!==expectedFingerprint)throw revisionError('PRODUCT_REVISION_STALE','Nội dung vừa thay đổi. Xem lại đối chiếu mới trước khi chọn.');
+      if(guard&&resolution.requires_choice)throw revisionError('PRODUCT_REVISION_REVIEW_REQUIRED','Có nội dung đã được người khác sửa khác với đề xuất cũ. Cần người dùng chọn nội dung muốn giữ.');
+      const service=new ProductRevisionService({db:trx}as unknown as KnexService);
+      if(decision==='keep'||!resolution.has_changes){
+        const result=await service.decide(productId,revisionId,actorId,'reject',resolution.has_changes?'Giữ nội dung hiện tại sau khi đối chiếu.':'Nội dung đề xuất đã có trong dữ liệu hiện tại.');
+        guard?.signal.throwIfAborted();
+        return {...result,message:resolution.has_changes?'Đã giữ nội dung hiện tại và đóng yêu cầu.':'Nội dung này đã có trên website. Đã đóng yêu cầu cũ.'};
+      }
+      if(!resolution.can_apply)throw revisionError('PRODUCT_REVISION_REVIEW_REQUIRED',resolution.message);
+      const child=!!resolution.patch.child_edit;
+      const identity={product_group_id:productId,author_id:actorId,base_fingerprint:fingerprint,patch_fingerprint:child?productChildFingerprint(resolution.patch):revisionHash(resolution.patch),status:'pending_review'};
+      let replacement=await trx('product_group_revision').where(identity).first();
+      if(!replacement){
+        [replacement]=await trx('product_group_revision').insert({...identity,base_snapshot:source,patch:resolution.patch}).returning('*');
+        await trx('audit_log').insert({entity_type:'product_group_revision',entity_id:replacement.id,actor_id:actorId,action:'create',new_value:JSON.stringify({product_group_id:productId,patch:resolution.patch,resolves_revision_id:revisionId,status:'pending_review'}),changed_fields:Object.keys(resolution.patch)});
+      }
+      const applied=await service.decide(productId,replacement.id,actorId,'publish');
+      if(replacement.id!==revisionId)await service.decide(productId,revisionId,actorId,'reject','Đã áp dụng nội dung cần thay đổi trên dữ liệu hiện tại.');
+      guard?.signal.throwIfAborted();
+      return {...applied,message:'Đã cập nhật lên website và đóng yêu cầu cũ.'};
+    });
+  }
+
+  private async resolutionContext(trx:Knex.Transaction,productId:string,revisionId:string,actorId:string) {
+    productId=assertUuid('product_group_id',productId).toLowerCase();revisionId=assertUuid('revision_id',revisionId).toLowerCase();
+    const candidate=await trx('product_group_revision').where({id:revisionId,product_group_id:productId}).first();
+    if(!candidate)throw revisionError('NOT_FOUND','Không tìm thấy thay đổi này.',404);
+    await lockEffectiveActors(trx,[actorId,candidate.author_id]);
+    const actor=await revisionActor(trx,actorId,true);
+    const edit=candidate.patch.child_edit?parseProductChildEdit(candidate.patch.child_edit):null;
+    const parentIds=[...new Set([productId,...(edit?.kind==='variant.update'&&typeof edit.values?.product_group_id==='string'?[edit.values.product_group_id]:[])])].sort();
+    await trx('product_group').whereIn('id',parentIds).orderBy('id').forUpdate().select('id');
+    const revision=await trx('product_group_revision').where({id:revisionId,product_group_id:productId}).forUpdate().first();
+    let source:Record<string,unknown>,fingerprint:string;
+    if(edit){
+      const permissions=childRevisionPermissions(childRevisionScope(edit.kind));
+      if(childRevisionNeedsVariantRead(edit,revision.base_snapshot))permissions.push('product_variant.read');
+      await authorizeEffectiveActor(trx,actorId,permissions);
+      source=await loadProductChildSource(trx,productId,childRevisionScope(edit.kind),edit.variant_id) as unknown as Record<string,unknown>;
+      if(childRevisionNeedsVariantRead(edit,{rows:Array.isArray(source.rows)?source.rows:[]}))await authorizeEffectiveActor(trx,actorId,['product_variant.read']);
+      fingerprint=productChildFingerprint(source);
+    }else if(revision.patch.import_edit){
+      const imported=parseImportProductEdit(revision.patch.import_edit);
+      await authorizeEffectiveActor(trx,actor.id,importProductPermissions(imported));
+      source=await loadImportProductSource(trx,productId,imported.variants.map(item=>item.variant_id)) as unknown as Record<string,unknown>;
+      fingerprint=productChildFingerprint(source);
+    }else{
+      const current=await trx('product_group').where({id:productId}).first();
+      if(!current||current.deleted_at)throw revisionError('NOT_FOUND','Sản phẩm không còn khả dụng.',404);
+      source=revisionSnapshot(current);fingerprint=revisionHash(source);
+    }
+    return {revision,source,fingerprint,resolution:revisionResolution(revision.patch,revision.base_snapshot,source)};
+  }
   constructor(private readonly connection: KnexService) {}
 
   async pending(actorId: string, input: { q?: string; page?: number; page_size?: number } = {}) {

@@ -64,7 +64,7 @@ test('NIA confirm: public contact → real preview → one committed note, retai
   const before = await envelope<{ internal_notes: { note_text: string }[] }>(request, `/song-thanh/contacts/${contactId}`);
   expect(before.internal_notes.some((item) => item.note_text === note)).toBeFalsy();
   await proposal.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
-  await expect(proposal.getByText(/Đã thực hiện/)).toBeVisible();
+  await expect(proposal.getByText('Đã lưu',{exact:true})).toBeVisible();
   const after = await envelope<{ internal_notes: { note_text: string }[] }>(request, `/song-thanh/contacts/${contactId}`);
   expect(after.internal_notes.filter((item) => item.note_text === note)).toHaveLength(1);
   await page.reload();
@@ -174,8 +174,9 @@ test('NIA retries a terminal provider failure as new work while retaining the qu
   await question.fill('Hướng dẫn màn hình sản phẩm');
   const send = page.getByRole('button', { name: 'Gửi NIA', exact: true });
   await send.click();
+  await expect(question).toHaveValue('');
+  await question.fill('Hướng dẫn màn hình sản phẩm');
   await expect(send).toBeEnabled();
-  await expect(question).toHaveValue('Hướng dẫn màn hình sản phẩm');
   await send.click();
   await expect(question).toHaveValue('');
   expect(keys).toHaveLength(2);

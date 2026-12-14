@@ -657,6 +657,7 @@ function ProductBusinessDetailContent({
         <BusinessDetailSkeleton withRail={showSystemRail} />
       ) : (
         <>
+          {kind==='productGroup'&&!isCreate&&record.id&&activeProductSection==='main'&&<ProductGroupWorkspace productGroup={record} activeSection="main" editingDisabled={isDirty||saving||selectionBusy||Boolean(confirmAction)} onRelatedChange={refreshRelatedPublicationState}/>}
           {showProductRecordForm ? <form onSubmit={handleSave}><fieldset className="min-w-0" disabled={selectionBusy}>
             <Card className={cn('overflow-visible', kind === 'productGroup' && !isCreate && 'border-0 bg-transparent shadow-none')}>
             <div

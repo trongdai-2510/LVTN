@@ -13,6 +13,7 @@ import {
   ProductGroupListQueryDto,
   ProductGroupVersionDto,
   ProductRevisionDecisionDto,
+  ProductRevisionResolutionDto,
   PendingProductRevisionsQueryDto,
   ProductHighlightSpecQueryDto,
   ProductHighlightSpecSuggestionsQueryDto,
@@ -39,6 +40,14 @@ export class ProductGroupController {
   @Get(':id/revisions')
   @RequirePermissions('product_group.read')
   revisionsList(@Param('id') id: string,@CurrentUser() user:CurrentUserContext) { return this.revisions.list(id,user.id); }
+
+  @Get(':id/revisions/:revisionId/resolution')
+  @RequirePermissions('product_group.read','product_group.update')
+  resolutionPreview(@Param('id') id:string,@Param('revisionId') revisionId:string,@CurrentUser() user:CurrentUserContext){return this.revisions.resolutionPreview(id,revisionId,user.id);}
+
+  @Post(':id/revisions/:revisionId/resolve')
+  @RequirePermissions('product_group.read','product_group.update')
+  resolveRevision(@Param('id') id:string,@Param('revisionId') revisionId:string,@Body() body:ProductRevisionResolutionDto,@CurrentUser() user:CurrentUserContext){return this.revisions.resolve(id,revisionId,user.id,body.decision,body.expected_fingerprint);}
 
   @Post(':id/revisions/:revisionId/decision')
   @RequirePermissions('product_group.read', 'product_group.update')

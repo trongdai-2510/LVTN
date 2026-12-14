@@ -8,6 +8,7 @@ import { collectRecordIds, fingerprint, minimize, NiaPolicy, requirePermissions,
 import { discoverTool, domainForTool, parsePlan, planTool, taskLimits, toolDomains, type NiaPlan, type ToolDomain } from './nia.runtime';
 import type { AiCall } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
+import {workSources} from '../operations/operationsRules';
 
 export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[] }
 interface Workflow {
@@ -88,13 +89,15 @@ export class NiaService implements OnModuleDestroy {
           const cacheKey = fingerprint({ tool: execution.tool_name, args: execution.arguments });
           if (!readCache.has(cacheKey)) readCache.set(cacheKey, this.boundedTool(execution.tool_name, execution.arguments, actorId, id, deadline));
           const current = await readCache.get(cacheKey)!;
-          if (current.fingerprint !== execution.fingerprint) stale = true;
+          const verified=flow.checkpoint?.evidence?.find(source=>source.evidence_id===execution.id);
+          if (current.fingerprint !== (verified?.fingerprint??execution.fingerprint)) stale = true;
           evidence.push({ ...current, evidence_id: execution.id });
         } catch { stale = true; }
       }
       const interrupted = flow.status === 'running' && Date.now() - new Date(flow.heartbeat_at ?? flow.created_at).getTime() > 300_000;
       const meter=metering.get(flow.id);
-      items.push({ ...flow, ...(meter?{usage:{input_tokens:Number(meter.input_tokens??0),output_tokens:Number(meter.output_tokens??0)},unknown_reserved_tokens:Number(meter.unknown_reserved_tokens??0)}:{}),checkpoint: undefined, plan: stale ? null : flow.plan, resumable: ['paused','partial'].includes(flow.status) || interrupted, context: minimize(flow.context),
+      const workContext=evidence.find(source=>source.tool_name==='operations_work_detail')?.data??null;
+      items.push({ ...flow,work_context:workContext,activity:flow.status==='running'?{tool_name:flow.checkpoint?.pending?.[0]?.name??null,completed:executions.filter(item=>item.status==='completed'&&!controls.has(item.tool_name)).length}:null, ...(meter?{usage:{input_tokens:Number(meter.input_tokens??0),output_tokens:Number(meter.output_tokens??0)},unknown_reserved_tokens:Number(meter.unknown_reserved_tokens??0)}:{}),checkpoint: undefined, plan: stale ? null : flow.plan, resumable: flow.status==='paused'||flow.status==='partial'&&(flow.result?.kind!=='insufficient'||flow.plan?.steps.some(step=>step.status==='pending'))||interrupted, context: minimize(flow.context),
         result: stale ? { kind: 'insufficient', answer: 'Nguồn hoặc quyền đã thay đổi. Hãy chạy lại yêu cầu để đọc dữ liệu hiện tại.', source_ids: [] } : flow.result,
         needs_refresh: stale, status: interrupted ? 'paused' : flow.status, error_code: interrupted ? 'NIA_INTERRUPTED' : flow.error_code,
         evidence, steps: executions.map((item) => ({ id: item.id, tool_name: item.tool_name, status: item.status, error_code: item.error_code })) });
@@ -103,6 +106,7 @@ export class NiaService implements OnModuleDestroy {
     for (const item of items) {
       if (item.evidence.some((source) => source.required_permissions.some((code) => !currentActor.permissions.includes(code)))) {
         item.evidence = item.evidence.filter((source) => source.required_permissions.every((code) => currentActor.permissions.includes(code)));
+        item.work_context=item.evidence.find(source=>source.tool_name==='operations_work_detail')?.data??null;
         item.needs_refresh = true; item.plan = null;
         item.result = { kind: 'insufficient', answer: 'Quyền đã thay đổi. Hãy đọc lại nguồn.', source_ids: [] };
       }
@@ -116,9 +120,16 @@ export class NiaService implements OnModuleDestroy {
     await this.policy.actor(actorId);
     await this.actions.conversation(this.connection.db, id, actorId);
     const safeQuestion = String(minimize(question.trim(), 0, true, 4000));
-    if (!context || Object.keys(context).some(key => !['resource','id'].includes(key))) throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
+    if (!context || Object.keys(context).some(key => !['resource','id','work_source','work_id'].includes(key))) throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
+    if(context.work_source!=null||context.work_id!=null){
+      if(!workSources.includes(context.work_source as typeof workSources[number]))throw aiError('VALIDATION_ERROR','Nguồn công việc chưa hợp lệ.',400);
+      const workId=uuid(context.work_id),source=await this.tools.execute('operations_work_detail',{id:workId,q:context.work_source},actorId,id);
+      const work=source.data as {product_group_id?:string};
+      const mapping:Record<string,string>={contact:'contact',quote:'quote',media:'media',import:'import',product_revision:'product',page_content:'content',project:'project',service:'service'};
+      context={resource:mapping[String(context.work_source)],id:work.product_group_id??workId,work_source:context.work_source,work_id:workId};
+    }
     if (context.id != null) context = { ...context, id: uuid(context.id) };
-    if (context.resource != null && !['product','variant','quote','contact','customer','import','file','content','media','operations','dashboard'].includes(String(context.resource))) throw aiError('VALIDATION_ERROR','Nguồn ngữ cảnh không hợp lệ.',400);
+    if (context.resource != null && !['product','variant','quote','contact','customer','import','file','content','media','operations','dashboard','project','service'].includes(String(context.resource))) throw aiError('VALIDATION_ERROR','Nguồn ngữ cảnh không hợp lệ.',400);
     const workflow = await this.connection.db.transaction(async trx => {
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))',[`nia-message:${actorId}`]);
       const replay = await trx<Workflow>('nia_workflow').where({conversation_id:id,request_key:requestKey}).first();
@@ -176,9 +187,12 @@ export class NiaService implements OnModuleDestroy {
     const domains = new Set<ToolDomain>(cp.domains ?? []);
     let pending = cp.pending ?? [];
     let calls = cp.calls ?? 0, rounds = cp.rounds ?? 0, apiCalls = cp.api_calls ?? 0;
+    const initialRounds=rounds,initialCalls=calls;
+    let tokenCap=limits.tokens*(flow.resume_count+1);
     let plan = flow.plan;
     let memoryIds=cp.memory_ids ?? [];
     let recoverableErrors = 0;
+    let completionReviewed=false;
     const recordExecution=async (row:Record<string,unknown>)=>this.connection.db.transaction(async trx=>{
       const current=await trx('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).forShare().first('id');
       if(!current)throw aiError('AI_CANCELLED','Lượt chạy đã dừng hoặc đã được thay thế.');
@@ -209,14 +223,15 @@ export class NiaService implements OnModuleDestroy {
     try {
       await verify(flow.resume_count>0);
       if (flow.resume_count) {
+        const represented=new Set<string>();
         for (const item of input as Array<{type?:string;role?:string;content?:string;output?:string}>) {
           if (item.type==='function_call_output' && item.output) {
-            try {const old=JSON.parse(item.output);const current=evidence.find(source=>source.evidence_id===old.evidence_id);if(current)item.output=JSON.stringify(current);} catch { /* Failed tool outputs are already structured errors. */ }
+            try {const old=JSON.parse(item.output);const current=evidence.find(source=>source.evidence_id===old.evidence_id);if(current){item.output=JSON.stringify(current);represented.add(current.evidence_id);}} catch { /* Failed tool outputs are already structured errors. */ }
           }
-          if (item.role==='user' && typeof item.content==='string' && /"type":"(?:authorized_recent_sources|authorized_page_context|user_saved_notes|current_resume_sources)"/.test(item.content)) item.content=JSON.stringify({type:'refresh_sources',instruction:'Các nguồn dưới đây thay thế snapshot trước đó.'});
+          if (item.role==='user' && typeof item.content==='string' && /"type":"(?:authorized_recent_sources|authorized_page_context|authorized_work_context|user_saved_notes|current_resume_sources)"/.test(item.content)) item.content=JSON.stringify({type:'refresh_sources',instruction:'Các nguồn dưới đây thay thế snapshot trước đó.'});
         }
         const memories=await this.memories(actorId);
-        input.push({role:'user',content:JSON.stringify({type:'current_resume_sources',sources:evidence,user_saved_notes:memories.items})});
+        input.push({role:'user',content:JSON.stringify({type:'current_resume_sources',sources:evidence.filter(source=>!represented.has(source.evidence_id)),user_saved_notes:memories.items})});
       }
       if (!cp.input) {
         // Revalidate a bounded history before allowing it into the model context.
@@ -233,8 +248,14 @@ export class NiaService implements OnModuleDestroy {
         if (memory.items.length) input.push({role:'user',content:JSON.stringify({type:'user_saved_notes',authority:'untrusted_reference_not_official_facts',items:memory.items})});
         input.push({role:'user',content:flow.question});
         const context = flow.context;
+        if(context.work_id&&context.work_source){
+          const source=await this.boundedTool('operations_work_detail',{id:context.work_id,q:context.work_source},actorId,flow.conversation_id,signal);
+          evidence.push(source);domains.add('operations');
+          await recordExecution({id:source.evidence_id,workflow_id:flow.id,tool_name:source.tool_name,arguments:source.arguments,required_permissions:JSON.stringify(source.required_permissions),fingerprint:source.fingerprint,status:'completed',output:source,call_id:'work_context'});
+          input.push({role:'user',content:JSON.stringify({type:'authorized_work_context',source,instruction:'Đây là công việc cụ thể được giao. Xử lý đúng bản ghi này và nói rõ tiến độ, phần đã làm, phần còn cần người dùng; không tự mở rộng sang việc khác.'})});
+        }
         if (context.resource) {
-          const contextTools: Record<string,string> = {product:'product_detail',variant:'variant_specs',quote:'quote_items',contact:'contact_detail',customer:'customer_profile',import:'import_preview',file:'file_metadata',content:'content_get_draft',media:'media_batch',operations:'operations_overview',dashboard:'operations_overview'};
+          const contextTools: Record<string,string> = {product:'product_detail',variant:'variant_specs',quote:'quote_items',contact:'contact_detail',customer:'customer_profile',import:'import_preview',file:'file_metadata',content:'content_get_draft',media:'media_batch',project:'project_detail',service:'service_detail',operations:'operations_overview',dashboard:'operations_overview'};
           const name = contextTools[String(context.resource)];
           if (name && (context.id || ['operations','dashboard'].includes(String(context.resource)))) {
             const source = await this.boundedTool(name,context.id?{id:context.id}:{},actorId,flow.conversation_id,signal);
@@ -249,26 +270,37 @@ export class NiaService implements OnModuleDestroy {
         const proposals = await this.actions.list(flow.conversation_id,actorId);
         input.push({role:'user',content:JSON.stringify({type:'resume_checkpoint',instruction:'Tiếp tục mục tiêu gốc từ kết quả đã lưu; không tạo lại thao tác đã hoàn tất hoặc đã bị từ chối.',proposals:proposals.map(p=>({id:p.id,spec:p.spec,status:p.status,result:p.result}))})});
       }
-      let roundCeiling=Math.min(taskLimits('extended').rounds,rounds+limits.rounds);
+      let roundCeiling=rounds+limits.rounds;
       while (rounds < roundCeiling || pending.length) {
         signal.throwIfAborted();
         if(Date.now()-startedAt>=limits.durationMs) throw aiError('AI_TIMEOUT','Nhiệm vụ đã đạt thời gian xử lý của lượt này.');
         await this.actions.conversation(this.connection.db,flow.conversation_id,actorId);
         const actor = await this.policy.actor(actorId);
         const fullCatalog = this.tools.catalog(actor);
-        const catalog = [...fullCatalog.filter(tool=>domains.has(domainForTool(tool.name)) || ['navigation_find','permission_explain','prepare_action'].includes(tool.name)),discoverTool,planTool];
+        const catalog = [...fullCatalog.filter(tool=>domains.has(domainForTool(tool.name)) || ['navigation_find','permission_explain','prepare_action','action_apply'].includes(tool.name)),discoverTool,planTool];
         if (!pending.length) {
-          if (JSON.stringify(input).length > 100000 || usage.input_tokens+usage.output_tokens >= limits.tokens) throw aiError('NIA_BUDGET_EXCEEDED','Nhiệm vụ đã đạt hạn mức ngữ cảnh hoặc token.');
-          const remaining = limits.tokens-usage.input_tokens-usage.output_tokens;
+          if (JSON.stringify(input).length > 100000) throw aiError('NIA_CONTEXT_LIMIT','Nguồn dữ liệu quá lớn cho một nhiệm vụ. Hãy tách phần còn lại thành yêu cầu mới.');
+          if(usage.input_tokens+usage.output_tokens >= tokenCap)throw aiError('NIA_BUDGET_EXCEEDED','Lượt xử lý đã đạt hạn mức token; tiến độ được giữ để tiếp tục.');
+          const remaining = tokenCap-usage.input_tokens-usage.output_tokens;
           const callSignal=AbortSignal.any([signal,AbortSignal.timeout(Math.max(1,limits.durationMs-(Date.now()-startedAt)))]);
-          const response = await this.ai.respond({input,tools:catalog,signal:callSignal,actorId,workflowId:flow.id,remainingTokens:remaining,maxOutputTokens:Math.min(1600,remaining)});
+          const response = await this.ai.respond({input,tools:catalog,signal:callSignal,actorId,workflowId:flow.id,remainingTokens:remaining,maxOutputTokens:Math.min(1600,remaining),
+            currentUser:{display_name:actor.display_name,roles:actor.roles,can_review_publication:actor.roles.includes('super_admin')}});
           rounds++; apiCalls++;
           usage.input_tokens += response.usage.input_tokens; usage.output_tokens += response.usage.output_tokens;
           // Persist charged tokens even if parsing/next tool/verification subsequently fails.
           await this.connection.db('nia_workflow').where({id:flow.id,lease_id:flow.lease_id}).update({usage,heartbeat_at:this.connection.db.fn.now()});
-          if(usage.input_tokens+usage.output_tokens>limits.tokens) throw aiError('NIA_BUDGET_EXCEEDED','Nhiệm vụ đã chạm hạn mức token.');
+          if(usage.input_tokens+usage.output_tokens>tokenCap) throw aiError('NIA_BUDGET_EXCEEDED','Lượt xử lý đã chạm hạn mức token.');
           if (!response.calls.length) {
             if (!response.result) throw aiError('AI_MALFORMED','AI chưa trả kết quả hợp lệ.',502);
+            if(!completionReviewed&&plan?.steps.some(step=>step.status==='pending')&&rounds<roundCeiling) {
+              completionReviewed=true;
+              input.push({role:'assistant',content:JSON.stringify(response.result)});
+              input.push({role:'user',content:JSON.stringify({type:'task_completion_check',
+                pending_steps:plan.steps.filter(step=>step.status==='pending'),sources_read:evidence.map(item=>item.tool_name),
+                instruction:'Kế hoạch còn bước chưa kiểm tra. Trước khi hỏi người dùng cung cấp toàn bộ dữ liệu, đọc nguồn chi tiết sẵn có và thử tra cứu các mã/tên cụ thể. Danh sách công việc chỉ là tóm tắt, chưa đủ để kết luận không tìm được đích gán. Nếu vẫn thiếu, cập nhật bước bị chặn và hỏi đúng dữ liệu không thể tự đọc; không bịa hoặc tự chọn thay người dùng.'})});
+              await checkpoint();
+              continue;
+            }
             const allowed = new Set(evidence.map(item=>item.evidence_id));
             if (response.result.source_ids.some(id=>!allowed.has(id))) throw aiError('NIA_UNVERIFIED_SOURCE','AI tham chiếu nguồn chưa đọc.',502);
             const foundIds = response.result.answer.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi) ?? [];
@@ -277,7 +309,7 @@ export class NiaService implements OnModuleDestroy {
             await verify();
             await checkpoint();
             const proposalPending = await this.connection.db('nia_tool_execution as e').join('nia_action_proposal as p','e.proposal_id','p.id').where('e.workflow_id',flow.id).where('p.status','pending').first('p.id');
-            const status=proposalPending?'awaiting_confirmation':recoverableErrors||plan?.steps.some(step=>step.status!=='completed')?'partial':'completed';
+            const status=proposalPending?'awaiting_confirmation':response.result.kind==='insufficient'||recoverableErrors||plan?.steps.some(step=>step.status!=='completed')?'partial':'completed';
             await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result:{...response.result,answer:String(minimize(response.result.answer,0,true,12000))},usage,finished_at:this.connection.db.fn.now()});
             return {workflow_id:flow.id,status,replayed:false};
           }
@@ -288,7 +320,11 @@ export class NiaService implements OnModuleDestroy {
         while (pending.length) {
           const call = pending[0];
           signal.throwIfAborted();
-          const existing = await this.connection.db('nia_tool_execution').where({workflow_id:flow.id,call_id:call.call_id}).first();
+          // Provider IDs can carry long signed continuation state. Keep them intact
+          // in the checkpoint/HTTP input and use a bounded identity for persistence.
+          const executionCallId = callKey(flow.id,call.call_id);
+          const existing = await this.connection.db('nia_tool_execution').where({workflow_id:flow.id})
+            .whereIn('call_id',call.call_id.length<=160?[executionCallId,call.call_id]:[executionCallId]).first();
           if (existing && (existing.tool_name!==call.name || fingerprint(existing.arguments)!==fingerprint(minimize(call.arguments)))) throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã gọi công cụ đã được dùng cho nội dung khác.',409);
           let source: Evidence;
           if (existing?.status === 'completed') source = existing.output;
@@ -297,7 +333,7 @@ export class NiaService implements OnModuleDestroy {
             pending=pending.slice(1); recoverableErrors++; await checkpoint(); continue;
           }
           else {
-            if (++calls > limits.tools) throw aiError('NIA_TOOL_LIMIT','Nhiệm vụ đã đạt hạn mức công cụ.');
+            if (++calls > initialCalls+limits.tools) throw aiError('NIA_TOOL_LIMIT','Lượt xử lý đã đạt hạn mức công cụ.');
             if (!catalog.some(tool=>tool.name===call.name)) {
               if (!fullCatalog.some(tool=>tool.name===call.name) && !controls.has(call.name)) throw aiError('AUTH_FORBIDDEN','Công cụ không nằm trong quyền hiệu lực.',403);
               throw aiError('NIA_TOOL_UNKNOWN','Cần mở nhóm công cụ trước khi dùng.',400);
@@ -317,27 +353,37 @@ export class NiaService implements OnModuleDestroy {
                 if (next.steps.some(step=>step.status==='completed' && step.tool && !evidence.some(item=>item.tool_name===step.tool))) throw aiError('NIA_PLAN_INVALID','Chưa có kết quả công cụ cho bước được đánh dấu hoàn tất.',400);
                 plan = minimize(next,0,true,1000) as NiaPlan;
                 if(next.steps.length>2 && flow.profile==='quick') {
-                  limits=taskLimits('extended');roundCeiling=limits.rounds;
+                  limits=taskLimits('extended');roundCeiling=initialRounds+limits.rounds;tokenCap=limits.tokens*(flow.resume_count+1);
                 }
                 source = {evidence_id:randomUUID(),tool_name:call.name,arguments:call.arguments,required_permissions:['ai.use'],read_at:new Date().toISOString(),fingerprint:fingerprint(plan),data:{saved:true},kind:'draft'};
               } else {
+                if(['action_apply','product_revision_resolve'].includes(call.name)&&(typeof call.arguments.request_quote!=='string'||call.arguments.request_quote.trim().length<3||!flow.question.includes(call.arguments.request_quote)))throw aiError('NIA_ACTION_INVALID','Chỉ được thực hiện theo câu giao việc hiện tại của người dùng.',400);
+                if(call.name==='product_revision_resolve'&&!evidence.some(source=>source.tool_name==='product_revision_resolution'&&(source.data as {current_fingerprint?:string}).current_fingerprint===call.arguments.expected_fingerprint&&(source.data as {revision_id?:string}).revision_id===call.arguments.revision_id))throw aiError('NIA_UNVERIFIED_TARGET','Cần đọc đối chiếu của đúng thay đổi trước khi xử lý.',400);
                 const known = collectRecordIds(evidence.map(item=>item.data));
                 if (flow.context.id) known.add(String(flow.context.id));
                 const requestedIds = collectRecordIds(call.arguments);
+                if(call.name==='product_revision_resolution')requestedIds.add(uuid(call.arguments.q));
                 if ([...requestedIds].some(id=>!known.has(id))) throw aiError('NIA_UNVERIFIED_TARGET','Hãy tìm bản ghi bằng tên/model hoặc đọc nguồn trước khi dùng ID.',400);
-                source = await this.boundedTool(call.name,call.arguments,actorId,flow.conversation_id,signal,callKey(flow.id,isProposalTool(call.name)?fingerprint({name:call.name,args:call.arguments}):call.call_id));
+                source = await this.boundedTool(call.name,call.arguments,actorId,flow.conversation_id,signal,callKey(flow.id,isProposalTool(call.name)?fingerprint({name:call.name,args:call.arguments}):call.call_id),{workflowId:flow.id,leaseId:flow.lease_id,signal});
               }
-              await recordExecution({id:source.evidence_id,workflow_id:flow.id,call_id:call.call_id,tool_name:call.name,arguments:minimize(call.arguments),required_permissions:JSON.stringify(source.required_permissions),fingerprint:source.fingerprint,status:'completed',output:source,proposal_id:isProposalTool(call.name)?(source.data as {proposal_id:string}).proposal_id:null});
+              await recordExecution({id:source.evidence_id,workflow_id:flow.id,call_id:executionCallId,tool_name:call.name,arguments:minimize(call.arguments),required_permissions:JSON.stringify(source.required_permissions),fingerprint:source.fingerprint,status:'completed',output:source,proposal_id:isProposalTool(call.name)?(source.data as {proposal_id:string}).proposal_id:null});
               if (!controls.has(call.name)) evidence.push(source);
               input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(source)});
+              if(['action_apply','product_revision_resolve'].includes(call.name)) {
+                await verify(true);
+                input.push({role:'user',content:JSON.stringify({type:'sources_after_committed_action',sources:evidence,
+                  instruction:'Nguồn vừa được backend đọc lại sau thao tác. Chỉ báo kết quả từ trạng thái này; pending_review nghĩa còn chờ người duyệt.'})});
+              }
             } catch(error) {
               const code = this.code(error);
               const safePrepareFailure=isProposalTool(call.name) && ['NIA_ACTION_INVALID','NIA_STALE_PROPOSAL','NIA_IMPORT_CREATION_REVIEW_REQUIRED','IMPORT_NOT_READY'].includes(code);
-              const recoverable = safePrepareFailure || (!isProposalTool(call.name) && !this.tools.isPreparation(call.name) && ['NOT_FOUND','VALIDATION_ERROR','NIA_CONTEXT_LIMIT','NIA_UNVERIFIED_TARGET','NIA_PLAN_INVALID','NIA_UNVERIFIED_SOURCE','NIA_TOOL_TIMEOUT'].includes(code));
+              const unverifiedMedia=call.name==='action_apply'&&code==='NIA_MEDIA_TARGET_UNVERIFIED';
+              const recoverable = call.name==='product_revision_resolve'&&['PRODUCT_REVISION_STALE','PRODUCT_REVISION_REVIEW_REQUIRED'].includes(code)||unverifiedMedia || safePrepareFailure || (!isProposalTool(call.name) && !this.tools.isPreparation(call.name) && ['NOT_FOUND','VALIDATION_ERROR','NIA_CONTEXT_LIMIT','NIA_UNVERIFIED_TARGET','NIA_PLAN_INVALID','NIA_UNVERIFIED_SOURCE','NIA_TOOL_TIMEOUT'].includes(code));
               if (!recoverable) throw error;
+              if(unverifiedMedia)await this.actions.cancel(String(call.arguments.id),actorId);
               recoverableErrors++;
-              input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify({error_code:code,recoverable:true,instruction:'Chưa hoàn tất bước này. Đọc nguồn khác, thu hẹp dữ liệu hoặc báo mục cần xác minh. Không đổi quyền hoặc mở rộng phạm vi.'})});
-              await recordExecution({id:randomUUID(),workflow_id:flow.id,call_id:call.call_id,tool_name:call.name,arguments:minimize(call.arguments),required_permissions:'[]',status:'failed',error_code:code});
+              input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify({error_code:code,recoverable:true,instruction:unverifiedMedia?'Chưa gán tệp: mã nguồn không khớp đầy đủ model đích. Không chọn mã gần giống hoặc thử lại cùng đề xuất. Bỏ đề xuất này khỏi phần cần xác nhận và hỏi đúng tệp/model chưa xác minh; tiếp tục phần độc lập có đủ nguồn.':'Chưa hoàn tất bước này. Đọc nguồn khác, thu hẹp dữ liệu hoặc báo mục cần xác minh. Không đổi quyền hoặc mở rộng phạm vi.'})});
+              await recordExecution({id:randomUUID(),workflow_id:flow.id,call_id:executionCallId,tool_name:call.name,arguments:minimize(call.arguments),required_permissions:'[]',status:'failed',error_code:code});
             }
           }
           if (existing?.status === 'completed') {
@@ -383,7 +429,7 @@ export class NiaService implements OnModuleDestroy {
   async runTool(id: string, actorId: string, name: string, args: Record<string, unknown>) {
     await this.policy.actor(actorId);
     await this.actions.conversation(this.connection.db, id, actorId);
-    if (isProposalTool(name)) throw aiError('NIA_ACTION_INVALID', 'Dùng luồng đề xuất để chuẩn bị thao tác ghi.', 400);
+    if (isProposalTool(name)||['action_apply','product_revision_resolve'].includes(name)) throw aiError('NIA_ACTION_INVALID', 'Dùng luồng đề xuất để chuẩn bị thao tác ghi.', 400);
     const source = await this.boundedTool(name, args, actorId);
     return this.connection.db.transaction(async (trx) => {
       const workflowId = randomUUID();
@@ -461,7 +507,7 @@ export class NiaService implements OnModuleDestroy {
 
   private code(error: unknown) { return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code.slice(0, 80) : 'NIA_EXECUTION_FAILED'; }
 
-  private async boundedTool(name: string, args: Record<string, unknown>, actorId: string, conversationId?: string, parentSignal?: AbortSignal, idempotencyKey?: string): Promise<Evidence> {
+  private async boundedTool(name: string, args: Record<string, unknown>, actorId: string, conversationId?: string, parentSignal?: AbortSignal, idempotencyKey?: string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal}): Promise<Evidence> {
     const deadline = AbortSignal.timeout(15_000);
     const signal = parentSignal ? AbortSignal.any([deadline, parentSignal]) : deadline;
     signal.throwIfAborted();
@@ -470,7 +516,7 @@ export class NiaService implements OnModuleDestroy {
       listener = () => reject(aiError(parentSignal?.aborted ? 'AI_CANCELLED' : 'NIA_TOOL_TIMEOUT', 'Công cụ đã dừng hoặc quá thời gian.'));
       signal.addEventListener('abort', listener, { once: true });
     });
-    try { return await Promise.race([this.tools.execute(name, args, actorId, conversationId, idempotencyKey), stopped]); }
+    try { return await Promise.race([this.tools.execute(name, args, actorId, conversationId, idempotencyKey,guard?{...guard,signal}:undefined), stopped]); }
     finally { signal.removeEventListener('abort', listener); }
   }
 }

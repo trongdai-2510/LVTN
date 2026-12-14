@@ -2,8 +2,6 @@
 
 import {
   Building2,
-  ChevronLeft,
-  ChevronRight,
   FileText,
   FolderTree,
   ImageOff,
@@ -11,6 +9,7 @@ import {
   PanelsTopLeft
 } from '@/components/icons';
 import { FileImage } from '@/components/ui/FileImage';
+import {Pagination} from '@/components/data-table/Pagination';
 import { cn } from '@/lib/cn';
 
 export type ReferenceVisualKind =
@@ -120,44 +119,9 @@ export function ReferenceChooserPager({
   total: number;
   onPageChange: (page: number) => void;
 }) {
-  const pageCount = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
-  const safePage = Math.min(Math.max(1, page), pageCount);
-  const from = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const to = Math.min(safePage * pageSize, total);
-
-  return (
-    <div
-      data-reference-pagination="true"
-      className="flex shrink-0 flex-col gap-2 border-t border-border bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <p className="text-xs text-slate-600" aria-live="polite">
-        <span className="font-semibold text-text">{from}-{to}</span> trong {total.toLocaleString('vi-VN')} kết quả
-      </p>
-      <div className="grid grid-cols-[2.5rem_minmax(5.5rem,auto)_2.5rem] items-center gap-2">
-        <button
-          type="button"
-          className="inline-flex h-10 items-center justify-center rounded-sm border border-border bg-panel text-slate-600 hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 sm:h-9"
-          disabled={safePage <= 1}
-          aria-label="Trang trước"
-          onClick={() => onPageChange(safePage - 1)}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
-        <span className="text-center text-xs font-semibold text-text">
-          Trang {safePage}/{pageCount}
-        </span>
-        <button
-          type="button"
-          className="inline-flex h-10 items-center justify-center rounded-sm border border-border bg-panel text-slate-600 hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 sm:h-9"
-          disabled={safePage >= pageCount}
-          aria-label="Trang sau"
-          onClick={() => onPageChange(safePage + 1)}
-        >
-          <ChevronRight className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  );
+  const pageCount=Math.max(1,Math.ceil(total/Math.max(1,pageSize)));
+  const safePage=Math.min(Math.max(1,page),pageCount);
+  return <div data-reference-pagination="true"><Pagination page={safePage} pageSize={pageSize} total={total} onPageChange={onPageChange}/></div>;
 }
 
 function ReferenceVisual({ item }: { item: ReferenceOptionView }) {

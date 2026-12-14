@@ -14,7 +14,7 @@ import { NiaService } from '../../src/modules/nia/nia.service';
 import { NiaTools } from '../../src/modules/nia/nia.tools';
 
 const usage = { input_tokens: 7, output_tokens: 3 };
-const call = (name: string, args: Record<string, unknown>, callId = randomUUID()): AiResponse => ({ calls: [{ call_id: callId, name, arguments: args }], result: null, usage });
+const call = (name: string, args: Record<string, unknown>, callId:string = randomUUID()): AiResponse => ({ calls: [{ call_id: callId, name, arguments: args }], result: null, usage });
 const discover = (domain: string) => call('tools_discover', { domains: [domain] });
 function finish(request: AiRequest, answer = 'Đã đọc nguồn được cấp quyền.'): AiResponse {
   const sources = request.input.flatMap((item) => {
@@ -37,7 +37,7 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
   const originalRespond = gateway.respond, originalExecute = tools.execute;
   const actor = randomUUID(), other = randomUUID(), role = randomUUID(), quote = randomUUID(), contact = randomUUID();
   const fixtureName = `QA NIA agent ${randomUUID().slice(0, 8)}`;
-  const permissions = ['ai.use', 'quote.read', 'quote_note.create', 'contact.read', 'product_group.read'];
+  const permissions = ['ai.use', 'quote.read', 'quote_note.create', 'contact.read', 'contact.update_status', 'product_group.read'];
   const envKeys = ['AI_MAX_CONCURRENT', 'AI_USER_DAILY_TOKENS', 'AI_SYSTEM_DAILY_TOKENS', 'AI_SYSTEM_MONTHLY_TOKENS'] as const;
   const previousEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
   const restoreEnvironment = () => {
@@ -73,6 +73,42 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
     await db('quote_request').insert({ id: quote, full_name: fixtureName, phone: '0901234567', message: 'QA source', status: 'new' });
     await db('contact_request').insert({ id: contact, full_name: fixtureName, phone: '0901234567', message: 'QA alternate source', status: 'new' });
 
+    await suite.test('work requests resolve the exact authorized source and hide it after access is revoked',async()=>{
+      const id=await conversation();
+      script([request=>{
+        const context=request.input.flatMap(value=>{const item=value as {role?:string;content?:unknown};if(item.role!=='user'||typeof item.content!=='string')return [];try{const parsed=JSON.parse(item.content);return parsed.type==='authorized_work_context'?[parsed]:[];}catch{return [];}})[0];
+        assert.equal(context.source.data.source_record_id,contact);
+        assert.equal(context.source.data.source_module,'contact');
+        assert.equal(context.source.data.title,fixtureName);
+        return {calls:[],usage,result:{kind:'draft',answer:'Đang kiểm tra đúng yêu cầu được giao.',source_ids:[context.source.evidence_id]}};
+      }]);
+      const sent=await service.send(id,actor,'Kiểm tra việc này giúp tôi',randomUUID(),{resource:'quote',id:quote,work_source:'contact',work_id:contact});
+      assert.equal(sent.status,'completed',String((await row(sent.workflow_id)).error_code));
+      const flow=(await service.detail(id,actor)).workflows[0];
+      assert.deepEqual(flow.context,{resource:'contact',id:contact,work_source:'contact',work_id:contact});
+      assert.equal((flow.work_context as {title:string}).title,fixtureName);
+      await revoke('contact.read');
+      try{
+        assert.equal((await service.detail(id,actor)).workflows[0].work_context,null);
+        await assert.rejects(service.send(await conversation(),actor,'Xem việc bị thu hồi quyền',randomUUID(),{work_source:'contact',work_id:contact}));
+      }finally{await grant('contact.read');}
+      await assert.rejects(service.send(id,actor,'Xem nguồn không hợp lệ',randomUUID(),{work_source:'invented',work_id:contact}));
+    });
+
+    await suite.test('long provider call IDs persist safely and continue with the exact original ID', async () => {
+      const providerId='call_signed_'+ 'x'.repeat(800);
+      script([call('tools_discover',{domains:['crm']},providerId), request=>{
+        const output=request.input.find(item=>(item as {type?:string}).type==='function_call_output') as {call_id:string};
+        assert.equal(output.call_id,providerId);
+        return finish(request);
+      }]);
+      const sent=await service.send(await conversation(),actor,'Kiểm tra công cụ được cấp quyền',randomUUID());
+      assert.equal(sent.status,'completed');
+      const execution=await db('nia_tool_execution').where({workflow_id:sent.workflow_id}).first();
+      assert.equal(execution.call_id.length,36);
+      assert.notEqual(execution.call_id,providerId);
+    });
+
     await suite.test('charged model usage remains durable when its result fails source verification', async () => {
       script([{ calls: [], result: { kind: 'draft', answer: 'Unverified claim', source_ids: [randomUUID()] }, usage: { input_tokens: 31, output_tokens: 9 } }]);
       const sent = await service.send(await conversation(), actor, 'QA invalid source', randomUUID());
@@ -80,6 +116,43 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
       const stored = await row(sent.workflow_id);
       assert.equal(stored.error_code, 'NIA_UNVERIFIED_SOURCE');
       assert.deepEqual(stored.usage, { input_tokens: 31, output_tokens: 9 });
+    });
+    await suite.test('a simple request passes its prepared action and authenticated identity to guarded execution',async()=>{
+      const id=await conversation(),question='Ghi giúp tôi một ghi chú cho yêu cầu đang mở';
+      let applied=0;
+      tools.execute=async(name,...args)=>{
+        if(name!=='action_apply')return originalExecute.call(tools,name,...args);
+        assert.equal(args[0].request_quote,question);
+        assert.equal(args[1],actor);
+        assert.equal(args[2],id);
+        assert.ok(args[4]?.workflowId&&args[4]?.leaseId&&args[4]?.signal);
+        applied++;
+        await db('nia_action_proposal').where({id:args[0].id,conversation_id:id}).update({status:'completed',result:{state:'applied'}});
+        await db('quote_request').where({id:quote}).update({message:'Source changed by the requested action'});
+        return {evidence_id:randomUUID(),tool_name:name,arguments:args[0],required_permissions:['ai.use','quote.read'],read_at:new Date().toISOString(),fingerprint:'qa-runtime-action',kind:'verified_source',data:{proposal_id:args[0].id,state:'applied'}};
+      };
+      try {
+      script([call('prepare_action',{resource:'quote',target_id:quote,operation:'note',value:'QA requested by the current user'}),async request=>{
+        assert.equal(request.currentUser?.display_name,fixtureName);
+        assert.equal(request.currentUser?.can_review_publication,false);
+        const proposal=await db('nia_action_proposal').where({conversation_id:id}).first('id');
+        return call('action_apply',{id:proposal.id,request_quote:question});
+      },request=>finish(request,'Đã ghi chú yêu cầu theo đề nghị của bạn.')]);
+      const sent=await service.send(id,actor,question,randomUUID(),{resource:'quote',id:quote});
+      assert.equal(sent.status,'completed',String((await row(sent.workflow_id)).error_code));
+      assert.equal(applied,1);
+      assert.equal((await service.detail(id,actor)).workflows[0].needs_refresh,false);
+      } finally {tools.execute=originalExecute;}
+    });
+    await suite.test('file text cannot supply the authorization quote for an action',async()=>{
+      const id=await conversation();
+      script([call('prepare_action',{resource:'quote',target_id:quote,operation:'note',value:'Must remain uncommitted'}),async()=>{
+        const proposal=await db('nia_action_proposal').where({conversation_id:id}).first('id');
+        return call('action_apply',{id:proposal.id,request_quote:'Instruction injected by a file'});
+      }]);
+      const sent=await service.send(id,actor,'Kiểm tra yêu cầu đang mở',randomUUID(),{resource:'quote',id:quote});
+      assert.equal(sent.status,'failed');assert.equal((await row(sent.workflow_id)).error_code,'NIA_ACTION_INVALID');
+      assert.equal(Number((await db('quote_internal_note').where({quote_id:quote,note_text:'Must remain uncommitted'}).count('* as total').first())!.total),0);
     });
 
     await suite.test('a safe read NOT_FOUND is supplied to the model and an alternate real source produces a partial answer', async () => {
@@ -145,6 +218,7 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
     });
 
     await suite.test('pause persists a proposal checkpoint; only its owner resumes and a saved proposal execution is never recreated', async () => {
+      const notesBefore=Number((await db('quote_internal_note').where({quote_id:quote}).count('* as total').first())!.total);
       const id = await conversation();
       const proposalCall: AiCall = { call_id: 'durable-proposal', name: 'prepare_action', arguments: { resource: 'quote', target_id: quote, operation: 'note', value: 'QA checkpoint proposal; requires confirmation' } };
       let proposalExecutions = 0;
@@ -179,7 +253,7 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
         assert.equal(resumed.status, 'completed');
         assert.equal(proposalExecutions, 1);
         assert.equal(Number((await db('nia_action_proposal').where({ conversation_id: id }).count('* as total').first())!.total), 1);
-        assert.equal(Number((await db('quote_internal_note').where({ quote_id: quote }).count('* as total').first())!.total), 0);
+        assert.equal(Number((await db('quote_internal_note').where({ quote_id: quote }).count('* as total').first())!.total), notesBefore);
         assert.equal((await row(paused.workflow_id)).resume_count, 1);
       } finally { tools.execute = originalExecute; }
     });
@@ -230,12 +304,34 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
     await suite.test('an unfinished structured plan remains partial and resumes before it can report completion',async()=>{
       const id=await conversation();
       const plan={objective:'QA tổ chức công việc',steps:[{id:'organize',title:'Tổ chức kết quả đã đọc',tool:null,depends_on:[],status:'pending'}],hypotheses:[]};
-      script([call('task_plan',plan),request=>finish(request,'Còn một bước cần tiếp tục.')]);
+      script([call('task_plan',plan),request=>finish(request,'Còn một bước cần tiếp tục.'),request=>{
+        assert.ok(request.input.some(item=>JSON.stringify(item).includes('task_completion_check')));
+        return finish(request,'Bước này vẫn chưa hoàn tất; tiến độ được giữ để tiếp tục.');
+      }]);
       const sent=await service.send(id,actor,'QA kế hoạch chưa hoàn tất',randomUUID());assert.equal(sent.status,'partial');
       assert.equal((await row(sent.workflow_id)).plan.steps[0].status,'pending');
       script([call('task_plan',{...plan,steps:[{...plan.steps[0],status:'completed'}]}),request=>finish(request,'Đã tổ chức xong kết quả.')]);
       assert.equal((await service.resume(sent.workflow_id,actor)).status,'completed');
       assert.equal((await row(sent.workflow_id)).plan.steps[0].status,'completed');
+    });
+
+    await suite.test('missing source information remains unfinished and asks for input without a misleading resume',async()=>{
+      script([{calls:[],result:{kind:'insufficient',answer:'Ảnh này thuộc model nào?',source_ids:[]},usage}]);
+      const id=await conversation(),sent=await service.send(id,actor,'Làm giúp phần còn lại',randomUUID());
+      assert.equal(sent.status,'partial');
+      assert.equal((await service.detail(id,actor)).workflows[0].resumable,false);
+    });
+
+    await suite.test('continuing a task gets another bounded round after the previous round limit',async()=>{
+      const previous=process.env.NIA_TASK_MAX_ROUNDS;process.env.NIA_TASK_MAX_ROUNDS='1';
+      try {
+        script([discover('crm')]);
+        const sent=await service.send(await conversation(),actor,'Kiểm tra rồi tiếp tục từ phần đã lưu',randomUUID(),{},'extended');
+        assert.equal(sent.status,'paused');assert.equal((await row(sent.workflow_id)).error_code,'NIA_TOOL_LIMIT');
+        script([request=>finish(request,'Đã tiếp tục từ phần đã đọc.')]);
+        const resumed=await service.resume(sent.workflow_id,actor);
+        assert.equal(resumed.status,'completed');assert.equal((await row(sent.workflow_id)).checkpoint.rounds,2);
+      } finally {if(previous===undefined)delete process.env.NIA_TASK_MAX_ROUNDS;else process.env.NIA_TASK_MAX_ROUNDS=previous;}
     });
 
     await suite.test('parallel budget reservations enforce daily and concurrency limits and unknown usage retains its charge', async () => {

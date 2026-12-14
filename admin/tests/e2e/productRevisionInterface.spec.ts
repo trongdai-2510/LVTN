@@ -10,8 +10,8 @@ const revisionId = '92000000-0000-4000-8000-000000000001';
 const artifacts = path.resolve(__dirname, '../../tmp/qa-artifacts/interface-previews');
 type Draft = { id: string; product_group_id: string; product_name: string; model_code: string | null; change_kind: string; author_name: string; is_stale: boolean; submitted_at: string; status: string; base_snapshot: Record<string, unknown>; patch: Record<string, unknown> };
 
-async function fixture(page: Page, superAdmin = true) {
-  const session = { accessToken: 'review-interface', refreshToken: 'review-refresh', user: { id: 'review-user', email: 'review@example.invalid', display_name: 'Super Admin', status: 'active' }, roles: [superAdmin ? 'super_admin' : 'product_admin'], permissions: ['product_group.read', 'product_group.update', 'product_variant.read', 'product_variant.update', 'product_category.read', 'brand.read'] };
+async function fixture(page: Page, superAdmin = true, withModel = false) {
+  const session = { accessToken: 'review-interface', refreshToken: 'review-refresh', user: { id: 'review-user', email: 'review@example.invalid', display_name: 'Super Admin', status: 'active' }, roles: [superAdmin ? 'super_admin' : 'product_admin'], permissions: ['product_group.read', 'product_group.update', 'product_variant.read', 'product_variant.create', 'product_variant.update', 'product_category.read', 'brand.read'] };
   const rootCategory = '93000000-0000-4000-8000-000000000001', category = '93000000-0000-4000-8000-000000000002', brand = '93000000-0000-4000-8000-000000000003';
   const group: Record<string, unknown> = { id: groupId, name: 'Ổ cắm máy tính', slug: 'o-cam-may-tinh', category_level_1_id: rootCategory, category_id: category, brand_id: brand, status: 'active', review_status: 'approved', publish_status: 'published', short_description: 'Thông tin hiện tại', detailed_description: '', thumbnail_file_id: '95000000-0000-4000-8000-000000000001', sort_order: 0, updated_at: '2026-12-06T03:00:00.000Z' };
   const revisions: Draft[] = [
@@ -20,6 +20,8 @@ async function fixture(page: Page, superAdmin = true) {
     { id: '92000000-0000-4000-8000-000000000003', product_group_id: thirdId, product_name: 'Model cần đối chiếu', model_code: 'S18CC31RJ5E', change_kind: 'variant.update', author_name: 'Super Admin', is_stale: true, submitted_at: '2026-12-06T03:20:00Z', status: 'pending_review', base_snapshot: { variant: { id: '94000000-0000-4000-8000-000000000001', variant_name: 'Tên cũ', model_code: 'S18CC31RJ5E' }, rows: [] }, patch: { child_edit: { kind: 'variant.update', variant_id: '94000000-0000-4000-8000-000000000001', values: { variant_name: 'Tên mới' } } } }
   ];
   const writes: Array<{ path: string; body: Record<string, unknown> }> = [], unexpected: string[] = [];
+  const model={id:'94000000-0000-4000-8000-000000000002',product_group_id:groupId,variant_name:'Ổ cắm đôi',model_code:'SCUE2',public_price_mode:'contact_for_quote',status:'active',attribute_count:1,attributes:[{attribute_name:'Dòng điện',attribute_value:'16 A'}]};
+  const models:Record<string,unknown>[]=withModel?[model]:[];
   let race = false;
   await page.addInitScript((auth) => sessionStorage.setItem('song-thanh-admin-auth', JSON.stringify(auth)), session);
   await page.route('**/*', async (route) => {
@@ -29,9 +31,19 @@ async function fixture(page: Page, superAdmin = true) {
     const json = (data: unknown) => route.fulfill({ json: { ok: true, data } });
     if (pathname === '/auth/me') return json(session);
     if (pathname === '/public/site-shell') return json({});
+    if (pathname === '/admin/variant-attributes/name-suggestions') return json({items:[]});
     if (!pathname.startsWith('/song-thanh/')) { unexpected.push(request.url()); return route.abort(); }
     const body = request.postData() ? request.postDataJSON() : null;
     if (request.method() !== 'GET') writes.push({ path: pathname, body });
+    if(pathname==='/song-thanh/product-variants'){
+      if(request.method()==='POST'){models.push({...model,...body});return json({product_variant:models.at(-1)});}
+      return json({items:models,pagination:{total:models.length,page:1,page_size:100}});
+    }
+    if(pathname===`/song-thanh/product-variants/${model.id}`)return json({product_variant:models.find(item=>item.id===model.id)});
+    if(pathname===`/song-thanh/product-variants/${model.id}/attributes`){
+      if(request.method()==='POST')return json({attribute:{id:'new-attribute',...body}});
+      return json({items:[{id:'current-attribute',...model.attributes[0]}],edit_fingerprint:'fixture-fingerprint'});
+    }
     if (pathname.endsWith('/revisions/pending')) {
       const q = url.searchParams.get('q')?.toLocaleLowerCase() ?? '';
       const items = revisions.filter((item) => item.status === 'pending_review' && item.product_name.toLocaleLowerCase().includes(q));
@@ -47,6 +59,14 @@ async function fixture(page: Page, superAdmin = true) {
       item.status = body?.decision === 'reject' ? 'rejected' : 'published';
       if (item.product_group_id === groupId && item.status === 'published') Object.assign(group, item.patch, { updated_at: '2026-12-06T04:00:00.000Z' });
       return json({ revision: item });
+    }
+    if(pathname.endsWith('/resolution')){
+      const item=revisions.find(row=>pathname.includes(row.id));if(!item)throw new Error('Missing resolution fixture');
+      return json({current_fingerprint:'a'.repeat(64),current_snapshot:{...item.base_snapshot,variant:{...item.base_snapshot.variant as object,variant_name:'Tên đang dùng'}},patch:item.patch,has_changes:true,can_apply:true,message:''});
+    }
+    if(pathname.endsWith('/resolve')){
+      const item=revisions.find(row=>pathname.includes(row.id));if(!item)throw new Error('Missing resolution fixture');
+      item.status='rejected';return json({revision:item,message:body.decision==='apply'?'Đã cập nhật lên website và đóng yêu cầu cũ.':'Đã giữ nội dung hiện tại và đóng yêu cầu.'});
     }
     if (pathname.endsWith('/revisions')) return json({ items: revisions.filter((item) => pathname.includes(item.product_group_id)) });
     if (pathname === `/song-thanh/product-groups/${groupId}`) {
@@ -70,18 +90,18 @@ test('bulk publication requires confirmation, excludes stale drafts and reports 
   const api = await fixture(page);
   api.changeDuringReview();
   await page.goto('/admin/product-revisions');
-  await expect(page.getByRole('heading', { name: 'Bản sửa chưa công bố' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Thay đổi cần xử lý' })).toBeVisible();
   await expect(page.getByLabel('Chọn bản sửa 3: Model cần đối chiếu')).toBeDisabled();
-  await page.getByLabel('Chọn các bản sửa có thể công bố').check();
-  await page.getByRole('button', { name: 'Công bố 2 bản sửa', exact: true }).click();
+  await page.getByLabel('Chọn các thay đổi có thể áp dụng').check();
+  await page.getByRole('button', { name: 'Áp dụng 2 thay đổi', exact: true }).click();
   expect(api.writes).toHaveLength(0);
   await page.getByRole('dialog').getByRole('button', { name: 'Hủy', exact: true }).click();
   expect(api.writes).toHaveLength(0);
-  await page.getByRole('button', { name: 'Công bố 2 bản sửa', exact: true }).click();
-  await page.getByRole('button', { name: 'Xác nhận công bố', exact: true }).click();
-  const result = page.getByRole('region', { name: 'Kết quả công bố' });
-  await expect(result).toContainText('Đã công bố 1/2 bản sửa');
-  await expect(result).toContainText('Bộ điều khiển đèn: Dữ liệu đã đổi. Cần đối chiếu lại.');
+  await page.getByRole('button', { name: 'Áp dụng 2 thay đổi', exact: true }).click();
+  await page.getByRole('button', { name: 'Áp dụng thay đổi', exact: true }).click();
+  const result = page.getByRole('region', { name: 'Kết quả xử lý' });
+  await expect(result).toContainText('Đã cập nhật 1/2 bản sửa');
+  await expect(result).toContainText('Bộ điều khiển đèn: Dữ liệu đã đổi. Mở thay đổi để xử lý phần còn thiếu.');
   expect(api.writes).toHaveLength(2);
   await expect(page.getByLabel('Danh sách bản sửa').getByText('Ổ cắm máy tính', { exact: true })).toHaveCount(0);
   await mkdir(artifacts, { recursive: true });
@@ -113,20 +133,112 @@ test('Super Admin can save and publish a live product in one explicit action', a
   expect(api.unexpected).toEqual([]);
 });
 
-test('a stale revision offers a recovery link and rejection only asks for a reason in its dialog', async ({ page }) => {
+test('a stale change is resolved in place with a current comparison and its old task moves to history', async ({ page }) => {
   const api = await fixture(page);
   await page.goto(`/admin/product-groups/${thirdId}`);
   const revisions = page.getByRole('region', { name: 'Bản sửa sản phẩm' });
-  await expect(revisions.getByRole('button', { name: 'Đưa thay đổi lên website' })).toBeDisabled();
-  await expect(revisions.getByRole('link', { name: 'Mở nội dung hiện tại để chỉnh lại' })).toHaveAttribute('href', '/admin/product-variants/94000000-0000-4000-8000-000000000001');
+  await expect(revisions.getByRole('button', { name: 'Xem và xử lý' })).toBeEnabled();
+  await expect(revisions.getByRole('link', { name: 'Công bố hàng loạt' })).toHaveCount(0);
   await expect(revisions.getByRole('textbox')).toHaveCount(0);
-  await revisions.getByRole('button', { name: 'Bỏ bản thay đổi này', exact: true }).click();
+  await revisions.getByRole('button', { name: 'Xem và xử lý', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Bỏ thay đổi', exact: true })).toBeDisabled();
-  await dialog.getByLabel('Vì sao bỏ thay đổi này?').fill('Đã có dữ liệu mới, cần đối chiếu lại.');
-  await dialog.getByRole('button', { name: 'Bỏ thay đổi', exact: true }).click();
-  await expect(revisions.getByText('Đã bỏ thay đổi này', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('Tên đang dùng',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('Tên mới',{exact:true})).toBeVisible();
+  expect(api.writes).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Áp dụng phần còn thiếu', exact: true }).click();
+  await expect(revisions.getByText('Không còn thay đổi chờ xử lý.', { exact: true })).toBeVisible();
+  await expect(revisions.getByText('Lịch sử đã xử lý (1)',{exact:true})).toBeVisible();
   expect(api.writes).toHaveLength(1);
-  expect(api.writes[0].body.decision).toBe('reject');
+  expect(api.writes[0].body.decision).toBe('apply');
+  expect(api.writes[0].body.expected_fingerprint).toBe('a'.repeat(64));
   expect(api.unexpected).toEqual([]);
+});
+
+test('keeping current content closes the request without another edit screen or a reason form',async({page})=>{
+  const api=await fixture(page);await page.goto(`/admin/product-groups/${thirdId}`);
+  const revisions=page.getByRole('region',{name:'Bản sửa sản phẩm'});
+  await revisions.getByRole('button',{name:'Giữ nội dung hiện tại',exact:true}).click();
+  const dialog=page.getByRole('dialog');await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  expect(api.writes).toHaveLength(0);
+  await dialog.getByRole('button',{name:'Giữ hiện tại và đóng yêu cầu',exact:true}).click();
+  await expect(revisions.getByText('Không còn thay đổi chờ xử lý.',{exact:true})).toBeVisible();
+  expect(api.writes[0].body).toEqual({decision:'reject',reason:'Giữ nội dung hiện tại sau khi xem thay đổi.'});
+});
+
+test('an already applied request closes without another publication and keeps finished history collapsed on mobile',async({page})=>{
+  const api=await fixture(page);await page.setViewportSize({width:390,height:844});
+  await page.route('**/revisions/*/resolution',route=>route.fulfill({json:{ok:true,data:{current_snapshot:{},current_fingerprint:'b'.repeat(64),patch:{},has_changes:false,can_apply:true,message:''}}}));
+  await page.goto(`/admin/product-groups/${thirdId}?revision=${api.revisions[2].id}`);
+  const revisions=page.getByRole('region',{name:'Bản sửa sản phẩm'});
+  await revisions.getByRole('button',{name:'Xem và xử lý',exact:true}).click();
+  const dialog=page.getByRole('dialog');await expect(dialog).toContainText('Nội dung đề xuất đã có trên website.');
+  await expect(dialog.getByRole('button',{name:'Áp dụng phần còn thiếu',exact:true})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Đóng yêu cầu đã xong',exact:true}).click();
+  await expect(revisions.getByText('Không còn thay đổi chờ xử lý.',{exact:true})).toBeVisible();
+  const history=revisions.locator('details').filter({has:page.locator('summary').filter({hasText:'Lịch sử đã xử lý'})}).first();await expect(history).not.toHaveAttribute('open','');
+  expect(api.writes).toHaveLength(1);expect(api.writes[0].path).toMatch(/\/resolve$/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await mkdir(artifacts,{recursive:true});await page.screenshot({path:path.join(artifacts,'product-change-resolved-mobile.png'),fullPage:true});
+});
+
+test('a publication race explains that nothing was overwritten and offers a new comparison',async({page})=>{
+  const api=await fixture(page);
+  await page.route('**/revisions/*/resolve',route=>route.fulfill({status:409,json:{ok:false,error:{code:'PRODUCT_REVISION_STALE'}}}));
+  await page.goto(`/admin/product-groups/${thirdId}`);const revisions=page.getByRole('region',{name:'Bản sửa sản phẩm'});
+  await revisions.getByRole('button',{name:'Xem và xử lý',exact:true}).click();const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Áp dụng phần còn thiếu',exact:true}).click();
+  await expect(dialog.getByRole('alert')).toContainText('Nội dung vừa thay đổi.');
+  await dialog.getByRole('button',{name:'Đọc lại nội dung mới',exact:true}).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);expect(api.revisions[2].status).toBe('pending_review');
+  const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(axe.violations).toEqual([]);
+  await mkdir(artifacts,{recursive:true});await page.screenshot({path:path.join(artifacts,'product-change-current-comparison.png'),fullPage:true});
+});
+
+test('Information shows the manufacturer model and actual specifications with a direct editor',async({page})=>{
+  const api=await fixture(page,true,true);
+  await page.goto(`/admin/product-groups/${groupId}`);
+  const codes=page.locator('#product-group-variants');
+  await expect(codes.getByRole('heading',{name:'Mã sản phẩm và thông số kỹ thuật'})).toBeVisible();
+  await expect(codes).toContainText('Mã sản phẩm: SCUE2');
+  await expect(codes).toContainText('Dòng điện: 16 A');
+  await mkdir(artifacts,{recursive:true});await codes.screenshot({path:path.join(artifacts,'product-model-specifications.png')});
+  await codes.getByRole('button',{name:/Xem hoặc sửa biến thể/}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('Mã model',{exact:true})).toHaveValue('SCUE2');
+  const current=dialog.getByRole('group',{name:'Thông số Dòng điện',exact:true});
+  await expect(current.getByRole('textbox',{name:'Giá trị thông số',exact:true})).toHaveValue('16 A');
+  await current.getByRole('textbox',{name:'Giá trị thông số',exact:true}).fill('20 A');
+  expect(api.writes).toHaveLength(0);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:path.join(artifacts,'product-model-specifications-mobile.png')});
+});
+
+test('an empty product can add its first model and specifications from Information',async({page})=>{
+  const api=await fixture(page);
+  await page.goto(`/admin/product-groups/${groupId}`);
+  await expect(page.locator('#product-group-variants')).toContainText('Chưa có mã sản phẩm');
+  await page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Thêm mã sản phẩm',exact:true});
+  await dialog.getByLabel('Tên biến thể',{exact:true}).fill('Ổ cắm đôi');
+  await dialog.getByLabel('Mã model',{exact:true}).fill('SCUE2');
+  await dialog.getByRole('combobox',{name:'Tên thông số',exact:true}).fill('Dòng điện');
+  await dialog.getByPlaceholder('Giá trị',{exact:true}).fill('16 A');
+  await dialog.getByRole('button',{name:'Lưu mã sản phẩm',exact:true}).click();
+  await expect(dialog).toBeHidden();
+  expect(api.writes.find(call=>call.path==='/song-thanh/product-variants')?.body).toMatchObject({product_group_id:groupId,model_code:'SCUE2'});
+  expect(api.writes.find(call=>call.path.endsWith('/attributes'))?.body).toMatchObject({attribute_name:'Dòng điện',attribute_value:'16 A'});
+  await expect(page.locator('#product-group-variants')).toContainText('Mã sản phẩm: SCUE2');
+  expect(api.unexpected).toEqual([]);
+});
+
+test('unsaved product information remains intact while specifications are viewed',async({page})=>{
+  await fixture(page,true,true);await page.goto(`/admin/product-groups/${groupId}`);
+  await page.getByLabel('Tên sản phẩm',{exact:true}).fill('Tên chưa lưu');
+  await expect(page.getByText('Lưu thông tin đang sửa trước khi thay đổi mã sản phẩm hoặc thông số. Bạn vẫn có thể xem dữ liệu hiện tại.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true})).toHaveCount(0);
+  await page.locator('#product-group-variants').getByRole('button',{name:/Xem hoặc sửa biến thể/}).click();
+  await expect(page.getByRole('dialog').getByRole('group',{name:'Thông số Dòng điện',exact:true}).getByRole('textbox',{name:'Giá trị thông số',exact:true})).toBeDisabled();
+  await page.getByRole('dialog').getByRole('button',{name:'Đóng',exact:true}).first().click();
+  await expect(page.getByLabel('Tên sản phẩm',{exact:true})).toHaveValue('Tên chưa lưu');
 });

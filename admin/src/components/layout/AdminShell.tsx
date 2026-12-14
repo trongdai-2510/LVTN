@@ -6,6 +6,8 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { MobileNav } from './MobileNav';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import {WorkGuide} from '@/features/operations/WorkGuide';
+import {Suspense} from 'react';
 
 export function AdminShell({
   children
@@ -33,6 +35,7 @@ export function AdminShell({
         >
           <div className="mx-auto w-full max-w-[var(--content-width)]">
             <Breadcrumbs />
+            <Suspense fallback={null}><WorkGuide/></Suspense>
             {children}
           </div>
         </main>

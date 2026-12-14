@@ -1,4 +1,5 @@
 'use client';
+import {Pagination} from '@/components/data-table/Pagination';
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -376,7 +377,7 @@ export function ProductCategoryOverviewPage() {
                 </article>
               );
             })}
-            {treePageCount>1&&<nav aria-label="Trang cây danh mục" className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-sm text-muted-foreground">{treeNodes.length} danh mục chính · Trang {currentTreePage} / {treePageCount}</p><div className="flex gap-2"><Button type="button" variant="secondary" disabled={currentTreePage===1} onClick={()=>setTreePage(currentTreePage-1)}>Trang trước</Button><Button type="button" variant="secondary" disabled={currentTreePage===treePageCount} onClick={()=>setTreePage(currentTreePage+1)}>Trang sau</Button></div></nav>}
+            {treePageCount>1&&<nav aria-label="Trang cây danh mục"><Pagination page={currentTreePage} pageSize={8} total={treeNodes.length} onPageChange={setTreePage}/></nav>}
           </div>
         )}
       </Card>

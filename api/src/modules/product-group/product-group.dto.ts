@@ -33,6 +33,11 @@ export class ProductRevisionDecisionDto {
   @IsOptional() @IsString() @MaxLength(2000) reason?: string;
 }
 
+export class ProductRevisionResolutionDto {
+  @IsIn(['apply','keep']) decision!: 'apply'|'keep';
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expected_fingerprint!:string;
+}
+
 export class PendingProductRevisionsQueryDto {
   @IsOptional() @IsString() @MaxLength(120) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;

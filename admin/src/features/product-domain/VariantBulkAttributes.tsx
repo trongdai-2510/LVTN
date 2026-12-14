@@ -15,6 +15,7 @@ const labels:Record<State,string>={ready:'Chờ áp dụng',applied:'Đã sửa 
 const endpoint='/song-thanh/variant-attribute-bulk';
 
 export function VariantBulkAttributes({ids}:{ids:string[]}){
+  const [targetIds,setTargetIds]=useState<string[]>([]);
   const [open,setOpen]=useState(false),[name,setName]=useState(''),[value,setValue]=useState(''),[add,setAdd]=useState(false);
   const [job,setJob]=useState<Job|null>(null),[selected,setSelected]=useState<string[]>([]),[confirmed,setConfirmed]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null);
@@ -23,7 +24,7 @@ export function VariantBulkAttributes({ids}:{ids:string[]}){
   async function preview(){
     if(writing.current)return;writing.current=true;setBusy(true);setError(null);
     try{
-      const input={variant_ids:ids,attribute_name:name,attribute_value:value,add_if_missing:add},signature=JSON.stringify(input);
+      const input={variant_ids:targetIds,attribute_name:name,attribute_value:value,add_if_missing:add},signature=JSON.stringify(input);
       if(job||previewRequest.current?.signature!==signature)previewRequest.current={signature,key:crypto.randomUUID()};
       const next=await apiClient.post<Job>(`${endpoint}/preview`,{...input,request_key:previewRequest.current!.key});
       setJob(next);setSelected(next.rows.filter(row=>row.status==='ready').map(row=>row.variant_id));setConfirmed(false);
@@ -38,8 +39,8 @@ export function VariantBulkAttributes({ids}:{ids:string[]}){
     if(!job||writing.current)return;writing.current=true;setBusy(true);setError(null);
     try{setJob(await apiClient.get<Job>(`${endpoint}/${job.id}`));}catch(cause){setError(cause);}finally{writing.current=false;setBusy(false);}
   }
-  return <div className="border-t border-border bg-panel px-4 py-3">
-    <Button type="button" variant="secondary" onClick={()=>setOpen(true)}>Sửa một thuộc tính cho {ids.length} biến thể</Button>
+  return <div className={ids.length||open?'border-t border-border bg-panel px-4 py-3':undefined}>
+    {ids.length>0&&<Button type="button" variant="secondary" onClick={()=>{setTargetIds([...ids]);changed();setOpen(true);}}>Sửa một thuộc tính cho {ids.length} biến thể</Button>}
     <Modal open={open} title="Sửa thuộc tính kỹ thuật hàng loạt" panelClassName="max-w-5xl" closeDisabled={busy} onClose={()=>setOpen(false)}>
       <div className="min-w-0 space-y-4">
         <p className="text-sm text-muted-foreground">Chỉ sửa giá trị của đúng thuộc tính biến thể đã chọn. Giá, ảnh, model và trạng thái được giữ nguyên. Sản phẩm đã công bố sẽ gửi bản sửa chờ duyệt.</p>
@@ -49,8 +50,8 @@ export function VariantBulkAttributes({ids}:{ids:string[]}){
           <label className="min-w-0 text-sm font-medium">Giá trị mới, kèm đơn vị khi có<Input value={value} maxLength={4000} disabled={busy} placeholder="Ví dụ: 150 W" onChange={event=>{setValue(event.target.value);changed();}}/></label>
         </div>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={add} disabled={busy} onChange={event=>{setAdd(event.target.checked);changed();}}/>Thêm thuộc tính này vào biến thể còn thiếu. Ô trống không phải lệnh xóa.</label>
-        <Button type="button" variant="secondary" disabled={busy||!name.trim()||!value.trim()||ids.length>100} onClick={()=>void preview()}>{busy?'Đang xử lý...':job?'Tạo bản xem trước mới':'Xem trước từng biến thể'}</Button>
-        {ids.length>100&&<p role="alert">Mỗi lượt tối đa 100 biến thể; hãy giảm số dòng đã chọn.</p>}
+        <Button type="button" variant="secondary" disabled={busy||!name.trim()||!value.trim()||targetIds.length>100} onClick={()=>void preview()}>{busy?'Đang xử lý...':job?'Tạo bản xem trước mới':'Xem trước từng biến thể'}</Button>
+        {targetIds.length>100&&<p role="alert">Mỗi lượt tối đa 100 biến thể; hãy giảm số dòng đã chọn.</p>}
         {job&&<>
           {job.mixed_scope&&<p role="status" className="rounded-md border border-warning p-3 text-sm">Các biến thể thuộc nhiều phạm vi danh mục/hãng. Hãy đối chiếu cách diễn giải và từng dòng trước khi áp dụng.</p>}
           <div role="status" aria-label="Kết quả cập nhật thuộc tính" className="flex flex-wrap gap-3 text-sm">{Object.entries(labels).map(([state,label])=><span key={state}>{label}: <strong>{job.counts[state as State]}</strong></span>)}</div>

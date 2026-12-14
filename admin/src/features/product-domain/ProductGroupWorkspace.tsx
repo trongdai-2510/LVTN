@@ -65,20 +65,22 @@ export function ProductGroupWorkspace(props:Parameters<typeof ProductGroupWorksp
 function ProductGroupWorkspaceContent({
   productGroup,
   activeSection,
-  onRelatedChange
+  onRelatedChange,
+  editingDisabled=false
 }: {
   productGroup: RecordMap;
   activeSection: ProductWorkspaceSection;
   onRelatedChange: () => Promise<void>;
+  editingDisabled?:boolean;
 }) {
   const productGroupId = String(productGroup.id ?? '');
   const permissions = usePermissions();
   const canReadVariant=permissions.includes(PERMISSIONS.productVariantRead);
   const canReadDocument=permissions.includes(PERMISSIONS.technicalDocumentRead);
-  const canCreateVariant = permissions.includes(PERMISSIONS.productVariantCreate);
-  const canUpdateVariant = permissions.includes(PERMISSIONS.productVariantUpdate);
-  const canArchiveVariant = permissions.includes(PERMISSIONS.productVariantArchive);
-  const canManageHighlightSpecs = permissions.includes(PERMISSIONS.productGroupUpdate);
+  const canCreateVariant = permissions.includes(PERMISSIONS.productVariantCreate)&&!editingDisabled;
+  const canUpdateVariant = permissions.includes(PERMISSIONS.productVariantUpdate)&&!editingDisabled;
+  const canArchiveVariant = permissions.includes(PERMISSIONS.productVariantArchive)&&!editingDisabled;
+  const canManageHighlightSpecs = permissions.includes(PERMISSIONS.productGroupUpdate)&&!editingDisabled;
   const canCreateDocument = permissions.includes(PERMISSIONS.technicalDocumentCreate);
   const canArchiveDocument = permissions.includes(PERMISSIONS.technicalDocumentArchive);
 
@@ -784,25 +786,26 @@ function ProductGroupWorkspaceContent({
     );
   }
 
-  if(activeSection==='variants'&&!canReadVariant)return <ErrorState message="Bạn không có quyền xem biến thể sản phẩm." context="module-load"/>;
+  if((activeSection==='variants'||activeSection==='main')&&!canReadVariant)return <ErrorState message="Bạn không có quyền xem mã sản phẩm và thông số." context="module-load"/>;
   if(activeSection==='documents'&&!canReadDocument)return <ErrorState message="Bạn không có quyền xem tài liệu kỹ thuật." context="module-load"/>;
 
   return (
     <div className="space-y-4" data-product-group-workspace="true">
+      {editingDisabled&&<p className="rounded-md border border-border bg-panel p-3 text-sm">Lưu thông tin đang sửa trước khi thay đổi mã sản phẩm hoặc thông số. Bạn vẫn có thể xem dữ liệu hiện tại.</p>}
       <FormFeedback successMessage={message} error={error} context="module-action" />
 
-      {activeSection === 'variants' ? (
+      {activeSection === 'variants'||activeSection==='main' ? (
         <>
           <section id="product-group-variants" className="rounded-sm border border-border bg-panel">
             <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <div>
-                <h2 className="text-base font-semibold text-text">Biến thể</h2>
-                {!loading ? <p className="mt-0.5 text-sm text-muted-foreground">{variants.length} cấu hình</p> : null}
+                <h2 className="text-base font-semibold text-text">Mã sản phẩm và thông số kỹ thuật</h2>
+                {!loading ? <p className="mt-1 text-sm text-muted-foreground">{variants.length} model · Chọn mã để xem hoặc nhập thông số riêng của từng model.</p> : null}
               </div>
               {canCreateVariant ? (
                 <Button type="button" size="sm" onClick={openCreateVariantModal}>
                   <Plus className="h-4 w-4" />
-                  Thêm biến thể
+                  Thêm mã sản phẩm
                 </Button>
               ) : null}
             </div>
@@ -813,8 +816,8 @@ function ProductGroupWorkspaceContent({
             ) : variants.length === 0 ? (
               <div className="p-4 sm:p-5">
                 <EmptyState
-                  title="Chưa có biến thể"
-                  description="Tạo ít nhất một cấu hình bán được cho sản phẩm."
+                  title="Chưa có mã sản phẩm"
+                  description="Thêm model đầu tiên, nhập mã của hãng và các thông số kỹ thuật trong cùng biểu mẫu."
                 />
               </div>
             ) : (
@@ -840,7 +843,7 @@ function ProductGroupWorkspaceContent({
 
           <Modal
         open={variantModal?.mode === 'create'}
-        title="Thêm biến thể"
+        title="Thêm mã sản phẩm"
         onClose={closeVariantModal}
         panelClassName="max-w-[960px]"
         bodyClassName="bg-[#f7f8fb] p-0"

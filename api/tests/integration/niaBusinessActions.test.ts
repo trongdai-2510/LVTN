@@ -7,6 +7,7 @@ import {createDatabaseConfig} from '../../src/config/database';
 import type {KnexService} from '../../src/db/knex.service';
 import {NiaActions} from '../../src/modules/nia/nia.actions';
 import {NiaPolicy} from '../../src/modules/nia/nia.policy';
+import {OperationsWork} from '../../src/modules/operations/operationsWork';
 import {ImportWorkspaceService} from '../../src/modules/import-workspace/import-workspace.service';
 import {ImportWorkspaceRepository} from '../../src/modules/import-workspace/import-workspace.repository';
 import {LogicUserReferenceRepository} from '../../src/common/users/logic-user-reference.repository';
@@ -76,6 +77,42 @@ test('NIA original business writes: selected Import fields, media links, content
       assert.equal(Number((await scope('media_ai_job').count('* as n').first())!.n),count);
       assert.equal((await actions.confirm(proposal.id,actor.id)).replayed,true);
     });
+    await isolated('an explicitly requested Super Admin action publishes through the original review service',async(scope,actions,conversation)=>{
+      await scope('product_group').where({id:group}).update({publish_status:'published',review_status:'approved',thumbnail_file_id:file.id});
+      await scope('product_variant').where({id:variant}).update({publish_status:'published',review_status:'approved'});
+      const proposal=await actions.prepare(conversation,actor.id,{resource:'variant',target_id:variant,operation:'attribute',value:{attribute_name:'Công suất',attribute_value:'150 W',add_if_missing:false}},randomUUID());
+      const result=await actions.executeRequested(proposal.id,actor.id,conversation);
+      assert.ok(['published','applied'].includes(String(result.state)));
+      assert.equal((await scope('variant_attribute').where({product_variant_id:variant,attribute_name:'Công suất'}).first()).attribute_value,'150 W');
+      if(result.revision_id)assert.equal((await scope('product_group_revision').where({id:result.revision_id}).first()).status,'published');
+      await actions.executeRequested(proposal.id,actor.id,conversation);
+      if(result.revision_id)assert.equal(Number((await scope('product_group_revision').where({id:result.revision_id}).count('* as n').first())!.n),1);
+    });
+    await isolated('Super Admin completes a requested published product description through a revision',async(scope,actions,conversation)=>{
+      await scope('product_group').where({id:group}).update({publish_status:'published',review_status:'approved',thumbnail_file_id:file.id});
+      const proposal=await actions.prepare(conversation,actor.id,{resource:'product',target_id:group,operation:'description',value:'QA verified replacement description'},randomUUID());
+      const result=await actions.executeRequested(proposal.id,actor.id,conversation);
+      assert.equal(result.state,'published');
+      assert.equal((await scope('product_group').where({id:group}).first()).short_description,'QA verified replacement description');
+    });
+    await isolated('a writer sends a requested product change to the Super Admin work queue',async(scope,_actions,_conversation)=>{
+      const writer=randomUUID(),role=randomUUID();
+      await scope('admin_role').insert({id:role,code:`qa_writer_${role}`,name:'QA writer',status:'active'});
+      const grants=await scope('admin_permission').whereIn('code',['ai.use','product_group.read','product_group.update','product_variant.read','product_variant.update']).select('id');
+      await scope('admin_role_permission').insert(grants.map(p=>({admin_role_id:role,admin_permission_id:p.id})));
+      await scope('admin_user').insert({id:writer,email:`${writer}@qa.invalid`,display_name:'QA writer',password_hash:'not-a-login',status:'active'});
+      await scope('admin_user_role').insert({admin_user_id:writer,admin_role_id:role});
+      const cx={db:scope}as unknown as KnexService,actions=new NiaActions(cx,new NiaPolicy(cx)),conversation=randomUUID();
+      await scope('nia_conversation').insert({id:conversation,owner_id:writer,title:'Làm giúp tôi'});
+      await scope('product_group').where({id:group}).update({publish_status:'published',review_status:'approved',thumbnail_file_id:file.id});
+      await scope('product_variant').where({id:variant}).update({publish_status:'published',review_status:'approved'});
+      const proposal=await actions.prepare(conversation,writer,{resource:'variant',target_id:variant,operation:'attribute',value:{attribute_name:'Công suất',attribute_value:'150 W',add_if_missing:false}},randomUUID());
+      const result=await actions.executeRequested(proposal.id,writer,conversation);
+      assert.equal(result.state,'pending_review');
+      assert.equal((await scope('variant_attribute').where({product_variant_id:variant,attribute_name:'Công suất'}).first()).attribute_value,'100 W');
+      const work=await new OperationsWork(cx).list(actor.id,{view:'available',source:'product_revision'});
+      assert.ok(work.items.some(item=>item.source_record_id===result.revision_id));
+    });
     await isolated('a media link for a published product returns pending review without publishing',async(scope,actions,conversation)=>{
       await scope('product_group').where({id:group}).update({publish_status:'published',review_status:'approved',thumbnail_file_id:file.id});
       const cx={db:scope} as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{} as LocalMediaAnalysis);
@@ -84,6 +121,33 @@ test('NIA original business writes: selected Import fields, media links, content
       const before=await scope('product_image').where({product_group_id:group}).orderBy('id');
       const result=await actions.confirm(proposal.id,actor.id);assert.equal(result.result?.state,'pending_review');
       assert.deepEqual(await scope('product_image').where({product_group_id:group}).orderBy('id'),before);
+    });
+    await isolated('automatic media execution refuses a similar model before writing business data',async(scope,actions,conversation)=>{
+      await scope('product_variant').where({id:variant}).update({model_code:`QA-${variant}-SCUE2`});
+      await scope('file_metadata').where({id:file.id}).update({original_filename:`01_QA-${variant}-SCU.webp`});
+      const cx={db:scope} as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{} as LocalMediaAnalysis);
+      const intake=await media.createBatch({batch_name:'QA ambiguous image'},actor),added=await media.addItem(intake.batch.id,{file_id:file.id},actor);assert.ok(added.item);
+      const proposal=await actions.prepare(conversation,actor.id,{resource:'media',target_id:added.item.id,operation:'link',value:{batch_id:intake.batch.id,product_group_id:group,product_variant_id:variant,kind:'image'}},randomUUID());
+      const images=await scope('product_image').where({product_group_id:group});
+      await assert.rejects(actions.executeRequested(proposal.id,actor.id,conversation),{code:'NIA_MEDIA_TARGET_UNVERIFIED'});
+      assert.deepEqual(await scope('product_image').where({product_group_id:group}),images);
+      assert.equal((await scope('media_intake_item').where({id:added.item.id}).first()).decision,null);
+    });
+    await isolated('Super Admin publishes a requested media link and repairs retained legacy file usage',async(scope,actions,conversation)=>{
+      await scope('product_group').where({id:group}).update({publish_status:'published',review_status:'approved',thumbnail_file_id:file.id});
+      const legacy=randomUUID(),legacyFile=randomUUID();
+      await scope('file_metadata').insert({id:legacyFile,original_filename:'legacy.webp',stored_path:`qa-nia/${legacyFile}.webp`,file_size:0,mime_type:'image/webp',storage_location:'other',purpose:'product_image'});
+      await scope('product_image').insert({id:legacy,product_group_id:group,product_variant_id:variant,file_id:legacyFile,sort_order:0});
+      await scope('product_variant').where({id:variant}).update({model_code:'QA-IMAGE-100'});
+      await scope('file_metadata').where({id:file.id}).update({original_filename:'01_QA-IMAGE-100.webp'});
+      const cx={db:scope} as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{} as LocalMediaAnalysis);
+      const intake=await media.createBatch({batch_name:'QA requested image'},actor),added=await media.addItem(intake.batch.id,{file_id:file.id},actor);assert.ok(added.item);
+      const proposal=await actions.prepare(conversation,actor.id,{resource:'media',target_id:added.item.id,operation:'link',value:{batch_id:intake.batch.id,product_group_id:group,product_variant_id:variant,kind:'image'}},randomUUID());
+      const result=await actions.executeRequested(proposal.id,actor.id,conversation);
+      assert.equal(result.state,'published');
+      assert.equal((await scope('product_group_revision').where({id:result.revision_id}).first()).status,'published');
+      assert.ok(await scope('file_usage').where({entity_type:'product_image',entity_id:legacy,file_id:legacyFile}).whereNull('deleted_at').first());
+      assert.equal((await scope('product_image').where({id:legacy}).first()).product_variant_id,variant);
     });
     await isolated('content saves an unpublished draft and never publishes it',async(scope,actions,conversation)=>{
       const cx={db:scope} as unknown as KnexService,contents=new PageContentService(new PageContentRepository(cx),new LogicUserReferenceRepository(cx));

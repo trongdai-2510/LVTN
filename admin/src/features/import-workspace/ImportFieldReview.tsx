@@ -1,4 +1,5 @@
 'use client';
+import {Pagination} from '@/components/data-table/Pagination';
 
 import {useEffect,useRef,useState} from 'react';
 import {Card} from '@/components/ui/Card';
@@ -41,7 +42,7 @@ export function ImportFieldReview({base,canReview,disabled,acquire,release,onRea
           <ol className="divide-y divide-border">{preview.fields.filter(field=>field.state==='changed'||field.state==='conflicted').map(field=><FieldRow key={field.key} field={field} checked={selected.includes(field.key)} pending={pending} onToggle={()=>setSelected(current=>current.includes(field.key)?current.filter(key=>key!==field.key):[...current,field.key])}/>)}</ol>
           {preview.fields.some(field=>!['changed','conflicted'].includes(field.state))&&<details className="border-t border-border"><summary className="cursor-pointer px-4 py-3 text-sm font-medium">{preview.fields.filter(field=>!['changed','conflicted'].includes(field.state)).length} trường giữ nguyên trên trang này · Model và ô trống</summary><ol className="divide-y divide-border border-t border-border">{preview.fields.filter(field=>!['changed','conflicted'].includes(field.state)).map(field=><FieldRow key={field.key} field={field} checked={false} pending={pending} onToggle={()=>{}}/>)}</ol></details>}
         </div>
-        {preview.pagination.total>preview.pagination.page_size&&<nav aria-label="Trang đối chiếu trường" className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>Trang {preview.pagination.page} / {Math.ceil(preview.pagination.total/preview.pagination.page_size)}</span><div className="flex gap-2"><Button type="button" variant="secondary" disabled={pending||preview.pagination.page<=1} onClick={()=>void read(preview.pagination.page-1)}>Trang trước</Button><Button type="button" variant="secondary" disabled={pending||preview.pagination.page*preview.pagination.page_size>=preview.pagination.total} onClick={()=>void read(preview.pagination.page+1)}>Trang sau</Button></div></nav>}
+        {preview.pagination.total>preview.pagination.page_size&&<nav aria-label="Trang đối chiếu trường"><Pagination page={preview.pagination.page} pageSize={preview.pagination.page_size} total={preview.pagination.total} onPageChange={next=>void read(next)} disabled={pending}/></nav>}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><div className="min-w-0 text-sm text-muted-foreground"><p>Sản phẩm đang công bố sẽ tạo bản sửa chờ duyệt.</p><p className="mt-1">Bản đối chiếu có hiệu lực đến {new Date(preview.expires_at).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}.</p></div><Button type="button" disabled={pending||!canReview||preview.status==='reviewed'&&!dirty} onClick={()=>void review()}>{busy?'Đang lưu lựa chọn…':selected.length?`Duyệt ${selected.length} trường đã chọn`:'Duyệt giữ nguyên dữ liệu hiện có'}</Button></div>
       </>}
     </div>

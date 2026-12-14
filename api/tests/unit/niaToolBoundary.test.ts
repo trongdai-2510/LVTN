@@ -11,6 +11,8 @@ import { catalogSearchResult, requestSearchResult, NiaTools } from '../../src/mo
 // boundary; business services and PostgreSQL correctness are tested separately
 // in integration/nia.test.ts and the browser suite, never inferred from stubs.
 const contract: Array<[string, string[]]> = [
+  ['operations_work',['contact.read']],
+  ['operations_work_detail',['contact.read']],
   ['import_pending_groups',['import.read']],['import_pending_variants',['import.read']],
   ['import_field_preview',['import.read','product_group.read','product_variant.read']],
   ['import_prepare_conflict',['import.read','import.conflict_resolve']],
@@ -35,13 +37,16 @@ const contract: Array<[string, string[]]> = [
   ['media_batch', ['file.read', 'product_group.read', 'product_variant.read']],
   ['media_prepare_analysis', ['file.read', 'product_group.read', 'product_variant.read']],
   ['content_get_draft', ['page_content.read']], ['knowledge_search', ['page_content.read']],
-  ['project_search', ['project.read']], ['service_search', ['service.read']],
+  ['project_search', ['project.read']], ['project_detail', ['project.read']], ['service_search', ['service.read']], ['service_detail', ['service.read']],
   ['dashboard_metrics', ['dashboard.read']], ['audit_search', ['audit_log.read']], ['audit_detail', ['audit_log.read']],
   ['prepare_action', ['quote.read', 'quote.update_status']]
 ];
 const all = [...new Set(['ai.use', ...contract.flatMap(([, permissions]) => permissions)])];
 const id = '91000000-0000-4000-8000-000000000001';
 function argsFor(name: string): Record<string, unknown> {
+  if(name==='action_apply')return{id,request_quote:'Làm giúp tôi'};
+  if(name==='operations_work')return{view:'mine',page:1};
+  if(name==='operations_work_detail')return{id,q:'contact'};
   if(name==='import_prepare_conflict')return{conflict_id:id,decision:'keep_existing',note:'QA'};
   if(name==='import_prepare_apply')return{batch_id:id,preview_id:id,expected_version:1,selected_keys:[]};
   if(name==='media_prepare_link')return{item_id:id,batch_id:id,product_group_id:id,product_variant_id:null,kind:'image'};
@@ -69,7 +74,7 @@ function harness(permissions: string[], status: CurrentUser['status'] = 'active'
 
 test('every registered NIA business tool is covered by an explicit permission contract', () => {
   const setup = harness(all);
-  assert.deepEqual(setup.tools.catalog(setup.actor).map((tool) => tool.name).sort(), [...contract.map(([name]) => name), 'navigation_find', 'permission_explain'].sort());
+  assert.deepEqual(setup.tools.catalog(setup.actor).map((tool) => tool.name).sort(), [...contract.map(([name]) => name), 'action_apply','navigation_find', 'permission_explain'].sort());
 });
 
 test('search tools ask for keywords without encouraging invented record IDs', () => {
@@ -82,6 +87,16 @@ test('search tools ask for keywords without encouraging invented record IDs', ()
   }
   const detail = catalog.find((tool) => tool.name === 'product_detail')!.parameters as { properties: Record<string, unknown> };
   assert.ok(detail.properties.id);
+  setup.assertUntouched();
+});
+
+test('resolving old changes is available only to Super Admin and cannot run as a direct tool read',async()=>{
+  const setup=harness(all);
+  assert.ok(!setup.tools.catalog(setup.actor).some(tool=>tool.name==='product_revision_resolve'));
+  setup.actor.roles=['super_admin'];
+  const tool=setup.tools.catalog(setup.actor).find(tool=>tool.name==='product_revision_resolve');assert.ok(tool);
+  const schema=tool.parameters as {properties:{decision:{enum:string[]}}};assert.deepEqual(schema.properties.decision.enum,['apply']);
+  await assert.rejects(setup.tools.execute('product_revision_resolve',{product_group_id:id,revision_id:id,decision:'apply',expected_fingerprint:'a'.repeat(64),request_quote:'Làm giúp tôi'},id,id),{code:'NIA_ACTION_INVALID'});
   setup.assertUntouched();
 });
 

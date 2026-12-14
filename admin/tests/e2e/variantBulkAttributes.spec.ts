@@ -6,6 +6,22 @@ import {getQaAuth,loginQaActor,type QaAuth} from './qaAuth';
 
 const api=process.env.API_BASE_URL!;
 function stored(auth:QaAuth){return{accessToken:auth.access_token,refreshToken:auth.refresh_token,user:auth.user,roles:auth.roles,permissions:auth.permissions};}
+
+test('product Information adds its first manufacturer model and specifications through the real form',async({page,request})=>{
+  const admin=await getQaAuth(request,api),headers={Authorization:`Bearer ${admin.access_token}`},token=randomUUID();
+  const source=(await(await request.get(`${api}/public/product-groups?page_size=1`)).json()).data.items[0];
+  const original=(await(await request.get(`${api}/public/product-groups/${source.slug}`)).json()).data.product_group;
+  const response=await request.post(`${api}/song-thanh/product-groups`,{headers,data:{name:`QA Information ${token}`,slug:`qa-info-${token}`,category_id:original.category_id,brand_id:original.brand_id}});
+  expect(response.ok()).toBeTruthy();const group=(await response.json()).data.product_group,code=`INFO-${token}`;
+  await page.addInitScript(auth=>sessionStorage.setItem('song-thanh-admin-auth',JSON.stringify(auth)),stored(admin));await page.goto(`/admin/product-groups/${group.id}`);
+  await expect(page.locator('#product-group-variants')).toContainText('Chưa có mã sản phẩm');
+  await page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Thêm mã sản phẩm',exact:true});
+  await dialog.getByLabel('Tên biến thể',{exact:true}).fill('Model thử thông số');await dialog.getByLabel('Mã model',{exact:true}).fill(code);
+  await dialog.getByRole('combobox',{name:'Tên thông số',exact:true}).fill('Công suất');await dialog.getByPlaceholder('Giá trị',{exact:true}).fill('100 W');await dialog.getByRole('button',{name:'Lưu mã sản phẩm',exact:true}).click();
+  await expect(dialog).toBeHidden();await expect(page.locator('#product-group-variants')).toContainText(code);await expect(page.locator('#product-group-variants')).toContainText('Công suất: 100 W');
+  const models=(await(await request.get(`${api}/song-thanh/product-variants?product_group_id=${group.id}&include_attributes=true`,{headers})).json()).data.items;
+  expect(models).toHaveLength(1);expect(models[0].model_code).toBe(code);expect(models[0].attributes).toContainEqual(expect.objectContaining({attribute_name:'Công suất',attribute_value:'100 W'}));
+});
 async function fixture(request:APIRequestContext,count=15,nia=false){
   const admin=await getQaAuth(request,api),headers={Authorization:`Bearer ${admin.access_token}`},token=randomUUID();
   const source=(await(await request.get(`${api}/public/product-groups?page_size=1`)).json()).data.items[0];
@@ -47,7 +63,7 @@ test('B5-03 bulk UI previews 15 models, changes only the chosen field through re
   const reviewerContext=await browser.newContext({baseURL:process.env.ADMIN_BASE_URL});
   try{
     await reviewerContext.addInitScript(auth=>sessionStorage.setItem('song-thanh-admin-auth',JSON.stringify(auth)),stored(admin));const reviewer=await reviewerContext.newPage();await reviewer.goto(`/admin/product-groups/${group.id}`);
-    const pending=reviewer.getByRole('region',{name:'Bản sửa sản phẩm',exact:true}).locator('details').filter({hasText:variants[0].model});await expect(pending.getByText('150 W',{exact:true})).toBeVisible();await pending.getByRole('button',{name:'Đưa thay đổi lên website',exact:true}).click();await reviewer.getByRole('button',{name:'Xác nhận công bố bản sửa',exact:true}).click();await expect.poll(powers).toEqual(['150 W','100 W']);
+    const pending=reviewer.getByRole('region',{name:'Bản sửa sản phẩm',exact:true}).getByRole('article',{name:'Thay đổi cần xử lý',exact:true}).filter({hasText:variants[0].model});await expect(pending.getByText('150 W',{exact:true})).toBeVisible();await pending.getByRole('button',{name:'Áp dụng lên website',exact:true}).click();await reviewer.getByRole('button',{name:'Áp dụng thay đổi',exact:true}).click();await expect.poll(powers).toEqual(['150 W','100 W']);
     await modal.getByRole('button',{name:'Tải kết quả hiện tại',exact:true}).click();await expect(modal.getByRole('article',{name:`Biến thể ${variants[0].model}`,exact:true})).toContainText('đã công bố');
     for(const original of [variants[0],variants[14]]){const response=await request.get(`${api}/song-thanh/product-variants/${original.id}`,{headers});const current=(await response.json()).data.product_variant;expect(current.model_code).toBe(original.model);expect(current.sku).toBe(original.sku);const attributes=(await(await request.get(`${api}/song-thanh/product-variants/${original.id}/attributes`,{headers})).json()).data.items;expect(attributes.find((row:{attribute_name:string})=>row.attribute_name==='Power Factor').attribute_value).toBe('0.95');}
   }finally{await reviewerContext.close();}
@@ -116,13 +132,13 @@ test('NIA variant preview confirms one attribute through review and reloads the 
   expect((await attributes()).find(row=>row.attribute_name==='Công suất')?.attribute_value).toBe('100 W');
   const confirming=page.waitForResponse(response=>response.request().method()==='POST'&&/\/nia\/actions\/[^/]+\/confirm$/.test(response.url()));
   await proposal.getByRole('button',{name:'Xác nhận thay đổi',exact:true}).click();const response=await confirming;expect(response.ok()).toBeTruthy();const outcome=(await response.json()).data.result;expect(outcome.state).toBe('pending_review');expect(outcome.product_group_id).toBe(group.id);
-  await expect(proposal.getByRole('link',{name:'Xem sản phẩm',exact:true})).toHaveAttribute('href',`/admin/product-groups/${group.id}`);
+  await expect(proposal.getByRole('link',{name:'Xem bản sửa',exact:true})).toHaveAttribute('href',`/admin/product-groups/${group.id}?revision=${outcome.revision_id}`);
   expect((await attributes()).find(row=>row.attribute_name==='Công suất')?.attribute_value).toBe('100 W');
   expect((await request.post(`${api}/song-thanh/product-groups/${group.id}/revisions/${outcome.revision_id}/decision`,{headers:editorHeaders,data:{decision:'publish'}})).status()).toBe(403);
   const reviewerContext=await browser.newContext({baseURL:process.env.ADMIN_BASE_URL});
   try{
     await reviewerContext.addInitScript(auth=>sessionStorage.setItem('song-thanh-admin-auth',JSON.stringify(auth)),stored(admin));const reviewer=await reviewerContext.newPage();await reviewer.goto(`/admin/product-groups/${group.id}?revision=${outcome.revision_id}`);
-    const revision=reviewer.getByRole('region',{name:'Bản sửa sản phẩm',exact:true}).locator('details').filter({hasText:variant.model});await revision.getByRole('button',{name:'Đưa thay đổi lên website',exact:true}).click();await reviewer.getByRole('button',{name:'Xác nhận công bố bản sửa',exact:true}).click();
+    const revision=reviewer.getByRole('region',{name:'Bản sửa sản phẩm',exact:true}).getByRole('article',{name:'Thay đổi cần xử lý',exact:true}).filter({hasText:variant.model});await revision.getByRole('button',{name:'Áp dụng lên website',exact:true}).click();await reviewer.getByRole('button',{name:'Áp dụng thay đổi',exact:true}).click();
     await expect.poll(async()=>(await attributes()).find(row=>row.attribute_name==='Công suất')?.attribute_value).toBe('150 W');
     await page.reload();await expect(page.getByRole('article',{name:'Đề xuất thay đổi',exact:true})).toContainText('Bản sửa đã được công bố.');
     const saved=(await(await request.get(`${api}/song-thanh/product-variants/${variant.id}`,{headers})).json()).data.product_variant;expect(saved.sku).toBe(variant.sku);expect(saved.model_code).toBe(variant.model);expect((await attributes()).find(row=>row.attribute_name==='Power Factor')?.attribute_value).toBe('0.95');

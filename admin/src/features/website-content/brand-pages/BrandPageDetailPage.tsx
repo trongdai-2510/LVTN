@@ -1,4 +1,5 @@
 'use client';
+import {Pagination} from '@/components/data-table/Pagination';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -10,8 +11,6 @@ import {
   Boxes,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   ExternalLink,
   FileCheck2,
@@ -1045,17 +1044,7 @@ export function BrandPageDetailPage({ id, initialBrandId }: { id: string; initia
                       </div>
                     )}
                     {productBrowser.total > 0 ? (
-                      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                        <span>Trang {productBrowser.page}/{productBrowser.pageCount} - {productBrowser.total} sản phẩm</span>
-                        <div className="flex gap-1">
-                          <Button type="button" variant="secondary" size="icon" aria-label="Trang trước" disabled={productBrowser.loading || productBrowser.page <= 1} onClick={() => setProductPage((page) => Math.max(1, page - 1))}>
-                            <ChevronLeft className="h-4 w-4" />
-                          </Button>
-                          <Button type="button" variant="secondary" size="icon" aria-label="Trang sau" disabled={productBrowser.loading || productBrowser.page >= productBrowser.pageCount} onClick={() => setProductPage((page) => page + 1)}>
-                            <ChevronRight className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
+                      <Pagination page={productBrowser.page} pageSize={PRODUCT_BROWSER_PAGE_SIZE} total={productBrowser.total} onPageChange={setProductPage} disabled={productBrowser.loading}/>
                     ) : null}
                   </div>
                 </div>

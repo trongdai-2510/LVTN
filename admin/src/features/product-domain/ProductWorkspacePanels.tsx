@@ -93,7 +93,7 @@ export function VariantCreatePanel({
             <Plus className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-text">Tạo biến thể cho sản phẩm</div>
+            <div className="text-sm font-semibold text-text">Mã sản phẩm và thông số kỹ thuật</div>
             <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">
               Đây là cấu hình bán được cụ thể; tên sản phẩm, danh mục và nội dung chung vẫn được giữ nguyên.
             </p>
@@ -129,7 +129,7 @@ export function VariantCreatePanel({
         </Button>
         <Button type="button" disabled={saving} onClick={onCreate}>
           <Plus className="h-4 w-4" />
-          Thêm biến thể
+          Lưu mã sản phẩm
         </Button>
       </div>
     </div>
@@ -151,6 +151,7 @@ export function VariantSummaryCard({
 }) {
   const hasVariantDescription = Boolean(draft.detailed_description.trim());
   const hasVariantImage = Boolean(draft.image_file_id.trim());
+  const specifications = Array.isArray(variant.attributes) ? variant.attributes as RecordMap[] : [];
 
   return (
     <button
@@ -166,7 +167,7 @@ export function VariantSummaryCard({
           <Badge tone={statusTone(variant.status)}>{formatStatusLabel(variant.status)}</Badge>
         </span>
         <span className="mt-1 block break-all text-sm text-muted-foreground">
-          {variantCodeSummary(variant) ?? 'Chưa có mã model hoặc mã ngoài'} ·{' '}
+          <strong className="font-semibold text-text">Mã sản phẩm: {variant.model_code?String(variant.model_code):'Chưa nhập mã model'}</strong> ·{' '}
           {variant.public_price_mode === 'public_price'
               ? formatCurrency(variant.public_price_amount)
               : 'Liên hệ để báo giá'}
@@ -177,6 +178,8 @@ export function VariantSummaryCard({
           {hasVariantImage ? <span>Ảnh riêng</span> : null}
           {hasVariantDescription ? <span>Mô tả riêng</span> : null}
         </span>
+        <span className="mt-2 inline-flex min-h-8 items-center text-xs font-medium text-primary underline">Xem mã và nhập thông số</span>
+        {specifications.length>0&&<span className="mt-2 grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">{specifications.slice(0,4).map((spec,index)=><span key={index} className="break-words"><span className="font-medium text-text">{String(spec.attribute_name)}:</span> {String(spec.attribute_value)}</span>)}{specifications.length>4&&<span>Còn {specifications.length-4} thông số · Mở để xem đầy đủ</span>}</span>}
       </span>
       <span aria-hidden="true" className="mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors group-hover:bg-primary/10 group-hover:text-primary sm:mt-0">
         <ChevronRight className="h-4 w-4" />
@@ -336,21 +339,6 @@ export function VariantEditorPanel({
           )}
         </VariantModalSection>
 
-        <VariantHighlightWorkspace
-          highlightSpecs={highlightSpecs}
-          highlightDrafts={highlightDrafts}
-          newHighlight={newHighlight}
-          canManage={canManageHighlights}
-          savingKey={savingKey}
-          onHighlightDraftChange={onHighlightDraftChange}
-          onNewHighlightChange={onNewHighlightChange}
-          onCreateManualHighlight={onCreateManualHighlight}
-          onApplySuggestions={onApplyHighlightSuggestions}
-          onUpdateHighlight={onUpdateHighlight}
-          onArchiveHighlight={onArchiveHighlight}
-          onMoveHighlight={onMoveHighlight}
-        />
-
         <VariantModalSection
           eyebrow="Thông số"
           title={`Thông số biến thể (${attributes.length})`}
@@ -433,6 +421,21 @@ export function VariantEditorPanel({
             </div>
           ) : null}
         </VariantModalSection>
+        <VariantHighlightWorkspace
+          highlightSpecs={highlightSpecs}
+          highlightDrafts={highlightDrafts}
+          newHighlight={newHighlight}
+          canManage={canManageHighlights}
+          savingKey={savingKey}
+          onHighlightDraftChange={onHighlightDraftChange}
+          onNewHighlightChange={onNewHighlightChange}
+          onCreateManualHighlight={onCreateManualHighlight}
+          onApplySuggestions={onApplyHighlightSuggestions}
+          onUpdateHighlight={onUpdateHighlight}
+          onArchiveHighlight={onArchiveHighlight}
+          onMoveHighlight={onMoveHighlight}
+        />
+
         <TechnicalFactsPanel variantId={variantId} refreshKey={JSON.stringify([variant.updated_at, attributes])} />
       </div>
 

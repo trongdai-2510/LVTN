@@ -1,5 +1,6 @@
 import { lockEffectiveActors } from '../../common/permissions/effective-access';
 import { Injectable } from '@nestjs/common';
+import { mediaLinkMatchesModel } from './nia.media-link';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { KnexService } from '../../db/knex.service';
@@ -27,6 +28,8 @@ import { ImportWorkspaceService } from '../import-workspace/import-workspace.ser
 import { ImportWorkspaceRepository } from '../import-workspace/import-workspace.repository';
 import { PageContentService } from '../page-content/page-content.service';
 import { PageContentRepository } from '../page-content/page-content.repository';
+import {ProductRevisionService} from '../product-group/productRevision.service';
+import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
 export interface MediaLink { batch_id: string; product_group_id: string; product_variant_id: string | null; kind: 'image' | 'document' }
 export interface ImportAction { decision?: string; note?: string; preview_id?: string; expected_version?: number; selected_keys?: string[] }
 export interface ActionSpec {
@@ -92,6 +95,33 @@ export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permission
 export class NiaActions {
   constructor(private readonly connection: KnexService, private readonly policy: NiaPolicy) {}
 
+  async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal}) {
+    return this.connection.db.transaction(async trx=>{
+      guard?.signal.throwIfAborted();
+      if(guard&&!await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('id'))throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
+      const connection={db:trx}as unknown as KnexService,actions=new NiaActions(connection,new NiaPolicy(connection));
+      await actions.conversation(trx,conversationId,actorId);
+      const proposal=await trx<Proposal>('nia_action_proposal').where({id:uuid(id),actor_id:actorId,conversation_id:conversationId}).first();
+      if(!proposal)throw aiError('NOT_FOUND','Không tìm thấy thay đổi trong công việc đang xử lý.',404);
+      if(proposal.status==='pending'&&proposal.spec.resource==='media'&&proposal.spec.operation==='link'&&!mediaLinkMatchesModel(proposal.preview))throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Mã trên tên tệp hoặc nguồn phân tích chưa khớp đầy đủ model đích. Chưa tự gán; cần người dùng xác định đúng model cho tệp này.',409);
+      const confirmed=await actions.confirm(id,actorId);
+      const result=confirmed.result as {revision_id?:string;product_group_id?:string;state?:string};
+      const actor=await actions.policy.actor(actorId,trx);
+      if(result?.revision_id&&hasPrivilegedWorkflowAuthority(actor)) {
+        const revision=await trx('product_group_revision').where({id:result.revision_id}).first('product_group_id','status');
+        if(!revision)throw aiError('NOT_FOUND','Không tìm thấy bản sửa vừa tạo.',404);
+        if(revision.status==='pending_review')await new ProductRevisionService(connection).decide(revision.product_group_id,result.revision_id,actorId,'publish');
+        else if(revision.status!=='published')throw aiError('NIA_STALE_PROPOSAL','Bản sửa không còn ở trạng thái có thể công bố.',409);
+        const published={...result,state:'published',review_status:'published',product_group_id:revision.product_group_id};
+        guard?.signal.throwIfAborted();
+        return {proposal_id:id,...published,required_permissions:proposal.required_permissions};
+      }
+      guard?.signal.throwIfAborted();
+      return {proposal_id:id,...result,required_permissions:proposal.required_permissions,
+        ...(result?.revision_id?{next_step:'Đã gửi bản sửa chờ Super Admin duyệt. Bản đang công bố chưa đổi.'}:{})};
+    });
+  }
+
   async prepare(conversationId: string, actorId: string, raw: ActionSpec, requestKey: string): Promise<Proposal> {
     conversationId = uuid(conversationId);
     requestKey = uuid(requestKey);
@@ -139,7 +169,7 @@ export class NiaActions {
       if (!proposal) throw aiError('NOT_FOUND', 'Không tìm thấy đề xuất của bạn.', 404);
       requirePermissions(user, proposal.required_permissions);
       await this.conversation(trx, proposal.conversation_id, actorId);
-      if (proposal.status === 'completed') return { id, status: 'completed', replayed: true };
+      if (proposal.status === 'completed') return { id, status: 'completed', result:proposal.result as {state?:string;revision_id?:string;product_group_id?:string}, replayed: true };
       if (proposal.status !== 'pending' || new Date(proposal.expires_at).getTime() <= Date.now()) throw aiError('NIA_PROPOSAL_EXPIRED', 'Đề xuất đã hủy hoặc hết hạn.', 409);
       const action = normalizeAction(proposal.spec);
       const target = action.spec.resource==='variant'?await readVariantAttributeTarget(trx,actorId,proposal.preview):await this.target(trx, action, user);

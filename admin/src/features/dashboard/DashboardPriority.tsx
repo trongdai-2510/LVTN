@@ -4,13 +4,15 @@ import {Button} from '@/components/ui/Button';
 import {ErrorMessagePanel} from '@/components/ui/ErrorMessagePanel';
 import {sourceLabels} from '@/features/operations/operations.types';
 import {useWorkOverview} from '@/features/operations/useWorkOverview';
-import {workAction,workNextStep} from '@/features/operations/workGuidance';
+import {askNiaForWork,workAction,workHref,workNextStep} from '@/features/operations/workGuidance';
+import {useAuthState} from '@/features/auth/useAuthState';
 import {formatDate} from '@/lib/formatters';
 import {ArrowRight,CheckCircle2,RefreshCw} from '@/components/icons';
 import styles from './dashboard.module.css';
 
 const metrics=[{view:'mine',label:'Việc của tôi'},{view:'available',label:'Chờ tiếp nhận'},{view:'blocked',label:'Cần chú ý'},{view:'due',label:'Đến hạn trong 24 giờ'}]as const;
 export function DashboardPriority({refreshKey=0}:{refreshKey?:number}){
+  const auth=useAuthState();
   const{data,error,loading,reload,allowed}=useWorkOverview(refreshKey);
   if(!allowed)return null;
   return <section aria-label="Việc cần ưu tiên" aria-busy={loading} className={styles.priority}>
@@ -20,8 +22,8 @@ export function DashboardPriority({refreshKey=0}:{refreshKey?:number}){
     {Boolean(error)&&<div className={styles.priorityError}><ErrorMessagePanel error={error} compact revealOnMount={false}/></div>}
     <div className={styles.taskList}>{data&&(data.attention.length?<ul>{data.attention.map((item,index)=><li key={item.source_module+item.source_record_id}>
       <span className={styles.taskNumber}>{String(index+1).padStart(2,'0')}</span>
-      <div className={styles.taskDescription}><span>{sourceLabels[item.source_module]}</span><h3><Link href={item.route}>{item.title}</Link></h3><p>{item.blocker_reason||workNextStep(item.source_module)}</p>{item.due_at&&<time dateTime={item.due_at}>{item.due_at<data.as_of?'Quá hạn':'Thời hạn'}: {formatDate(item.due_at)}</time>}</div>
-      <Link href={item.route} className={styles.taskAction}>{workAction(item.source_module,item.blocker_reason)}<ArrowRight size={16}/></Link>
+      <div className={styles.taskDescription}><span>{sourceLabels[item.source_module]}</span><h3><Link href={workHref(item)}>{item.title}</Link></h3><p>{item.blocker_reason||workNextStep(item.source_module)}</p>{item.due_at&&<time dateTime={item.due_at}>{item.due_at<data.as_of?'Quá hạn':'Thời hạn'}: {formatDate(item.due_at)}</time>}</div>
+      <div className={styles.taskAction}><Link href={workHref(item)}>{workAction(item.source_module,item.blocker_reason)}<ArrowRight size={16}/></Link>{auth.permissions.includes('ai.use')&&<button type="button" onClick={()=>askNiaForWork(item)}>Nhờ NIA hỗ trợ</button>}</div>
     </li>)}</ul>:<div className={styles.priorityEmpty}><CheckCircle2 size={24}/><p>Không có việc cần chú ý lúc này.</p><Link href="/work?view=mine">Xem việc của tôi</Link></div>)}</div>
     <footer className={styles.taskFooter}><Link href="/work">Xem toàn bộ công việc<ArrowRight size={16}/></Link></footer>
   </section>;

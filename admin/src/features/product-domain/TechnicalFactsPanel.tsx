@@ -1,4 +1,5 @@
 'use client';
+import {Pagination} from '@/components/data-table/Pagination';
 
 import { useEffect, useState } from 'react';
 import { useAuthState } from '@/features/auth/useAuthState';
@@ -52,7 +53,7 @@ function FactsContent({ variantId, refreshKey, canWrite, canReview, canReviewRul
         <label className="block max-w-sm text-sm">Lọc tình trạng nguồn<Select value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); }}><option value="all">Tất cả nguồn</option><option value="pending">Cần kiểm chứng</option><option value="verified">Đã xác minh</option><option value="conflict">Xung đột</option><option value="rejected">Đã loại nguồn</option></Select></label>
         {!facts.length && <p className="text-sm text-muted-foreground">Chưa có nguồn phù hợp bộ lọc. Thêm hoặc chỉnh dữ liệu trong phần thông số biến thể rồi đọc lại.</p>}
         <div className="space-y-3">{facts.slice((currentPage - 1) * 20, currentPage * 20).map((fact) => <TechnicalFactRow key={`${fact.source.kind}:${fact.source.id}:${fact.review_key}`} fact={fact} variantId={variantId} catalog={result.catalog} canReview={canReview} complete={result.facts.is_complete} onChanged={reload} />)}</div>
-        {pageCount > 1 && <nav className="flex flex-wrap items-center gap-3 text-sm" aria-label="Trang nguồn kỹ thuật"><Button type="button" size="sm" variant="secondary" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trang trước</Button><span>{currentPage} / {pageCount}</span><Button type="button" size="sm" variant="secondary" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Trang sau</Button></nav>}
+        {pageCount > 1 && <nav aria-label="Trang nguồn kỹ thuật"><Pagination page={currentPage} pageSize={20} total={facts.length} onPageChange={setPage}/></nav>}
         <TechnicalSpecRules variantId={variantId} facts={result.facts.facts} catalog={result.catalog} rules={result.rules} canWrite={canWrite} canReview={canReviewRules} onChanged={reload} />
       </div>}
     </section>}

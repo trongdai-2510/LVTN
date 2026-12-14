@@ -1,5 +1,9 @@
+import type {WorkSource} from '@/features/operations/operations.types';
 export type NiaEvidence = { evidence_id: string; tool_name: string; read_at: string; kind: string; data: unknown; required_permissions: string[] };
-export type NiaWorkflow = { id: string; question: string; context?: { resource?: string; id?: string }; status: string; error_code: string | null; needs_refresh: boolean;
+export type NiaContext={resource?:string;id?:string;work_source?:string;work_id?:string};
+export type NiaWorkContext={title:string;source_module:WorkSource;route:string;blocker_reason?:string|null;completion?:string;progress?:{total_files:number;processed_files:number;skipped_files:number}|null};
+export type NiaWorkRequest={key:string;question:string;context:NiaContext;work:NiaWorkContext};
+export type NiaWorkflow = { id: string; question: string; context?: NiaContext; work_context?:NiaWorkContext|null; activity?:{tool_name:string|null;completed:number}|null;status: string; error_code: string | null; needs_refresh: boolean;
   resumable?: boolean; usage?: {input_tokens:number;output_tokens:number}; unknown_reserved_tokens?:number;
   plan?: {objective:string;steps:{id:string;title:string;status:string}[];hypotheses:{question:string;status:string}[]} | null;
   result: { kind: string; answer: string; source_ids: string[] } | null; evidence: NiaEvidence[];

@@ -51,6 +51,16 @@ test('dashboard work overview derives current responsibility, blockers and confi
       await scope('admin_role_permission').where({admin_role_id:role,admin_permission_id:grants.find(row=>row.code==='contact.read')!.id}).delete();const result=await read();assert.deepEqual(result.capabilities,[]);assert.deepEqual(result.attention,[]);assert.ok(Object.values(result.counts).every(count=>count===0));
     });
     await isolated('unsupported filters are rejected rather than silently changing the scope',async({work})=>{await assert.rejects(work.overview(actor,{owner:other}),{code:'VALIDATION_ERROR'});});
+    await isolated('work guidance explains the completion rule and rechecks scope and current state',async({work,scope})=>{
+      const guide=await work.guide(actor,'contact',ids[0]);
+      assert.equal(guide.done,false);assert.equal(guide.steps.length,3);assert.match(guide.completion,/trạng thái/);
+      await scope('contact_request').where({id:ids[0]}).update({status:'done'});
+      assert.equal((await work.guide(actor,'contact',ids[0])).done,true);
+      await assert.rejects(work.guide(actor,'quote',ids[5]),{code:'AUTH_FORBIDDEN'});
+      await assert.rejects(work.guide(actor,'contact',randomUUID()),{code:'NOT_FOUND'});
+      await scope('admin_role_permission').where({admin_role_id:role,admin_permission_id:grants.find(row=>row.code==='contact.read')!.id}).delete();
+      await assert.rejects(work.guide(actor,'contact',ids[0]),{code:'AUTH_FORBIDDEN'});
+    });
     throw new Rollback();
   }),Rollback);}finally{await db.destroy();}
 });

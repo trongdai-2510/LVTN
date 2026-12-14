@@ -19,7 +19,7 @@ async function mockAdmin(page: Page, granted = auth.permissions, roles = auth.ro
   const calls: { path: string; method: string; body: Record<string, unknown> | null }[] = [];
   const unexpected: string[] = [];
   let failMessage = false;
-  let messageStatus: 'completed' | 'failed' | 'cancelled' = 'completed';
+  let messageStatus: 'completed' | 'failed' | 'cancelled' | 'running' = 'completed';
   let created = false;
   const memories: {id:string;title:string;body:string;version:number;expires_at:string}[]=[];
   const health = { provider: 'openai', live_requests_enabled: false };
@@ -59,8 +59,10 @@ async function mockAdmin(page: Page, granted = auth.permissions, roles = auth.ro
     if (apiPath.endsWith('/messages')) {
       if (failMessage) return route.fulfill({ status: 503, json: { ok: false, error: { code: 'TEST_OFFLINE', message: 'Chưa thể kết nối. Hãy thử lại.' } } });
       detail.workflows.push({
-        id: `flow-${detail.workflows.length}`, question: String(body?.question), context: body?.context as { resource?: string; id?: string } ?? {}, status: messageStatus, error_code: messageStatus === 'completed' ? null : messageStatus === 'cancelled' ? 'AI_CANCELLED' : 'AI_TIMEOUT', needs_refresh: false,
+        id: `flow-${detail.workflows.length}`, question: String(body?.question), context: body?.context as { resource?: string; id?: string } ?? {}, status: messageStatus, error_code: ['completed','running'].includes(messageStatus) ? null : messageStatus === 'cancelled' ? 'AI_CANCELLED' : 'AI_TIMEOUT', needs_refresh: false,
         result: messageStatus === 'completed' ? { kind: 'source', answer: 'Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.', source_ids: ['source-1'] } : null,
+        work_context:body?.context?.work_id?{title:body.context.work_source==='media'?'Ảnh thiết bị cần kiểm tra':'Khách cần báo giá',source_module:body.context.work_source,route:'/work',blocker_reason:'Còn dữ liệu cần đối chiếu.'}:null,
+        activity:messageStatus==='running'?{tool_name:'media_batch',completed:1}:null,
         evidence: [{ evidence_id: 'source-1', tool_name: 'product_search', kind: 'source', read_at: '2026-12-06T03:00:00Z', required_permissions: ['product_group.read'], data: { items: [{ id: '82000000-0000-4000-8000-000000000001', name: 'Thiết bị thử giao diện', status: 'active' }] } }],
         steps: [{ id: 'step-1', tool_name: 'product_search', status: 'completed', error_code: null }]
       });
@@ -135,7 +137,7 @@ for (const surface of ['full', 'quick'] as const) {
   });
 }
 
-test('failed and cancelled AI workflows restore the submitted draft for an explicit retry', async ({ page }) => {
+test('accepted failed and cancelled messages stay in history without refilling the composer', async ({ page }) => {
   const fixture = await mockAdmin(page);
   await page.goto('/admin/nia');
   const composer = page.getByLabel('Nội dung cần hỗ trợ');
@@ -145,11 +147,13 @@ test('failed and cancelled AI workflows restore the submitted draft for an expli
     const question = `Nội dung cần giữ khi ${status}`;
     await composer.fill(question);
     await page.getByRole('button', { name: 'Gửi NIA', exact: true }).click();
-    await expect(page.getByLabel('Lịch sử công việc').getByRole('alert').last()).toBeVisible();
+    if(status==='cancelled')await expect(page.getByText('Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.')).toBeVisible();
+    else await expect(page.getByLabel('Lịch sử công việc').getByRole('alert').last()).toBeVisible();
     await expect(composer).toBeEnabled();
-    await expect(composer).toHaveValue(question);
+    await expect(composer).toHaveValue('');
+    if(status==='cancelled')continue;
     fixture.finishMessagesAs('completed');
-    await page.getByRole('button', { name: 'Gửi NIA', exact: true }).click();
+    await page.getByLabel('Lịch sử công việc').getByRole('button',{name:'Gửi lại câu này',exact:true}).last().click();
     await expect(composer).toBeEnabled();
     await expect(composer).toHaveValue('');
     const sent = fixture.calls.filter((call) => call.path.endsWith('/messages') && call.body?.question === question);
@@ -293,7 +297,7 @@ test('failed request keeps the draft and retry key; proposals require explicit c
   await expect(preview.getByRole('heading', { name: 'Xem trước thay đổi' })).toBeVisible();
   expect(fixture.calls.filter((call) => call.path.endsWith('/confirm'))).toHaveLength(0);
   await preview.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
-  await expect(preview.getByText(/Đã thực hiện/)).toBeVisible();
+  await expect(preview.getByText('Đã lưu',{exact:true})).toBeVisible();
   expect(fixture.calls.filter((call) => call.path.endsWith('/confirm'))).toHaveLength(1);
   expect(fixture.unexpected).toEqual([]);
 });
@@ -501,7 +505,7 @@ test('guided lookup and editing use names, show a clear preview and only save af
   const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(accessibility.violations).toEqual([]);
   await preview.getByRole('button', { name: 'Xác nhận thay đổi', exact: true }).click();
-  await expect(preview.getByText('Đã thực hiện', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Đã lưu', { exact: true })).toBeVisible();
   expect(fixture.calls.filter((call) => call.path.endsWith('/confirm'))).toHaveLength(1);
   expect(fixture.calls.some((call) => ['PUT', 'DELETE'].includes(call.method))).toBe(false);
   expect(fixture.unexpected).toEqual([]);
@@ -652,13 +656,15 @@ for (const mode of ['super', 'editor', 'stale'] as const) {
     expect(mutations).toEqual([]);
     await proposal.getByRole('button', { name: mode === 'editor' ? 'Xác nhận thay đổi' : 'Xác nhận và công bố', exact: true }).click();
     if (mode === 'editor') {
-      await expect(proposal).toContainText('Đã gửi bản sửa chờ duyệt.');
+      await expect(proposal).toContainText('Đã gửi bản sửa chờ Super Admin duyệt.');
       expect(mutations).toEqual(['confirm']);
       await expect(proposal.getByRole('button', { name: 'Công bố bản sửa', exact: true })).toHaveCount(0);
     } else if (mode === 'stale') {
       await expect(page.getByRole('alert').filter({ hasText: 'Bản đang công bố đã thay đổi' })).toBeVisible();
       await expect(proposal).toContainText('Bản sửa chưa công bố.');
       await expect(proposal.getByRole('button', { name: 'Công bố bản sửa', exact: true })).toBeVisible();
+      await expect(proposal.getByRole('alert')).toContainText('Bản sửa đã lưu, nhưng chưa công bố.');
+      await expect(proposal.getByRole('link',{name:'Công bố hàng loạt'})).toHaveCount(0);
       expect(mutations).toEqual(['confirm', 'publish']);
     } else {
       await expect(proposal).toContainText('Bản sửa đã được công bố.');
@@ -677,7 +683,7 @@ test('retrying a failed message preserves a different draft and media is reachab
   const input = page.getByLabel('Nội dung cần hỗ trợ');
   await input.fill('Câu cần thử lại');
   await page.getByRole('button', { name: 'Gửi NIA', exact: true }).click();
-  await expect(input).toHaveValue('Câu cần thử lại');
+  await expect(input).toHaveValue('');
   await input.fill('Bản nháp câu hỏi tiếp theo');
   f.finishMessagesAs('completed');
   await page.getByRole('button', { name: 'Gửi lại câu này', exact: true }).click();
@@ -732,21 +738,48 @@ test('assistant opens on actionable work, keeps conversation optional, and adapt
 });
 
 
-test('agent progress resumes from its saved steps and private memory can be explicitly saved and revoked on mobile',async({page})=>{
+test('agent progress resumes on mobile without token details or an intrusive memory form',async({page})=>{
   await page.setViewportSize({width:390,height:844});const fixture=await mockAdmin(page);fixture.useLive();
   await page.goto('/admin/nia');await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();await page.getByLabel('Nội dung cần hỗ trợ').fill('Kiểm tra nhóm thiết bị này');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();
   await expect(page.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();
   const flow=fixture.detail.workflows[0];flow.status='paused';flow.resumable=true;flow.usage={input_tokens:30,output_tokens:10};flow.plan={objective:'Kiểm tra dữ liệu nhóm thiết bị',steps:[{id:'read',title:'Đọc dữ liệu hiện có',status:'completed'},{id:'verify',title:'Đối chiếu nguồn thông số',status:'pending'}],hypotheses:[{question:'Công suất có đúng model không?',status:'unverified'}]};
   await page.reload();await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();await expect(page.getByText('Kế hoạch công việc · 1/2 bước')).toBeVisible();await expect(page.getByText('Đối chiếu nguồn thông số')).toBeVisible();
+  await expect(page.getByLabel('Lịch sử công việc')).not.toContainText(/token|usage/i);
   await page.getByRole('button',{name:'Tiếp tục công việc',exact:true}).click();await expect(page.getByRole('button',{name:'Tiếp tục công việc',exact:true})).toHaveCount(0);
   expect(fixture.calls.filter(call=>call.path.endsWith('/resume'))).toHaveLength(1);
   await page.screenshot({path:'../tmp/nia-qa/nia-agent-mobile.png',fullPage:true});
-  await page.getByRole('button',{name:'Lưu ghi nhớ riêng',exact:true}).click();await page.getByLabel('Tiêu đề ghi nhớ').fill('Quy ước nhóm thiết bị');await page.getByLabel('Nội dung cần giữ').fill('Cần đối chiếu công suất theo đúng model.');await page.getByRole('button',{name:'Xác nhận lưu 30 ngày',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Lưu ghi nhớ riêng',exact:true})).toHaveCount(0);
+  await expect(page.getByLabel('Tiêu đề ghi nhớ')).toHaveCount(0);
   await page.getByRole('button',{name:'Thêm thao tác',exact:true}).click();await page.getByRole('button',{name:'Ghi nhớ của tôi',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Ghi nhớ của tôi',exact:true});await expect(dialog.getByText('Quy ước nhóm thiết bị')).toBeVisible();await dialog.getByRole('button',{name:'Thu hồi ghi nhớ',exact:true}).click();await expect(dialog.getByText('Chưa có ghi nhớ còn hiệu lực trong quyền hiện tại.')).toBeVisible();
+  const dialog=page.getByRole('dialog',{name:'Ghi nhớ của tôi',exact:true});await expect(dialog.getByText('Chưa có ghi nhớ còn hiệu lực trong quyền hiện tại.')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);expect(fixture.unexpected).toEqual([]);
 });
 
+
+test('empty searches and media sources stay readable without raw payloads on mobile',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const fixture=await mockAdmin(page);fixture.useLive();
+  await page.goto('/admin/nia');
+  await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();
+  await page.getByLabel('Nội dung cần hỗ trợ').fill('Kiểm tra phần còn thiếu');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();
+  await expect(page.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();
+  fixture.detail.workflows[0].evidence=[
+    {evidence_id:'empty-search',tool_name:'product_search',kind:'source',read_at:new Date().toISOString(),required_permissions:['product_group.read'],data:{items:[],pagination:{page:1,page_size:5,total:0},filters:{q:'SCSS'}}},
+    {evidence_id:'media-source',tool_name:'media_batch',kind:'source',read_at:new Date().toISOString(),required_permissions:['file.read'],data:{batch:{id:'84000000-0000-4000-8000-000000000001',batch_name:'Ảnh cần xử lý'},counts:{total:18,applied:1,unfinished:17},items:[{id:'85000000-0000-4000-8000-000000000001',original_filename:'01_SCSS.webp',status:'unmatched'}]}}
+  ];
+  await page.reload();await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();
+  await page.getByText('Nguồn tham khảo (2)',{exact:true}).click();
+  await expect(page.getByText('Không tìm thấy sản phẩm phù hợp với lần tìm này.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Đã gán 1/18 tệp · Còn 17 tệp cần xử lý.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'01_SCSS.webp',exact:true})).toHaveAttribute('href','/admin/media?batch_id=84000000-0000-4000-8000-000000000001');
+  await expect(page.getByText('Chưa khớp sản phẩm',{exact:true})).toBeVisible();
+  await expect(page.locator('pre')).toHaveCount(0);
+  await expect(page.getByText('Chi tiết nguồn',{exact:true})).toHaveCount(0);
+  await expect(page.getByLabel('Lịch sử công việc')).not.toContainText(/page_size|pagination|"items"|token|usage/);
+  await screenshot(page,'nia-readable-empty-media.png');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.unexpected).toEqual([]);
+});
 
 test('multiple model sources render as a readable table within the mobile viewport',async({page})=>{
   const fixture=await mockAdmin(page);fixture.useLive();await page.goto('/admin/nia');
@@ -767,4 +800,79 @@ test('reopening a running task polls its result without another AI message and s
   expect(fixture.calls.filter(call=>call.path.endsWith('/messages'))).toHaveLength(1);
   flow.status='running';flow.result=null;await page.reload();await page.getByRole('button',{name:'Tạm dừng công việc',exact:true}).click();await expect(page.getByRole('button',{name:'Tiếp tục công việc',exact:true})).toBeVisible();
   expect(fixture.calls.filter(call=>call.path.endsWith('/pause'))).toHaveLength(1);expect(fixture.unexpected).toEqual([]);
+});
+
+test('work guidance explains completion and starts one contextual NIA request without a technical prompt',async({page})=>{
+  const errors:string[]=[];page.on('pageerror',cause=>errors.push(cause.message));
+  const f=await mockAdmin(page,[...auth.permissions,'product_variant.read']);f.useLive();
+  const batchId='82000000-0000-4000-8000-000000000009';
+  let done=false;
+  await page.route(`**/operations/work/media/${batchId}/guide`,route=>route.fulfill({json:{ok:true,data:{source_module:'media',source_record_id:batchId,title:'Ảnh thiết bị cần kiểm tra',route:`/media?batch_id=${batchId}`,work_state:done?'done':'blocked',blocker_reason:done?null:'Còn 2 ảnh chưa chọn sản phẩm.',steps:['Xem ảnh và đối chiếu mã sản phẩm.','Chọn đúng sản phẩm rồi xem trước.','Áp dụng phần đã chọn.'],completion:'Mọi tệp đã gán hoặc được bỏ qua có chủ đích.',done,progress:{total_files:3,processed_files:done?3:1,skipped_files:0}}}}));
+  await page.goto(`/admin/access-denied?work_source=media&work_id=${batchId}`);
+  const guide=page.getByRole('region',{name:'Hướng dẫn xử lý công việc',exact:true});
+  await expect(guide.getByText('Còn 2 ảnh chưa chọn sản phẩm.')).toBeVisible();
+  await guide.getByText('Xem cách xử lý và điều kiện hoàn tất',{exact:true}).click();await expect(guide.getByText('Mọi tệp đã gán hoặc được bỏ qua có chủ đích.',{exact:true})).toBeVisible();
+  await guide.getByRole('button',{name:'Nhờ NIA xử lý việc này',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'NIA hỗ trợ nhanh'});
+  await expect(dialog.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();
+  const requests=()=>f.calls.filter(call=>call.path.endsWith('/messages'));
+  expect(requests()).toHaveLength(1);expect(requests()[0].body?.context).toEqual({resource:'media',id:batchId,work_source:'media',work_id:batchId});
+  expect(String(requests()[0].body?.question)).toContain('Kiểm tra các ảnh còn chưa khớp');
+  await expect(dialog.getByRole('region',{name:'Công việc NIA đang hỗ trợ'})).toContainText('Ảnh thiết bị cần kiểm tra');
+  await expect(dialog.getByLabel('Nội dung cần hỗ trợ')).toHaveValue('');
+  await dialog.getByRole('button',{name:'Đóng NIA',exact:true}).click();
+  await page.getByRole('button',{name:'Mở NIA',exact:true}).click();
+  await expect(dialog.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();
+  expect(requests()).toHaveLength(1);
+  await dialog.getByRole('button',{name:'Đóng NIA',exact:true}).click();
+  done=true;await guide.getByRole('button',{name:'Kiểm tra lại tiến độ',exact:true}).click();
+  await expect(guide.getByRole('heading',{name:'Đã xử lý',exact:true})).toBeVisible();await expect(guide.getByRole('button',{name:'Nhờ NIA xử lý việc này',exact:true})).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('different work has its own title, source and progress, and waits for the current task',async({page})=>{
+  const f=await mockAdmin(page,[...auth.permissions,'product_variant.read']);f.useLive();f.finishMessagesAs('running');
+  await page.goto('/admin/access-denied');
+  await page.getByRole('button',{name:'Mở NIA',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Không gian NIA',exact:true})).toBeVisible();
+  const first={key:'work-one',question:'Kiểm tra các ảnh chưa khớp.',context:{resource:'media',id:'82000000-0000-4000-8000-000000000009',work_source:'media',work_id:'82000000-0000-4000-8000-000000000009'},work:{title:'Ảnh thiết bị cần kiểm tra',source_module:'media',route:'/media?batch_id=82000000-0000-4000-8000-000000000009'}};
+  await page.evaluate(request=>window.dispatchEvent(new CustomEvent('nia-work-request',{detail:request})),first);
+  const dialog=page.getByRole('dialog',{name:'NIA hỗ trợ nhanh',exact:true});
+  await expect(dialog.getByRole('region',{name:'Công việc NIA đang hỗ trợ'})).toContainText(first.work.title);
+  await expect(dialog.getByText('Đang kiểm tra những tệp chưa hoàn tất',{exact:true})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Tạm dừng công việc',exact:true})).toHaveCount(1);
+  await expect(dialog.getByRole('button',{name:'Kết thúc yêu cầu',exact:true})).toHaveCount(1);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await screenshot(page,'nia-current-work-mobile.png');
+  const second={key:'work-two',question:'Kiểm tra sản phẩm và thông tin còn thiếu trong báo giá.',context:{resource:'quote',id:'83000000-0000-4000-8000-000000000002',work_source:'quote',work_id:'83000000-0000-4000-8000-000000000002'},work:{title:'Khách cần báo giá',source_module:'quote',route:'/quotes/83000000-0000-4000-8000-000000000002'}};
+  await page.evaluate(request=>window.dispatchEvent(new CustomEvent('nia-work-request',{detail:request})),second);
+  await expect(dialog.getByText('Tiếp theo: Khách cần báo giá',{exact:true})).toBeVisible();
+  expect(f.calls.filter(call=>call.path.endsWith('/messages'))).toHaveLength(1);
+  f.finishMessagesAs('completed');
+  await dialog.getByRole('button',{name:'Tạm dừng công việc',exact:true}).click();
+  await expect(dialog.getByRole('region',{name:'Công việc NIA đang hỗ trợ'})).toContainText(second.work.title);
+  const messages=f.calls.filter(call=>call.path.endsWith('/messages'));
+  expect(messages).toHaveLength(2);expect(messages[1].body?.context).toEqual(second.context);
+  expect(f.calls.filter(call=>call.method==='POST'&&call.path.endsWith('/conversations')).map(call=>call.body?.title)).toEqual([first.work.title,second.work.title]);
+  await expect(dialog.getByLabel('Nội dung cần hỗ trợ')).toHaveValue('');expect(f.unexpected).toEqual([]);
+});
+
+test('Work Center uses the shared numbered pagination on desktop and compact buttons on mobile',async({page})=>{
+  await mockAdmin(page);
+  await page.route('**/operations/work?*',route=>{
+    const current=Number(new URL(route.request().url()).searchParams.get('page')??1);
+    return route.fulfill({json:{ok:true,data:{items:[],capabilities:['contact'],notice:null,pagination:{page:current,page_size:20,total:60}}}});
+  });
+  await page.goto('/admin/work');
+  const pages=page.locator('[data-pagination-pages]');
+  await expect(pages.getByRole('button',{name:'1',exact:true})).toHaveAttribute('aria-current','page');
+  await pages.getByRole('button',{name:'2',exact:true}).click();
+  await expect(pages.getByRole('button',{name:'2',exact:true})).toHaveAttribute('aria-current','page');
+  await expect(page.getByText('Hiển thị 21 - 40 của 60 kết quả',{exact:true})).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  const compact=page.locator('[data-pagination-compact]');
+  await expect(compact).toBeVisible();await compact.getByRole('button',{name:'Sau',exact:true}).click();
+  await expect(compact).toContainText('Trang 3/3');await expect(compact.getByRole('button',{name:'Sau',exact:true})).toBeDisabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

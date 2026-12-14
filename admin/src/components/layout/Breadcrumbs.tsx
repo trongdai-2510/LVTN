@@ -20,7 +20,7 @@ const routeLabels: Record<string, string> = {
   sub: 'Danh mục con',
   brands: 'Thương hiệu',
   'product-groups': 'Sản phẩm',
-  'product-revisions': 'Bản sửa chưa công bố',
+  'product-revisions': 'Thay đổi cần xử lý',
   'product-variants': 'Biến thể',
   'technical-documents': 'Tài liệu kỹ thuật',
   services: 'Dịch vụ',

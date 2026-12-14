@@ -93,3 +93,6 @@
 @media(max-width:1000px) { .pageHeader { flex-wrap:wrap; }.pageHeader > .pageToolbar { order:3; width:100%; } }
 .compactPlot { height:160px; }.websiteSnapshot .chartPlot svg { max-height:none; }.websiteSnapshot .chartPlot > div:first-child { display:none; }.websiteSnapshot .shortcutRow { flex:none; }.websiteSnapshot > div[data-dashboard-analytics] { min-height:0; }
 @media(min-width:1101px) { .websiteSnapshot .compactPlot { height:clamp(90px,calc(100dvh - 570px),160px); } }
+.taskAction { display:flex;flex-direction:column;align-items:flex-start;gap:6px; }
+.taskAction a { display:inline-flex;align-items:center;gap:6px; }
+.taskAction button { min-height:32px;text-decoration:underline;text-underline-offset:3px; }

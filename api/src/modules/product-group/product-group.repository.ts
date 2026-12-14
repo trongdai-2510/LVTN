@@ -1532,6 +1532,8 @@ export class ProductGroupRepository {
               product_variant_id: variantId,
               sort_order: index
             });
+          // Older galleries can predate file_usage; publication verifies every retained image.
+          await this.syncGalleryFileUsage(trx, primary.id, null, item.file_id);
         } else {
           // Check soft-deleted với cùng file_id để restore (giữ ID ổn định)
           const archived = (await trx(PRODUCT_IMAGE_TABLE)

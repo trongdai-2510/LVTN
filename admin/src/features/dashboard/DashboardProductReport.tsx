@@ -1,4 +1,5 @@
 'use client';
+import {Pagination} from '@/components/data-table/Pagination';
 import Link from 'next/link';
 import {useEffect,useRef,useState} from 'react';
 import {useAuthState} from '@/features/auth/useAuthState';
@@ -74,7 +75,7 @@ function ProductReportPanel({permissions,refreshKey}:{permissions:string[];refre
      <td className={styles.numeric}>{data.capabilities.quotes&&row.id?<button type="button" aria-label={`Xem báo giá ${row.label}`} onClick={()=>requests(row)}>{number(row.quote_count)} ↗</button>:<span>{data.capabilities.quotes?number(row.quote_count):'—'}</span>}{row.quote_count!==null&&<div aria-hidden="true" className={styles.miniBar}><i style={{width:`${100*row.quote_count/maxQuotes}%`,background:'#a66b25'}}/></div>}</td>
     </tr>)}</tbody></table></div>{!data.items.length&&<p className={styles.empty}>Không có sản phẩm trong kỳ và bộ lọc này.</p>}
    </section>
-   {data.pagination.total>data.pagination.page_size&&<nav aria-label="Trang số liệu sản phẩm" className={styles.pagination}><Button type="button" variant="secondary" disabled={loading||page<=1} onClick={()=>{setPage(value=>value-1);setDrill(null);}}>Sản phẩm trang trước</Button><span>Trang {page}/{Math.ceil(data.pagination.total/data.pagination.page_size)}</span><Button type="button" variant="secondary" disabled={loading||page*data.pagination.page_size>=data.pagination.total} onClick={()=>{setPage(value=>value+1);setDrill(null);}}>Sản phẩm trang sau</Button></nav>}
+   {data.pagination.total>data.pagination.page_size&&<nav aria-label="Trang số liệu sản phẩm"><Pagination page={page} pageSize={data.pagination.page_size} total={data.pagination.total} onPageChange={next=>{setPage(next);setDrill(null);}} disabled={loading}/></nav>}
    <details className={styles.disclosure}><summary>Cách tính số liệu sản phẩm</summary><div className={styles.definitions}><p>Cập nhật {new Date(data.as_of).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} · Giờ Việt Nam.</p>{Object.values(data.definitions).map(value=><p key={value}>{value}</p>)}</div></details>
   </>}
   <Modal open={Boolean(drill&&data?.capabilities.quotes)} title={`Báo giá · ${drill?.label??''}`} onClose={()=>setDrill(null)} panelClassName="max-w-4xl" bodyClassName="p-4 sm:p-6">{drill&&data?.capabilities.quotes&&<ProductQuoteDrilldown key={JSON.stringify(drill)} label={drill.label} filters={drill.filters}/>}</Modal>

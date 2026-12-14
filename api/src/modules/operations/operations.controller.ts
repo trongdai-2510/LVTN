@@ -17,6 +17,7 @@ export class OperationsController {
   constructor(private readonly inbox:OperationsInbox,private readonly stream:OperationsStream,private readonly config:OperationsConfig,private readonly work:OperationsWork,private readonly history:OperationsHistory) {}
   @Get('history/:source/:id') historyList(@CurrentUser() actor:Actor,@Param('source') source:string,@Param('id',ParseUUIDPipe) id:string,@Query('before') before?:string){return this.history.read(actor.id,source,id,before);}
   @Get('work') workList(@CurrentUser() actor:Actor,@Query() query:WorkFilter){return this.work.list(actor.id,query);}
+  @Get('work/:source/:id/guide') workGuide(@CurrentUser() actor:Actor,@Param('source') source:string,@Param('id',ParseUUIDPipe) id:string){return this.work.guide(actor.id,source,id);}
   @Get('overview') overview(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.work.overview(actor.id,query);}
   @Get('report') report(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.work.report(actor.id,query);}
   @Post('work/:source/:id/claim') claim(@CurrentUser() actor:Actor,@Param('source') source:string,@Param('id',ParseUUIDPipe) id:string,@Body() body:Record<string,unknown>){return this.work.claim(actor.id,source,id,body);}
