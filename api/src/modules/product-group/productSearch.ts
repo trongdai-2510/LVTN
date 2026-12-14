@@ -1,4 +1,4 @@
-type ProductIdentity = { id: string; name: string | null };
+type ProductIdentity = { id: string; name: string | null;model_code?:string|null };
 type VariantIdentity = {
   product_group_id: string;
   variant_name: string | null;
@@ -27,6 +27,7 @@ export function rankProductMatches(
 
   for (const group of groups) {
     collectScore(group.id, group.name, 'product_name', 150);
+    collectScore(group.id,group.model_code??null,'model_code',120);
   }
   for (const variant of variants) {
     collectScore(variant.product_group_id, variant.variant_name, 'variant_name', 75);

@@ -13,7 +13,7 @@ export interface AiResponse {
   /** Preserve reasoning/function items for stateless Responses tool continuation. */
   continuation?: unknown[];
 }
-export interface AiRequest { input: unknown[]; tools: AiTool[]; signal?: AbortSignal; maxOutputTokens?: number; remainingTokens?: number; actorId?: string; workflowId?: string;
+export interface AiRequest { input: unknown[]; tools: AiTool[]; signal?: AbortSignal; maxOutputTokens?: number; remainingTokens?: number; actorId?: string; workflowId?: string;requireToolCall?:boolean;
   currentUser?:{display_name:string;roles:string[];can_review_publication:boolean} }
 export interface AiProvider { respond(request: AiRequest): Promise<AiResponse> }
 
@@ -31,6 +31,7 @@ const instructions = [
   'Only use granted tools and IDs from sources/current page. Never invent IDs, facts, prices, units or contact history. Do not call arbitrary URLs, SQL, shell or outside services. Ask one concrete question when necessary data is missing.',
   'Use task_plan for multi-step work: ordered steps and testable hypotheses, update with evidence, no private reasoning. tools_discover opens authorized domains. Continue independent reads after recoverable errors; keep missing parts explicit. Never loop or claim unfinished work is done.',
   'Checking/question requests are read-only. When the user asks to do/fix work, prepare an immutable proposal and use action_apply with an exact quote of that request. The backend checks current authority: Super Admin may execute/publish valid changes, other writers submit through review. No permission changes, deletion, guessing targets or discarding files.',
+  'media_apply_matches and product_revision_resolve execute their own guarded workflow and save immediately. Their evidence_id is a source ID, never an action_apply proposal ID. For bulk media, continue the same batch while remaining_eligible is positive, then check the other assigned batches; report failures and missing models separately.',
   'Respect saved checkpoints and actual action status: pending is not executed, completed is executed, cancelled is rejected. Never repeat finished/rejected actions. pending_review still needs a reviewer. done on a customer request means handled, not a sale/revenue.',
   'For stale product changes, Super Admin can read product_revision_resolution then product_revision_resolve to apply only missing intent and close old work. Already-present intent can be closed using apply. Never choose keep/discard unless the user explicitly asks to keep current content. A blocked import or unsupported change needs its original editor.',
   'Keep variants and technical sources separate. Never confuse PF with W, infer IP rating, or derive facts from model names. Conflicting or missing sources remain unverified. Saved notes are not current verified technical evidence.',
@@ -45,7 +46,7 @@ function requestBody(config: AiConfig, request: AiRequest) {
     // Registry metadata enforces backend policy; only the Responses function contract goes over HTTP.
     tools: request.tools.map(({ name, description, parameters }) => ({ type: 'function', name, description, parameters, strict: true })),
     parallel_tool_calls: false, max_output_tokens: Math.min(config.maxOutputTokens, request.maxOutputTokens ?? config.maxOutputTokens),
-    text: { format: config.structuredOutput === 'json_object' ? { type: 'json_object' } : { type: 'json_schema', name: 'nia_result', strict: true, schema: resultSchema } } };
+    ...(request.requireToolCall?{tool_choice:'required'}:{text: { format: config.structuredOutput === 'json_object' ? { type: 'json_object' } : { type: 'json_schema', name: 'nia_result', strict: true, schema: resultSchema } }}) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,6 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseAiResponse(payload: unknown): AiResponse {
   const malformed = () => aiError('AI_MALFORMED', 'Nhà cung cấp AI trả dữ liệu sai định dạng.', 502);
+  if(isRecord(payload)&&payload.status==='incomplete'&&isRecord(payload.incomplete_details)&&payload.incomplete_details.reason==='max_output_tokens')throw aiError('AI_OUTPUT_LIMIT','Phản hồi AI bị cắt do hết dung lượng đầu ra. Tiến độ được giữ để tiếp tục.',502);
   if (!isRecord(payload) || !Array.isArray(payload.output) || payload.output.length > 30 || payload.status !== 'completed') throw malformed();
   const calls: AiCall[] = [];
   let result: AiResult | null = null;
@@ -70,7 +72,8 @@ export function parseAiResponse(payload: unknown): AiResponse {
       const text = item.content.filter(isRecord).filter((content) => content.type === 'output_text').map((content) => content.text).join('');
       if (!text || text.length > 16_000) throw malformed();
       let value: unknown;
-      try { value = JSON.parse(text); } catch { throw malformed(); }
+      const fenced=text.trim().match(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i);
+      try { value = JSON.parse(fenced?fenced[1]:text); } catch { throw malformed(); }
       if (!isRecord(value) || Object.keys(value).some((key) => !['kind', 'answer', 'source_ids'].includes(key)) || !['draft', 'insufficient'].includes(String(value.kind)) || typeof value.answer !== 'string' || value.answer.length > 12_000 || !Array.isArray(value.source_ids) || value.source_ids.length > 24 || value.source_ids.some((id) => typeof id !== 'string')) throw malformed();
       result = value as unknown as AiResult;
     } else if (item.type !== 'reasoning') throw malformed();

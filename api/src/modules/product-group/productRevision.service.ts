@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import {isDeepStrictEqual} from 'node:util';
 import type {Knex} from 'knex';
 import {revisionResolution} from './productRevisionResolution';
 import { KnexService } from '../../db/knex.service';
 import { ProductGroupRepository } from './product-group.repository';
 import { ProductGroupService } from './product-group.service';
 import { assertUuid } from './product-group.guardrails';
-import { revisionActor, revisionError, revisionHash, revisionSnapshot } from './productRevisionPolicy';
+import { revisionActor, revisionError, revisionHash, revisionSnapshot,loadMetadataRevisionSource } from './productRevisionPolicy';
 import type { UpdateProductGroupDto } from './product-group.dto';
 import { lockEffectiveActors,authorizeEffectiveActor } from '../../common/permissions/effective-access';
 import {parseProductChildEdit,childRevisionScope,childRevisionPermissions,childRevisionNeedsVariantRead,productChildFingerprint} from './productChildRevisionPolicy';
@@ -82,7 +83,7 @@ export class ProductRevisionService {
     }else{
       const current=await trx('product_group').where({id:productId}).first();
       if(!current||current.deleted_at)throw revisionError('NOT_FOUND','Sản phẩm không còn khả dụng.',404);
-      source=revisionSnapshot(current);fingerprint=revisionHash(source);
+      source=await loadMetadataRevisionSource(trx,current,revision.base_snapshot);fingerprint=revisionHash(source);
     }
     return {revision,source,fingerprint,resolution:revisionResolution(revision.patch,revision.base_snapshot,source)};
   }
@@ -115,12 +116,13 @@ export class ProductRevisionService {
       const current = await trx('product_group').where({ id }).forShare().first();
       if (!current) throw revisionError('NOT_FOUND', 'Không tìm thấy sản phẩm.', 404);
       const currentHash = revisionHash(revisionSnapshot(current));
+      const specHash=revisionHash(await loadMetadataRevisionSource(trx,current,{spec_groups:[]}));
       const query=trx('product_group_revision as revision').leftJoin('admin_user as author', 'author.id', 'revision.author_id').where('revision.product_group_id',id);
       restrictRevisionRead(query,trx,'revision',actor.permissions.includes('product_variant.read'),actor.permissions.includes('import.read'));
       const rows=await query.select('revision.*','author.display_name as author_name').orderBy('revision.submitted_at','desc').orderBy('revision.id','desc').limit(30);
       const contexts=new Map<string,string>(),items=[];
       for(const row of rows){
-        let isStale=row.status==='pending_review'&&row.base_fingerprint!==currentHash;
+        let isStale=row.status==='pending_review'&&row.base_fingerprint!==(Object.prototype.hasOwnProperty.call(row.base_snapshot,'spec_groups')?specHash:currentHash);
         if(row.patch?.child_edit&&row.status==='pending_review'){
           try{
             const edit=parseProductChildEdit(row.patch.child_edit),scope=childRevisionScope(edit.kind),key=`${scope}:${edit.variant_id??''}`;
@@ -199,11 +201,12 @@ export class ProductRevisionService {
           publishedChange=await publishProductChild(trx,productId,edit,source,actor);
         }else{
           await revisionActor(trx, revision.author_id);
-          if (revisionHash(revisionSnapshot(current)) !== revision.base_fingerprint) throw revisionError('PRODUCT_REVISION_STALE', 'Bản công bố đã thay đổi sau khi gửi duyệt. Cần tạo bản sửa mới trên dữ liệu hiện tại.');
+          if (revisionHash(await loadMetadataRevisionSource(trx,current,revision.base_snapshot)) !== revision.base_fingerprint) throw revisionError('PRODUCT_REVISION_STALE', 'Bản công bố đã thay đổi sau khi gửi duyệt. Cần tạo bản sửa mới trên dữ liệu hiện tại.');
           const bound = { db: trx } as unknown as KnexService;
           await new ProductGroupService(new ProductGroupRepository(bound)).updateProductGroup(productId, { ...revision.patch, expected_updated_at: new Date(current.updated_at).toISOString() } as UpdateProductGroupDto, actor, true);
-          const committed = await trx('product_group').where({ id: productId }).first();
-          if (!committed || Object.entries(revision.patch).some(([field, value]) => JSON.stringify(committed[field]) !== JSON.stringify(value))) throw revisionError('PRODUCT_REVISION_COMMIT_FAILED', 'Kết quả lưu khác bản sửa đã duyệt.');
+          const committedRow = await trx('product_group').where({ id: productId }).first();
+          const committed=committedRow?{...committedRow,...(revision.patch.spec_groups?{spec_groups:await new ProductGroupRepository(bound).specifications(productId)}:{})}:null;
+          if (!committed || Object.entries(revision.patch).some(([field, value]) => !isDeepStrictEqual(committed[field],value))) throw revisionError('PRODUCT_REVISION_COMMIT_FAILED', 'Kết quả lưu khác bản sửa đã duyệt.');
         }
       }
       const [updated] = await trx('product_group_revision').where({ id: revisionId }).update({ status: targetStatus, reviewer_id: actor.id, review_reason: reason?.trim() || null, decided_at: trx.fn.now(), published_at: decision === 'publish' ? trx.fn.now() : null }).returning('*');

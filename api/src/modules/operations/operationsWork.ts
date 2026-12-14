@@ -119,6 +119,7 @@ export class OperationsWork {
     }else if(['page_content','project','service'].includes(module)){
       title=trx.raw('s.title');version=trx.raw('s.updated_at::text');creator=trx.raw('(select a.id from admin_user a where a.logic_user_id=s.created_by limit 1)');owned=trx.raw('s.created_by = ?',[actor.logic_user_id??-1]);manageable=actor.can_review_content===true&&actor.permissions.includes(`${module}.update`);if(manageable)available=trx.raw("s.review_status in ('pending_review','approved') and s.publish_status<>'published'");
     }else if(module==='media'){
+      query.whereExists(trx('media_intake_item as uploaded').whereRaw('uploaded.batch_id=s.id'));
       title=trx.raw("coalesce(nullif(s.batch_name,''),'Đợt media')");version=trx.raw('s.updated_at::text');
       creator=trx.raw('(select a.id from admin_user a where a.logic_user_id=s.created_by limit 1)');
       owned=trx.raw('s.created_by = ?',[actor.logic_user_id??-1]);blocked=mediaBlockedSql(trx);

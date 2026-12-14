@@ -21,4 +21,14 @@ test('automatic media links require a full model code, not a prefix or similar p
   assert.equal(mediaLinkMatchesModel(preview('01_SC68NC3063.webp','SC68NC3063')),true);
   assert.equal(mediaLinkMatchesModel(preview('photo.webp','SCUE2',['SCUE2'])),true);
   assert.equal(mediaLinkMatchesModel({before:{file:{original_filename:'01_SCUE2.webp'},variant:null}}),false);
+  assert.equal(mediaLinkMatchesModel({before:{file:{original_filename:'01_SINGLE-100W.webp'},variant:null,group:{model_code:'SINGLE-100W'}}}),true);
+  assert.equal(mediaLinkMatchesModel({before:{file:{original_filename:'01_SINGLE-100W.webp'},variant:{model_code:'OTHER'},group:{model_code:'SINGLE-100W'}}}),false);
+});
+
+test('every unfinished media file can be inspected through explicit pages',()=>{
+  const items=Array.from({length:45},(_,index)=>({id:`file-${index}`,status:'suggested',original_filename:`photo-${index}.webp`,source_path:'source',candidates:[],mime_type:'image/webp'}));
+  const detail={batch:{id:'batch'},items}as unknown as Parameters<typeof mediaBatchSource>[0];
+  const seen=[];for(let page=1;page<=3;page++){const result=mediaBatchSource(detail,undefined,20,page);seen.push(...result.items.map(item=>item.id));assert.equal(result.pagination.next_page,page<3?page+1:null);assert.equal(result.pagination.total,45);}
+  assert.equal(new Set(seen).size,45);assert.equal(seen.length,45);
+  items[0].status='applied';assert.equal(mediaBatchSource(detail,undefined,20,1).items[0].id,'file-1');
 });

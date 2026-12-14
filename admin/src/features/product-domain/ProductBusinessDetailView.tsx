@@ -3,6 +3,8 @@
 import { ReactNode } from 'react';
 import { ProductImageGalleryCard } from './ProductImageGalleryCard';
 import { ProductFeatureEditor } from './ProductFeatureEditor';
+import {PriceInput} from '@/components/form/PriceInput';
+import {ProductSpecificationsFields} from './ProductSpecificationsFields';
 import { ProductPicker } from './ProductPicker';
 import { type BusinessReferenceData as ReferenceData } from './businessListFilters';
 import { getDisplayPublishBlockers } from './businessForm';
@@ -431,6 +433,11 @@ function renderProductGroupSections({
               onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
           </Field>
+          <Field label="Mã sản phẩm / Model" htmlFor="product-group-model-code" readOnly={!canSave}>
+            <Input id="product-group-model-code" value={form.model_code??''} maxLength={128} readOnly={!canSave} placeholder="Nhập mã sản phẩm của hãng" onChange={event=>setForm({...form,model_code:event.target.value})}/>
+            {form.model_code_origin==='variant'&&<p className="mt-1 text-xs text-muted-foreground">Mã model của biến thể duy nhất đang có.</p>}
+            {form.variant_model_codes&&<p className="mt-1 break-words text-xs text-muted-foreground">Các model: {form.variant_model_codes}</p>}
+          </Field>
           <Field
             label="Danh mục chính"
             htmlFor={categoryLevel1Id}
@@ -535,6 +542,7 @@ function renderProductGroupSections({
             />
           </Field>
         </TwoColumnGrid>
+        <ProductSpecificationsFields value={form.spec_groups??'[]'} onChange={value=>setForm({...form,spec_groups:value})} readOnly={!canSave}/>
           </SectionCard>
 
           {!isCreate && recordId ? (
@@ -732,27 +740,7 @@ function renderProductVariantSections({
             readOnly={!canSave}
             error={fieldErrors.public_price_amount}
           >
-            <Input
-              id={publicPriceAmountId}
-              data-field="public_price_amount"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={2147483647}
-              step={1}
-              aria-invalid={Boolean(fieldErrors.public_price_amount)}
-              aria-describedby={buildFieldDescribedBy(
-                publicPriceAmountId,
-                false,
-                fieldErrors.public_price_amount
-              )}
-              value={form.public_price_mode === 'public_price' ? form.public_price_amount : ''}
-              readOnly={!canSave}
-              disabled={form.public_price_mode !== 'public_price'}
-              onChange={(event) =>
-                setForm({ ...form, public_price_amount: event.target.value })
-              }
-            />
+            <PriceInput id={publicPriceAmountId} value={form.public_price_mode==='public_price'?form.public_price_amount:''} readOnly={!canSave} disabled={form.public_price_mode!=='public_price'} onChange={value=>setForm({...form,public_price_amount:value})}/>
             {form.public_price_mode === 'public_price' && canPreviewPublicPrice(form.public_price_amount) ? (
               <p className="mt-1 text-sm font-semibold text-primaryStrong">
                 Xem trước: {formatCurrency(form.public_price_amount)}

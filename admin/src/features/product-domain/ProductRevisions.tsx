@@ -16,8 +16,8 @@ interface Revision {
   base_snapshot: Record<string, unknown>; patch: Record<string, unknown>;
   submitted_at: string; decided_at: string | null; review_reason: string | null;
 }
-const labels: Record<string, string> = { name: 'Tên sản phẩm', slug: 'Đường dẫn', category_id: 'Danh mục', brand_id: 'Thương hiệu', short_description: 'Mô tả ngắn', detailed_description: 'Mô tả chi tiết', thumbnail_file_id: 'Ảnh đại diện', seo_title: 'Tiêu đề SEO', seo_description: 'Mô tả SEO', seo_og_image_file_id: 'Ảnh chia sẻ', status: 'Trạng thái hoạt động', sort_order: 'Thứ tự' };
-function text(value: unknown) { return value == null ? 'Chưa có' : String(value); }
+const labels: Record<string, string> = { model_code:'Mã sản phẩm / Model',spec_groups:'Thông số kỹ thuật sản phẩm',name: 'Tên sản phẩm', slug: 'Đường dẫn', category_id: 'Danh mục', brand_id: 'Thương hiệu', short_description: 'Mô tả ngắn', detailed_description: 'Mô tả chi tiết', thumbnail_file_id: 'Ảnh đại diện', seo_title: 'Tiêu đề SEO', seo_description: 'Mô tả SEO', seo_og_image_file_id: 'Ảnh chia sẻ', status: 'Trạng thái hoạt động', sort_order: 'Thứ tự' };
+function text(value: unknown) { if(Array.isArray(value))return value.map(object).map(group=>`${String(group.group_name??'Thông số kỹ thuật')}\n${(Array.isArray(group.items)?group.items:[]).map(object).map(item=>`${item.spec_name}: ${item.spec_value}`).join('\n')}`).join('\n\n')||'Chưa có';return value == null ? 'Chưa có' : String(value); }
 export function ProductRevisions(props:Parameters<typeof ProductRevisionsContent>[0]){
   const auth=useAuthState();
   return <ProductRevisionsContent key={`${auth.user?.id??''}:${[...auth.roles].sort().join(',')}:${[...auth.permissions].sort().join(',')}`} {...props}/>;

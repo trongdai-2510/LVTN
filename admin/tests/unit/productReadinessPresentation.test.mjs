@@ -72,7 +72,7 @@ test('missing specifications lead directly to the model fields on Information',(
     const issue=evaluateProductReadiness(base,{active_variants,active_specs:0}).publicationIssues.find(item=>item.code==='product_technical_spec_missing');
     assert.ok(issue);
     assert.equal(sectionForProductIssue(issue),'main');
-    assert.equal(productIssueAnchor(issue),'#product-group-variants');
-    assert.match(issue.action,active_variants?/Nhập thông số/:/Thêm mã sản phẩm/);
+    assert.equal(productIssueAnchor(issue),'#product-group-specifications');
+    assert.match(issue.action,/Nhập thông số/);
   }
 });

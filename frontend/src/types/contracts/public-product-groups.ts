@@ -166,6 +166,7 @@ export interface PublicTechnicalDocument {
 export interface PublicProductGroupDetailResponse {
   product_group: {
     id: string;
+    model_code?:string|null;
     name: string;
     slug: string;
     category_id: string;

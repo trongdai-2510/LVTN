@@ -1,3 +1,4 @@
+import type {ProductSpecificationGroup} from './productSpecifications';
 export const PRODUCT_GROUP_TABLE = 'product_group';
 export const PRODUCT_VARIANT_TABLE = 'product_variant';
 export const PRODUCT_CATEGORY_TABLE = 'product_category';
@@ -72,6 +73,8 @@ export type ProductHighlightSpecSourceType = (typeof PRODUCT_HIGHLIGHT_SPEC_ALLO
 
 export interface ProductGroupRecord {
   id: string;
+  model_code?:string|null;
+  spec_groups?:ProductSpecificationGroup[];
   name: string;
   slug: string;
   category_id: string;
@@ -117,6 +120,8 @@ export interface ProductGroupDependencyCounts {
 }
 
 export interface ProductGroupMutationInput {
+  model_code?:string|null;
+  spec_groups?:ProductSpecificationGroup[];
   name?: string;
   slug?: string;
   category_id?: string;

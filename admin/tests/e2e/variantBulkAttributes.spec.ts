@@ -7,20 +7,22 @@ import {getQaAuth,loginQaActor,type QaAuth} from './qaAuth';
 const api=process.env.API_BASE_URL!;
 function stored(auth:QaAuth){return{accessToken:auth.access_token,refreshToken:auth.refresh_token,user:auth.user,roles:auth.roles,permissions:auth.permissions};}
 
-test('product Information adds its first manufacturer model and specifications through the real form',async({page,request})=>{
+test('product Information saves and publishes its own code and specifications with zero variants',async({page,request})=>{
   const admin=await getQaAuth(request,api),headers={Authorization:`Bearer ${admin.access_token}`},token=randomUUID();
   const source=(await(await request.get(`${api}/public/product-groups?page_size=1`)).json()).data.items[0];
   const original=(await(await request.get(`${api}/public/product-groups/${source.slug}`)).json()).data.product_group;
-  const response=await request.post(`${api}/song-thanh/product-groups`,{headers,data:{name:`QA Information ${token}`,slug:`qa-info-${token}`,category_id:original.category_id,brand_id:original.brand_id}});
+  const response=await request.post(`${api}/song-thanh/product-groups`,{headers,data:{name:`QA Information ${token}`,slug:`qa-info-${token}`,category_id:original.category_id,brand_id:original.brand_id,thumbnail_file_id:original.thumbnail_file_id}});
   expect(response.ok()).toBeTruthy();const group=(await response.json()).data.product_group,code=`INFO-${token}`;
   await page.addInitScript(auth=>sessionStorage.setItem('song-thanh-admin-auth',JSON.stringify(auth)),stored(admin));await page.goto(`/admin/product-groups/${group.id}`);
-  await expect(page.locator('#product-group-variants')).toContainText('Chưa có mã sản phẩm');
-  await page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Thêm mã sản phẩm',exact:true});
-  await dialog.getByLabel('Tên biến thể',{exact:true}).fill('Model thử thông số');await dialog.getByLabel('Mã model',{exact:true}).fill(code);
-  await dialog.getByRole('combobox',{name:'Tên thông số',exact:true}).fill('Công suất');await dialog.getByPlaceholder('Giá trị',{exact:true}).fill('100 W');await dialog.getByRole('button',{name:'Lưu mã sản phẩm',exact:true}).click();
-  await expect(dialog).toBeHidden();await expect(page.locator('#product-group-variants')).toContainText(code);await expect(page.locator('#product-group-variants')).toContainText('Công suất: 100 W');
-  const models=(await(await request.get(`${api}/song-thanh/product-variants?product_group_id=${group.id}&include_attributes=true`,{headers})).json()).data.items;
-  expect(models).toHaveLength(1);expect(models[0].model_code).toBe(code);expect(models[0].attributes).toContainEqual(expect.objectContaining({attribute_name:'Công suất',attribute_value:'100 W'}));
+  await page.getByLabel('Mã sản phẩm / Model',{exact:true}).fill(code);
+  const specifications=page.getByRole('region',{name:'Thông số sản phẩm',exact:true});await specifications.getByRole('button',{name:'Thêm thông số',exact:true}).click();
+  await specifications.getByLabel('Tên thông số 1.1',{exact:true}).fill('Công suất');await specifications.getByLabel('Giá trị thông số 1.1',{exact:true}).fill('100 W');
+  await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();await expect(page.getByText('Đã lưu thay đổi.',{exact:true})).toBeVisible();
+  await page.reload();await expect(page.getByLabel('Mã sản phẩm / Model',{exact:true})).toHaveValue(code);await expect(specifications.getByLabel('Giá trị thông số 1.1',{exact:true})).toHaveValue('100 W');
+  const detail=(await(await request.get(`${api}/song-thanh/product-groups/${group.id}`,{headers})).json()).data;
+  expect(detail.dependency_counts.active_variants).toBe(0);expect(detail.product_group.model_code).toBe(code);expect(detail.product_group.spec_groups[0].items).toContainEqual(expect.objectContaining({spec_name:'Công suất',spec_value:'100 W'}));
+  expect((await request.put(`${api}/song-thanh/product-groups/${group.id}`,{headers,data:{review_status:'approved',publish_status:'published',expected_updated_at:detail.product_group.updated_at}})).ok()).toBeTruthy();
+  const published=(await(await request.get(`${api}/public/product-groups/${group.slug}`)).json()).data;expect(published.product_group.model_code).toBe(code);expect(published.variants).toHaveLength(0);expect(published.shared_spec_groups[0].items).toContainEqual(expect.objectContaining({spec_name:'Công suất',spec_value:'100 W'}));
 });
 async function fixture(request:APIRequestContext,count=15,nia=false){
   const admin=await getQaAuth(request,api),headers={Authorization:`Bearer ${admin.access_token}`},token=randomUUID();

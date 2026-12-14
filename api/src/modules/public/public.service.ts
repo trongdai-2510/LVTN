@@ -654,6 +654,7 @@ export class PublicService {
       product_group: {
         id: productGroup.id,
         name: productGroup.name,
+        model_code:productGroup.model_code??(variants.length===1?variants[0].model_code:null),
         slug: productGroup.slug,
         category_id: productGroup.category_id,
         category_name: productGroup.category_name,

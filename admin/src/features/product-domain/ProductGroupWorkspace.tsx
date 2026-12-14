@@ -799,13 +799,13 @@ function ProductGroupWorkspaceContent({
           <section id="product-group-variants" className="rounded-sm border border-border bg-panel">
             <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <div>
-                <h2 className="text-base font-semibold text-text">Mã sản phẩm và thông số kỹ thuật</h2>
+                <h2 className="text-base font-semibold text-text">Biến thể</h2>
                 {!loading ? <p className="mt-1 text-sm text-muted-foreground">{variants.length} model · Chọn mã để xem hoặc nhập thông số riêng của từng model.</p> : null}
               </div>
               {canCreateVariant ? (
                 <Button type="button" size="sm" onClick={openCreateVariantModal}>
                   <Plus className="h-4 w-4" />
-                  Thêm mã sản phẩm
+                  Thêm biến thể
                 </Button>
               ) : null}
             </div>
@@ -816,8 +816,8 @@ function ProductGroupWorkspaceContent({
             ) : variants.length === 0 ? (
               <div className="p-4 sm:p-5">
                 <EmptyState
-                  title="Chưa có mã sản phẩm"
-                  description="Thêm model đầu tiên, nhập mã của hãng và các thông số kỹ thuật trong cùng biểu mẫu."
+                  title="Chưa có biến thể"
+                  description="Chỉ thêm biến thể khi sản phẩm có nhiều phiên bản cần quản lý riêng."
                 />
               </div>
             ) : (
@@ -843,7 +843,7 @@ function ProductGroupWorkspaceContent({
 
           <Modal
         open={variantModal?.mode === 'create'}
-        title="Thêm mã sản phẩm"
+        title="Thêm biến thể"
         onClose={closeVariantModal}
         panelClassName="max-w-[960px]"
         bodyClassName="bg-[#f7f8fb] p-0"

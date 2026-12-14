@@ -108,6 +108,8 @@ export class ProductGroupListQueryDto {
 }
 
 export class CreateProductGroupDto {
+  @IsOptional() @IsString() @MaxLength(128) model_code?:string|null;
+  @IsOptional() @IsArray() spec_groups?:unknown[];
   @IsString()
   name!: string;
 
@@ -167,6 +169,8 @@ export class CreateProductGroupDto {
 }
 
 export class UpdateProductGroupDto {
+  @IsOptional() @IsString() @MaxLength(128) model_code?:string|null;
+  @IsOptional() @IsArray() spec_groups?:unknown[];
   @IsOptional()
   @IsISO8601()
   expected_updated_at?: string;

@@ -129,7 +129,7 @@ export function evaluateProductReadiness(
     issues.push(
       issue('product_technical_spec_missing', 'blocking', 'publication', 'variant', 'variants',
         'Thiếu thông số kỹ thuật', 'Cần ít nhất một thông số kỹ thuật chung hoặc của biến thể.',
-        countValue(dependencies.active_variants)===0?'Thêm mã sản phẩm và thông số':'Nhập thông số kỹ thuật')
+        'Nhập thông số kỹ thuật')
     );
   }
 

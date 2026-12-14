@@ -92,5 +92,5 @@ export function formatCurrency(value: unknown) {
 
 export function canPreviewPublicPrice(value: string) {
   const amount = Number(value);
-  return value.trim() !== '' && Number.isSafeInteger(amount) && amount > 0 && amount <= 2_147_483_647;
+  return /^\d+$/.test(value) && Number.isSafeInteger(amount) && amount > 0 && amount <= 2_147_483_647;
 }

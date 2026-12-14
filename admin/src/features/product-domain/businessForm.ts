@@ -1,3 +1,4 @@
+import {specificationPayload} from './productSpecificationsForm';
 import { evaluateProductReadiness } from './productReadiness';
 import { readProductFeatures } from './productFeatures';
 import type { BusinessKind } from './businessTypes';
@@ -112,7 +113,8 @@ function getProductGroupPersistedPublishBlockers(
     category_level_2_id: form.category_level_2_id || form.category_id
   };
 
-  return evaluateProductReadiness(normalizedProduct, dependencies).blockingIssues.map(
+  const entered=specificationPayload(form.spec_groups??'[]').reduce((sum,group)=>sum+group.items.filter(item=>item.spec_name.trim()&&item.spec_value.trim()).length,0);
+  return evaluateProductReadiness(normalizedProduct, {...dependencies,active_specs:Math.max(Number(dependencies.active_specs??0),entered)}).blockingIssues.map(
     (item) => `${item.title}. ${item.action}.`
   );
 }
@@ -177,6 +179,8 @@ export function buildBusinessPayload(
     case 'productGroup':
       return stripNulls({
         name: requiredOrNull(form.name),
+        ...(form.model_code_origin==='variant'&&form.model_code===form.inherited_model_code?{}:{model_code:optionalText(form.model_code??'')}),
+        spec_groups:specificationPayload(form.spec_groups??'[]'),
         slug: optionalText(form.slug),
         category_id: optionalText(form.category_id),
         brand_id: optionalText(form.brand_id),
@@ -258,6 +262,11 @@ export function businessFormFromRecord(
     case 'productGroup':
       return {
         name: stringValue(record.name),
+        model_code:stringValue(record.model_code),
+        model_code_origin:stringValue(record.model_code_origin),
+        inherited_model_code:record.model_code_origin==='variant'?stringValue(record.model_code):'',
+        variant_model_codes:Array.isArray(record.variant_model_codes)&&record.variant_model_codes.length>1?record.variant_model_codes.join(' · '):'',
+        spec_groups:JSON.stringify(record.spec_groups??[]),
         category_level_1_id:
           stringValue(record.category_level_1_id) || stringValue(record.category_id),
         category_id:
@@ -332,6 +341,8 @@ export function createBusinessForm(kind: BusinessKind): Record<string, string> {
     case 'productGroup':
       return {
         name: '',
+        model_code:'',
+        spec_groups:'[]',
         category_level_1_id: '',
         category_id: '',
         brand_id: '',

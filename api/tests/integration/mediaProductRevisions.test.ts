@@ -13,6 +13,9 @@ import {MediaIntakeRepository} from '../../src/modules/mediaIntake/mediaIntakeRe
 import {MediaIntakeService} from '../../src/modules/mediaIntake/mediaIntakeService';
 import type {LocalMediaAnalysis} from '../../src/modules/mediaIntake/localMediaAnalysis';
 import {ProductRevisionService} from '../../src/modules/product-group/productRevision.service';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {join,resolve,relative,isAbsolute} from 'node:path';
+import {FILE_LIBRARY_STORAGE_ROOT} from '../../src/modules/file/file-storage';
 
 test('media image attachment uses confirmed sources, actual grants and ordinary product publication review',async suite=>{
   assert.match(process.env.DATABASE_NAME??'',/_qa_nia_\d{13}$/);assert.equal(process.env.AI_PROVIDER,'openai');assert.equal(process.env.AI_LIVE_REQUESTS_ENABLED,'true');
@@ -39,6 +42,28 @@ test('media image attachment uses confirmed sources, actual grants and ordinary 
       return{service,batch:batch.batch.id,item:item.item.id};
     }
     async function isolated(name:string,body:(transaction:Knex.Transaction)=>Promise<void>){await suite.test(name,async()=>assert.rejects(trx.transaction(async transaction=>{await body(transaction);throw new Rollback();}),Rollback));}
+    await isolated('identical uploaded bytes reuse the existing image only in the exact same model scope',async transaction=>{
+      const directory=await mkdtemp(join(FILE_LIBRARY_STORAGE_ROOT,'qa-media-duplicate-'));
+      try{
+        const template=await transaction('file_metadata').where({id:files[0]}).first(),fileIds=[randomUUID(),randomUUID(),randomUUID()];
+        for(const [index,id]of fileIds.entries()){
+          const bytes=Buffer.from(index===2?'other image data':'same image bytes'),path=join(directory,`${id}.webp`);await writeFile(path,bytes);
+          await transaction('file_metadata').insert({...template,id,stored_path:path,storage_location:'local',original_filename:'same-name.webp',file_size:bytes.length});
+        }
+        await new ProductGroupRepository({db:transaction}as unknown as KnexService).replaceProductImages(group,[{file_id:files[0],product_variant_id:null},{file_id:fileIds[0],product_variant_id:variant}]);
+        const {media}=services(transaction),batch=await media.createBatch({batch_name:'QA duplicate image'},actor),added=await media.addItem(batch.batch.id,{file_id:fileIds[1]},actor);assert.ok(added.item);
+        const before=await transaction('product_image').where({product_group_id:group}).orderBy('id');
+        await media.confirmItem(batch.batch.id,added.item.id,{mode:'attach',attachments:[{kind:'image',product_group_id:group,product_variant_id:variant,set_thumbnail:false}]},actor);
+        const applied=await media.applyBatch(batch.batch.id,actor);assert.equal(applied.applied,1);assert.equal(applied.pending_review,0);
+        assert.deepEqual(await transaction('product_image').where({product_group_id:group}).orderBy('id'),before);
+        assert.equal((await transaction('media_intake_item').where({id:added.item.id}).first()).applied_result[0].duplicate,true);
+        const secondBatch=await media.createBatch({batch_name:'QA same filename different bytes'},actor),different=await media.addItem(secondBatch.batch.id,{file_id:fileIds[2]},actor);assert.ok(different.item);
+        await media.confirmItem(secondBatch.batch.id,different.item.id,{mode:'attach',attachments:[{kind:'image',product_group_id:group,product_variant_id:variant,set_thumbnail:false}]},actor);
+        assert.equal((await media.applyBatch(secondBatch.batch.id,actor)).pending_review,1);
+      }finally{
+        const target=resolve(directory),within=relative(FILE_LIBRARY_STORAGE_ROOT,target);assert.ok(within&&!within.startsWith('..')&&!isAbsolute(within));await rm(target,{recursive:true});
+      }
+    });
     await isolated('applying a published image creates one pending product revision and does not mutate live image/file links',async transaction=>{
       const before=await transaction('product_image').where({product_group_id:group}).orderBy('id');
       const {service,batch,item}=await prepare(transaction),applied=await service.media.applyBatch(batch,actor);

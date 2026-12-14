@@ -19,9 +19,12 @@ function failureMessage(code: string) {
   if(code==='AUTH_FORBIDDEN')return 'Tài khoản hiện tại không còn quyền thực hiện bước này. Cần người có quyền xử lý hoặc duyệt thay đổi.';
   if(code==='AI_API_ERROR')return 'Chưa kết nối được dịch vụ AI. Tiến độ đã lưu được giữ lại; hãy thử lại sau.';
   if(code==='NIA_TOOL_LIMIT')return 'Công việc còn bước chưa xong. Tiếp tục để NIA xử lý phần còn lại từ tiến độ đã lưu.';
+  if(code==='NIA_WORK_REMAINING')return 'NIA chưa kiểm tra hết các công việc đã giao. Chọn Tiếp tục công việc để xử lý phần còn lại; các phần đã làm được giữ lại.';
   if (code === 'AI_CONFIG_INVALID') return 'Backend thiếu cấu hình API hợp lệ. Cần quản trị viên kiểm tra cấu hình dịch vụ.';
   if (code === 'AI_RATE_LIMIT') return 'Nhà cung cấp AI đang giới hạn lượt gọi. Công việc được giữ lại; hãy thử lại sau.';
-  if (code === 'AI_MALFORMED') return 'Dịch vụ AI trả về phản hồi chưa hợp lệ. Hãy gửi lại câu hỏi.';
+  if (code === 'AI_MALFORMED') return 'Dịch vụ AI trả về phản hồi chưa đọc được. Tiến độ đã lưu được giữ lại; chọn Tiếp tục công việc để thử lại từ phần đang làm.';
+  if (code === 'AI_OUTPUT_LIMIT') return 'Phản hồi của dịch vụ AI bị cắt trước khi viết xong. Tiến độ đã lưu được giữ lại; chọn Tiếp tục công việc để xử lý tiếp.';
+  if (code === 'AI_TOOL_CALL_MISSING') return 'Dịch vụ AI chưa trả lời gọi công cụ làm việc dù đã được cấp công cụ. NIA đã dừng và giữ tiến độ; cần kiểm tra khả năng gọi công cụ của kết nối/model AI, không cần cấp lại quyền tài khoản.';
   if (code === 'AI_TIMEOUT') return 'Dịch vụ AI phản hồi quá chậm. Nội dung và tiến độ đã lưu vẫn được giữ lại.';
   if (code === 'AI_LIVE_DISABLED') return 'Kết nối AI đang tắt. Hãy kiểm tra cấu hình dịch vụ.';
   return 'NIA gặp lỗi xử lý và chưa hoàn tất việc này. Kiểm tra các thay đổi đã lưu bên dưới trước khi thử lại.';

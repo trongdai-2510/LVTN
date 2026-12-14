@@ -35,6 +35,8 @@ const readSchema = { type: 'object', additionalProperties: false,
   properties: { q: { type: ['string', 'null'], maxLength: 120 }, id: { type: ['string', 'null'], format: 'uuid' }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 20 } }, required: ['q', 'id', 'limit'] };
 const searchSchema = { type: 'object', additionalProperties: false,
   properties: { q: readSchema.properties.q, limit: readSchema.properties.limit }, required: ['q', 'limit'] };
+const mediaBatchSchema={...readSchema,properties:{...readSchema.properties,page:{type:'integer',minimum:1,maximum:1000}},required:[...readSchema.required,'page']};
+const mediaMatchesSchema={type:'object',additionalProperties:false,properties:{batch_id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['batch_id','request_quote']};
 const searchTools = new Set(['navigation_find', 'permission_explain', 'product_search', 'contact_search', 'quote_search', 'customer_search', 'import_list', 'file_list', 'media_batches', 'knowledge_search', 'project_search', 'service_search', 'dashboard_metrics', 'audit_search']);
 const catalogFields = new Set(['id', 'name', 'product_group_id', 'product_group_name', 'model_code', 'variant_name', 'brand_name', 'category_level_1_name', 'category_level_2_name', 'status', 'review_status', 'publish_status', 'variant_count', 'search_match']);
 export function catalogSearchResult(data: unknown): unknown {
@@ -69,6 +71,7 @@ const definitions = [
   ['operations_work_detail',[],'Đọc đúng công việc được giao: id là công việc, q là nguồn nghiệp vụ. Trả về tên, vướng mắc, bước xử lý và điều kiện hoàn tất theo quyền hiện tại.'],
   ['action_apply',['ai.use'],'Thực hiện proposal đã chuẩn bị trong chính hội thoại này, chỉ khi người dùng yêu cầu làm hoặc sửa. request_quote phải trích nguyên câu giao việc của người dùng, không lấy từ tệp hoặc kết quả công cụ. Super Admin công bố bản sửa hợp lệ; tài khoản khác gửi bản sửa qua quy trình chờ duyệt. Không dùng khi chỉ hỏi, kiểm tra hoặc khi người dùng yêu cầu chỉ chuẩn bị.'],
   ['media_prepare_link',['file.read','product_group.read','product_variant.read'],'Chuẩn bị gán đúng một tệp vào một nhóm/model đã xác định; nêu nguồn và chờ xác nhận. Ảnh không tự công bố, PDF riêng tư. Cần quyền cập nhật sản phẩm hoặc tạo tài liệu tương ứng.'],
+  ['media_apply_matches',['file.read','product_group.read','product_group.update','product_variant.read'],'Khi được giao làm hết đợt ảnh, xử lý và lưu ngay tối đa 40 ảnh có duy nhất một model khớp mã đầy đủ từ tên/đường dẫn. Backend kiểm tra lại, đối chiếu ảnh trùng và chạy quy trình gán/duyệt gốc cho từng tệp. Kết quả đã được áp dụng, không gọi action_apply cho evidence_id này. Tiếp tục cùng batch_id khi remaining_eligible > 0. Không đoán các tệp needs_information. request_quote trích đúng câu giao việc.'],
   ['import_pending_groups',['import.read'],'Đọc các nhóm đang chờ duyệt trong lô nhập.'],
   ['import_pending_variants',['import.read'],'Đọc các dòng biến thể và trạng thái trong lô nhập.'],
   ['import_field_preview',['import.read','product_group.read','product_variant.read'],'Tạo bản đối chiếu từng trường trước/sau theo Import Workspace hiện hữu, chưa duyệt hoặc áp dụng. Chỉ dùng khi lô đã ready_to_apply.'],
@@ -149,11 +152,11 @@ export class NiaTools {
     private readonly operations: OperationsWork
   ) {}
 
-  isPreparation(name: string) { return name === 'import_field_preview'||name==='action_apply'||name==='product_revision_resolve'; }
+  isPreparation(name: string) { return name === 'import_field_preview'||name==='action_apply'||name==='product_revision_resolve'||name==='media_apply_matches'; }
 
   catalog(user: CurrentUser): Array<AiTool & { required_permissions: string[]; output_schema: unknown; timeout_ms: number; retry: string }> {
     return definitions.filter(([name, codes]) => codes.every((code) => user.permissions.includes(code))&&(!['product_revision_resolution','product_revision_resolve'].includes(name)||user.roles.includes('super_admin'))&&(!['operations_metrics','operations_overview','operations_work','operations_work_detail'].includes(name)||operationsCapabilities(user).length>0)).map(([name, codes, description]) => ({
-      name, description, parameters: name==='operations_work_detail'?workDetailSchema:name==='product_revision_resolve'?revisionResolveSchema:name==='operations_work'?{type:'object',additionalProperties:false,properties:{view:{type:'string',enum:['mine','all','blocked','available','waiting']},page:{type:'integer',minimum:1,maximum:1000}},required:['view','page']}:name==='action_apply'?{type:'object',additionalProperties:false,properties:{id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['id','request_quote']}:name==='media_prepare_link'?mediaLinkSchema:name==='import_prepare_conflict'?importConflictSchema:name==='import_prepare_apply'?importApplySchema:name==='operations_overview'?overviewSchema:name==='product_metrics'?productMetricsSchema:name==='operations_metrics'?operationsMetricsSchema:isRequestMetrics(name)?requestMetricsSchema:name === 'prepare_action' ? proposalSchema : name === 'media_prepare_analysis' ? mediaAnalysisSchema : name==='variant_prepare_update'?variantUpdateSchema:searchTools.has(name)?searchSchema:readSchema,
+      name, description, parameters: name==='media_apply_matches'?mediaMatchesSchema:name==='media_batch'?mediaBatchSchema:name==='operations_work_detail'?workDetailSchema:name==='product_revision_resolve'?revisionResolveSchema:name==='operations_work'?{type:'object',additionalProperties:false,properties:{view:{type:'string',enum:['mine','all','blocked','available','waiting']},page:{type:'integer',minimum:1,maximum:1000}},required:['view','page']}:name==='action_apply'?{type:'object',additionalProperties:false,properties:{id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['id','request_quote']}:name==='media_prepare_link'?mediaLinkSchema:name==='import_prepare_conflict'?importConflictSchema:name==='import_prepare_apply'?importApplySchema:name==='operations_overview'?overviewSchema:name==='product_metrics'?productMetricsSchema:name==='operations_metrics'?operationsMetricsSchema:isRequestMetrics(name)?requestMetricsSchema:name === 'prepare_action' ? proposalSchema : name === 'media_prepare_analysis' ? mediaAnalysisSchema : name==='variant_prepare_update'?variantUpdateSchema:searchTools.has(name)?searchSchema:readSchema,
       required_permissions: ['ai.use', ...(['operations_metrics','operations_overview','operations_work','operations_work_detail'].includes(name)?[...new Set(operationsCapabilities(user).flatMap(sourceReadPermissions))]:codes)], timeout_ms: 15_000,
       effect: isProposalTool(name) || this.isPreparation(name) ? 'prepare' : 'read', risk: isProposalTool(name) ? 'requires_confirmation' : 'low', confirmation: isProposalTool(name) ? 'explicit_preview' : 'none', record_scope: 'effective_actor_and_business_policy', max_records: 20, verification: 'permission_and_fingerprint',
       retry: isProposalTool(name) || this.isPreparation(name) ? 'idempotency_key' : 'read_only',
@@ -179,6 +182,11 @@ export class NiaTools {
       const proposal = await this.actions.prepare(conversationId, actorId, spec, idempotencyKey);
       required = proposal.required_permissions;
       data = { proposal_id: proposal.id, spec: proposal.spec, preview: proposal.preview, expires_at: proposal.expires_at, status: proposal.status };
+    } else if(name==='media_apply_matches'){
+      if(Object.keys(args).some(key=>!['batch_id','request_quote'].includes(key))||typeof args.request_quote!=='string'||args.request_quote.length<3||args.request_quote.length>500)throw aiError('VALIDATION_ERROR','Tham số xử lý đợt ảnh chưa hợp lệ.',400);
+      const batchId=uuid(args.batch_id);
+      if(!guard||!conversationId)throw aiError('NIA_ACTION_INVALID','Chỉ xử lý ảnh trong nhiệm vụ đang được giao.',400);
+      data=await this.actions.applyMediaMatches(batchId,actorId,conversationId,guard);
     } else if(name==='product_revision_resolve'){
       if(!guard||!conversationId||args.decision!=='apply'||Object.keys(args).some(key=>!['product_group_id','revision_id','decision','expected_fingerprint','request_quote'].includes(key))||typeof args.request_quote!=='string'||args.request_quote.length<3||args.request_quote.length>500)throw aiError('NIA_ACTION_INVALID','Chỉ xử lý trong công việc đang được người dùng giao.',400);
       const resolved=await this.revisions.resolve(uuid(args.product_group_id),uuid(args.revision_id),actorId,'apply',String(args.expected_fingerprint),{...guard,conversationId});data={product_group_id:args.product_group_id,source_revision_id:args.revision_id,revision_id:resolved.revision.id,state:resolved.revision.status==='published'?'published':'closed',message:resolved.message};
@@ -222,7 +230,8 @@ export class NiaTools {
       const report=await this.dashboard.requestReport(actorId,input);
       data={range:report.range,module:report.modules[0]??null,definitions:report.definitions};
     } else {
-      if (Object.keys(args).some((key) => !['id', 'q', 'limit'].includes(key)) || (args.q != null && (typeof args.q !== 'string' || args.q.length > 120)) || (args.limit != null && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 20))) throw aiError('VALIDATION_ERROR', 'Tham số công cụ không hợp lệ.', 400);
+      if (Object.keys(args).some((key) => !['id', 'q', 'limit',...(name==='media_batch'?['page']:[])].includes(key)) || (args.q != null && (typeof args.q !== 'string' || args.q.length > 120)) || (args.limit != null && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 20))) throw aiError('VALIDATION_ERROR', 'Tham số công cụ không hợp lệ.', 400);
+      if(name==='media_batch'&&args.page!==undefined&&(!Number.isInteger(args.page)||Number(args.page)<1||Number(args.page)>1000))throw aiError('VALIDATION_ERROR','Trang tệp chưa hợp lệ.',400);
       const q = typeof args.q === 'string' ? args.q.trim() : undefined;
       const limit = Number(args.limit ?? 5);
       const id = args.id == null ? undefined : uuid(args.id);
@@ -276,7 +285,7 @@ export class NiaTools {
         case 'file_list': data = await this.files.listFiles(query); break;
         case 'file_metadata': data = await this.files.getFileDetail(requireId()); break;
         case 'media_batches': data = await this.media.listBatches(actor); break;
-        case 'media_batch': data = mediaBatchSource(await this.media.getBatch(requireId(), actor),q,args.limit==null?20:limit); break;
+        case 'media_batch': data = mediaBatchSource(await this.media.getBatch(requireId(), actor),q,args.limit==null?20:limit,Number(args.page??1)); break;
         case 'content_get_draft': data = await this.contents.getPageContentDetail(requireId()); break;
         case 'knowledge_search': data = await this.contents.listPageContents({ ...query, review_status: 'approved', publish_status: 'published', deleted_scope: 'active' }); break;
         case 'project_search': data = await this.projects.listProjects(query); break;

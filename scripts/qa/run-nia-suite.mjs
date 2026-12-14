@@ -111,6 +111,7 @@ try {
   await run('api-build', ['node_modules/@nestjs/cli/bin/nest.js', 'build'], join(workspace, 'api'));
   await run('nia-new-business-integration',['--require','ts-node/register','--test','tests/integration/niaBusinessActions.test.ts'],join(workspace,'api'));
   await run('product-revision-resolution',['--require','ts-node/register','--test','tests/integration/productRevisionResolution.test.ts'],join(workspace,'api'));
+  await run('product-information',['--require','ts-node/register','--test','tests/integration/productInformation.test.ts'],join(workspace,'api'));
   if(agentOnly) {
     await run('nia-agent-unit',['--require','ts-node/register','--test','--test-concurrency=2','tests/unit/*.test.ts'],join(workspace,'api'),{TEMP:unitTemporary,TMP:unitTemporary,TMPDIR:unitTemporary});
     await run('nia-agent-integration',['--require','ts-node/register','--test','--test-concurrency=1','tests/integration/niaAgent.test.ts','tests/integration/nia.test.ts','tests/integration/niaVariantActions.test.ts','tests/integration/niaVariantConcurrency.test.ts'],join(workspace,'api'));

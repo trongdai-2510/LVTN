@@ -248,7 +248,7 @@ export function validateVariantDraft(draft?: ProductVariantDraft) {
   if (!draft?.variant_name.trim()) return 'Vui lòng nhập tên biến thể.';
   if (
     draft.public_price_mode === 'public_price' &&
-    (!draft.public_price_amount.trim() ||
+    (!/^\d+$/.test(draft.public_price_amount) ||
       !Number.isSafeInteger(Number(draft.public_price_amount)) ||
       Number(draft.public_price_amount) < 1 ||
       Number(draft.public_price_amount) > 2_147_483_647)

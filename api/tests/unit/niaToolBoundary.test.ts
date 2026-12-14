@@ -18,6 +18,7 @@ const contract: Array<[string, string[]]> = [
   ['import_prepare_conflict',['import.read','import.conflict_resolve']],
   ['import_prepare_apply',['import.read','import.review','import.apply','product_group.read','product_variant.read']],
   ['media_prepare_link',['file.read','product_group.read','product_variant.read','product_group.update']],
+  ['media_apply_matches',['file.read','product_group.read','product_variant.read','product_group.update']],
   ['product_search', ['product_group.read']], ['product_detail', ['product_group.read']],
   ['product_revisions', ['product_group.read']],
   ['variant_list', ['product_variant.read']], ['variant_specs', ['product_variant.read']],
@@ -45,6 +46,7 @@ const all = [...new Set(['ai.use', ...contract.flatMap(([, permissions]) => perm
 const id = '91000000-0000-4000-8000-000000000001';
 function argsFor(name: string): Record<string, unknown> {
   if(name==='action_apply')return{id,request_quote:'Làm giúp tôi'};
+  if(name==='media_apply_matches')return{batch_id:id,request_quote:'Làm giúp tôi'};
   if(name==='operations_work')return{view:'mine',page:1};
   if(name==='operations_work_detail')return{id,q:'contact'};
   if(name==='import_prepare_conflict')return{conflict_id:id,decision:'keep_existing',note:'QA'};

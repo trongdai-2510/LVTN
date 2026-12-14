@@ -24,6 +24,15 @@ export function NiaEvidencePanel({ item, onSelect, canSelect }: { item: NiaEvide
     <p className={styles.meta}>Đọc lúc {new Date(item.read_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>
     {item.tool_name==='operations_work_detail'&&record(data)&&<div className={styles.sourceRecord}><div><strong>{String(data.title??'Công việc đang hỗ trợ')}</strong>{typeof data.blocker_reason==='string'&&<p>{data.blocker_reason}</p>}{typeof data.completion==='string'&&<p>Hoàn tất khi: {data.completion}</p>}{typeof data.route==='string'&&workRoute.test(data.route)&&<Link href={data.route}>Mở công việc</Link>}</div></div>}
     {item.tool_name==='media_batch'&&record(data)&&record(data.counts)&&<p className={styles.meta}>Đã gán {Number(data.counts.applied)||0}/{Number(data.counts.total)||0} tệp · Còn {Number(data.counts.unfinished)||0} tệp cần xử lý.</p>}
+    {item.tool_name==='media_apply_matches'&&record(data)&&<div className={styles.sourceList}>
+      <p>Đã xử lý {Number(data.processed_now)||0} tệp trong lượt này; {Number(data.duplicates)||0} ảnh đã có sẵn, không thêm ảnh lặp.</p>
+      <p>Còn {Number(data.remaining_eligible)||0} tệp đã khớp có thể làm tiếp · {Number(data.needs_information)||0} tệp cần xác minh mã.</p>
+      {Number(data.pending_review)>0&&<p>{Number(data.pending_review)} thay đổi đang chờ duyệt.</p>}
+      {Number(data.failed_count)>0&&<p>{Number(data.failed_count)} tệp chưa lưu được trong lượt này.</p>}
+      {Array.isArray(data.results)&&data.results.filter(record).map((row,index)=><p key={`error-${index}`}>{String(row.filename)}: {String(row.message??'Chưa lưu được. Cần kiểm tra lại dữ liệu.')}</p>)}
+      {Array.isArray(data.missing_examples)&&data.missing_examples.filter(record).map((row,index)=><p key={index}>{String(row.filename)}: {String(row.reason)}</p>)}
+      {typeof data.batch_id==='string'&&/^[0-9a-f-]{36}$/i.test(data.batch_id)&&<Link href={`/media?batch_id=${data.batch_id}`}>Mở đợt ảnh để xem kết quả</Link>}
+    </div>}
     {item.tool_name==='import_field_preview' && record(data) && Array.isArray(data.fields) && <NiaImportDiff fields={data.fields} />}
     {item.tool_name.endsWith('_request_metrics')&&<NiaRequestMetrics data={data}/>}
     {item.tool_name==='operations_metrics'&&<NiaOperationsMetrics data={data}/>}

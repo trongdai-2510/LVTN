@@ -20,6 +20,7 @@ import {
 } from './productGroupTransactionGuard';
 import { rankProductMatches, type ProductSearchMode } from './productSearch';
 import { revisionActor, revisionDiff, revisionError, revisionHash, revisionSnapshot } from './productRevisionPolicy';
+import {readProductSpecifications,replaceProductSpecifications,type ProductSpecificationGroup} from './productSpecifications';
 import {
   BRAND_TABLE,
   FILE_METADATA_TABLE,
@@ -86,6 +87,7 @@ export type ProductGroupWriteOutcome =
 const PRODUCT_GROUP_RECORD_COLUMNS = [
   'id',
   'name',
+  'model_code',
   'slug',
   'category_id',
   'brand_id',
@@ -108,6 +110,8 @@ const PRODUCT_GROUP_RECORD_COLUMNS = [
 @Injectable()
 export class ProductGroupRepository {
   constructor(private readonly knexService: KnexService) {}
+  specifications(id:string){return readProductSpecifications(this.knexService.db,id);}
+  async modelCodes(id:string){return this.knexService.db('product_variant').where({product_group_id:id,status:'active'}).whereNull('deleted_at').whereNotNull('model_code').whereRaw("btrim(model_code)<>''").select('id','model_code').orderBy('sort_order').orderBy('id');}
 
   async readHighlightContext<T>(id:string,variantId:string|null,read:(repository:ProductGroupRepository,fingerprint:string)=>Promise<T>,actorId?:string){
     return this.knexService.db.transaction(async trx=>{
@@ -210,6 +214,7 @@ export class ProductGroupRepository {
       .select(
         `${groupAlias}.id`,
         `${groupAlias}.name`,
+        `${groupAlias}.model_code`,
         `${groupAlias}.slug`,
         `${groupAlias}.category_id`,
         `${categoryLevel1Alias}.id as category_level_1_id`,
@@ -267,7 +272,7 @@ export class ProductGroupRepository {
 
   private async findSearchMatches(query: string) {
     const [groups, variants] = await Promise.all([
-      this.knexService.db(PRODUCT_GROUP_TABLE).select('id', 'name'),
+      this.knexService.db(PRODUCT_GROUP_TABLE).select('id', 'name','model_code'),
       this.knexService.db(PRODUCT_VARIANT_TABLE)
         .select('product_group_id', 'variant_name', 'sku', 'external_code', 'model_code')
         .whereNull('deleted_at')
@@ -296,6 +301,7 @@ export class ProductGroupRepository {
       .first(
         `${groupAlias}.id`,
         `${groupAlias}.name`,
+        `${groupAlias}.model_code`,
         `${groupAlias}.slug`,
         `${groupAlias}.category_id`,
         `${categoryLevel1Alias}.id as category_level_1_id`,
@@ -485,8 +491,10 @@ export class ProductGroupRepository {
     };
   }
 
-  async hasTechnicalSpecifications(productGroupId: string): Promise<boolean> {
-    return ((await this.technicalSpecCountMap([productGroupId])).get(productGroupId) ?? 0) > 0;
+  async hasTechnicalSpecifications(productGroupId: string,shared?:ProductSpecificationGroup[]): Promise<boolean> {
+    let count=(await this.technicalSpecCountMap([productGroupId])).get(productGroupId)??0;
+    if(shared!==undefined)count+=shared.reduce((sum,group)=>sum+group.items.length,0)-(await this.specifications(productGroupId)).reduce((sum,group)=>sum+group.items.length,0);
+    return count>0;
   }
 
   async publicPriceSummary(productGroupId: string): Promise<ProductGroupPublicPriceSummary> {
@@ -540,6 +548,7 @@ export class ProductGroupRepository {
       const [row] = await trx<ProductGroupRecord>(PRODUCT_GROUP_TABLE)
         .insert({
           name: input.name,
+          model_code:input.model_code??null,
           slug: input.slug,
           category_id: input.category_id,
           brand_id: input.brand_id ?? null,
@@ -556,6 +565,7 @@ export class ProductGroupRepository {
         })
         .returning('*');
 
+      if(input.spec_groups!==undefined)await replaceProductSpecifications(trx,row.id,input.spec_groups);
       await this.syncFileUsage(trx, row.id, PRODUCT_GROUP_THUMBNAIL_FIELD_NAME, null, row.thumbnail_file_id);
       await this.syncFileUsage(trx, row.id, PRODUCT_GROUP_OG_IMAGE_FIELD_NAME, null, row.seo_og_image_file_id);
       return row;
@@ -593,8 +603,10 @@ export class ProductGroupRepository {
         {previous:existing.seo_og_image_file_id,next:nextOgImageId??null}
       ]);
       const patch: Record<string, unknown> = {};
+      if(input.spec_groups!==undefined){await replaceProductSpecifications(trx,id,input.spec_groups);patch.updated_at=trx.fn.now();}
       for (const field of [
         'name',
+        'model_code',
         'slug',
         'category_id',
         'brand_id',
@@ -629,6 +641,7 @@ export class ProductGroupRepository {
       const current = await trx<ProductGroupRecord>(PRODUCT_GROUP_TABLE).where({ id }).forUpdate().first();
       if (!current || current.deleted_at || current.publish_status !== 'published' || current.review_status !== 'approved') throw revisionError('PRODUCT_REVISION_SOURCE_CHANGED', 'Bản công bố đã thay đổi. Hãy tải lại sản phẩm.');
       if (!expectedUpdatedAt || isStaleWrite(current.updated_at, expectedUpdatedAt)) throw revisionError('PRODUCT_REVISION_STALE', 'Sản phẩm đã thay đổi hoặc thiếu phiên bản. Hãy tải lại trước khi gửi bản sửa.');
+      if(input.spec_groups!==undefined)current.spec_groups=await readProductSpecifications(trx,id);
       const patch = revisionDiff(current, input);
       if (!Object.keys(patch).length) throw revisionError('PRODUCT_REVISION_EMPTY', 'Không có thay đổi nội dung để gửi duyệt.', 400);
       const base = revisionSnapshot(current);

@@ -61,6 +61,11 @@ test('dashboard work overview derives current responsibility, blockers and confi
       await scope('admin_role_permission').where({admin_role_id:role,admin_permission_id:grants.find(row=>row.code==='contact.read')!.id}).delete();
       await assert.rejects(work.guide(actor,'contact',ids[0]),{code:'AUTH_FORBIDDEN'});
     });
+    await isolated('an empty upload batch is not counted as work before a file is added',async({scope})=>{
+      const codes=await scope('admin_permission').whereIn('code',['file.read','product_group.read','product_variant.read']).pluck('id');await scope('admin_role_permission').insert(codes.map(id=>({admin_role_id:role,admin_permission_id:id}))).onConflict(['admin_role_id','admin_permission_id']).ignore();
+      const work=new OperationsWork({db:scope}as unknown as KnexService),empty=randomUUID(),before=await work.overview(actor);await scope('media_intake_batch').insert({id:empty,batch_name:'QA empty upload',created_by:logic(actor)});
+      assert.deepEqual((await work.overview(actor)).counts,before.counts);assert.ok(!(await work.list(actor,{source:'media',view:'mine'})).items.some(item=>item.source_record_id===empty));
+    });
     throw new Rollback();
   }),Rollback);}finally{await db.destroy();}
 });

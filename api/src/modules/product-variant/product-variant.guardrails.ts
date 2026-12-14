@@ -174,10 +174,10 @@ export function resolvePriceState(input: {
     return { public_price_mode: mode, public_price_amount: null };
   }
   const amount = typeof input.requestedAmount === 'undefined' ? input.currentAmount : input.requestedAmount;
-  if (amount === null || typeof amount === 'undefined' || amount <= 0 || amount > PRODUCT_VARIANT_MAX_PUBLIC_PRICE_AMOUNT) {
+  if (amount === null || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0 || amount > PRODUCT_VARIANT_MAX_PUBLIC_PRICE_AMOUNT) {
     throw new AppError({
       code: 'PRODUCT_VARIANT_PRICE_BRANCH_INVALID',
-      message: 'public_price_amount is required and must be greater than 0 for public_price mode.',
+      message: 'Giá công khai phải là số nguyên từ 1 đến 2.147.483.647 đồng.',
       statusCode: HttpStatus.CONFLICT
     });
   }

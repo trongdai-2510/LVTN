@@ -1,5 +1,6 @@
 import { lockEffectiveActors } from '../../common/permissions/effective-access';
 import { Injectable } from '@nestjs/common';
+import {AppError} from '../../common/errors/app-error';
 import { mediaLinkMatchesModel } from './nia.media-link';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
@@ -95,7 +96,45 @@ export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permission
 export class NiaActions {
   constructor(private readonly connection: KnexService, private readonly policy: NiaPolicy) {}
 
-  async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal}) {
+  async applyMediaMatches(batchId:string,actorId:string,conversationId:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
+    guard.signal.throwIfAborted();
+    if(!await this.connection.db('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).first('id'))throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
+    const actor=await this.policy.actor(actorId);requirePermissions(actor,['product_group.read','product_group.update','product_variant.read','file.read']);
+    await this.conversation(this.connection.db,conversationId,actorId);
+    const batch=await this.connection.db('media_intake_batch').where({id:batchId}).whereNull('deleted_at').first();
+    if(!batch||!['open','partially_applied'].includes(batch.status))throw aiError('NIA_ACTION_INVALID','Đợt ảnh không còn mở để xử lý.',409);
+    if(batch.import_batch_id)requirePermissions(actor,['import.read']);
+    const items=await this.connection.db('media_intake_item as mi').join('file_metadata as f','f.id','mi.file_id').where('mi.batch_id',batchId).whereIn('mi.status',['pending','suggested','unmatched']).whereNull('f.deleted_at').select('mi.*','f.original_filename','f.mime_type').orderBy('mi.created_at').orderBy('mi.id');
+    const candidates=items.flatMap(item=>Array.isArray(item.candidates)?item.candidates:[]),variantIds=[...new Set(candidates.map(candidate=>candidate.variantId).filter((id):id is string=>typeof id==='string'))];
+    const variants=variantIds.length?await this.connection.db('product_variant').whereIn('id',variantIds).where({status:'active'}).whereNull('deleted_at').select('id','product_group_id','model_code'):[];
+    const eligible=items.flatMap(item=>{
+      if(!String(item.mime_type).startsWith('image/'))return [];
+      const matches=(Array.isArray(item.candidates)?item.candidates:[]).filter((candidate:{variantId:string;groupId:string})=>{const variant=variants.find(variant=>variant.id===candidate.variantId&&variant.product_group_id===candidate.groupId);return variant&&mediaLinkMatchesModel({before:{file:{original_filename:item.original_filename},item,variant}});});
+      return matches.length===1?[{item,match:matches[0]}]:[];
+    });
+    const results:Array<{filename:string;state:string;duplicate?:boolean;message?:string}>=[];
+    for(const {item,match}of eligible.slice(0,40)){
+      guard.signal.throwIfAborted();
+      let proposal:Proposal|undefined;
+      try{
+        proposal=await this.prepare(conversationId,actorId,{resource:'media',target_id:item.id,operation:'link',value:{batch_id:batchId,product_group_id:match.groupId,product_variant_id:match.variantId,kind:'image'}},randomUUID());
+        const result=await this.executeRequested(proposal.id,actorId,conversationId,{...guard,batchRunId:guard.workflowId});
+        results.push({filename:item.original_filename,state:String(result.state??'applied'),duplicate:'duplicate'in result&&result.duplicate===true});
+      }catch(error){
+        if(guard.signal.aborted)throw error;
+        if(proposal)await this.cancel(proposal.id,actorId);
+        if(error&&typeof error==='object'&&'code'in error&&['AUTH_FORBIDDEN','AI_CANCELLED'].includes(String(error.code)))throw error;
+        results.push({filename:item.original_filename,state:'blocked',message:error instanceof AppError?error.message:'Chưa lưu được tệp này. Cần kiểm tra lỗi dữ liệu trước khi thử lại.'});
+      }
+    }
+    const completed=results.filter(row=>row.state!=='blocked').length;
+    const eligibleIds=new Set(eligible.map(row=>row.item.id));
+    return {batch_id:batchId,checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-completed),needs_information:items.length-eligible.length,
+      results:results.filter(row=>row.state==='blocked').slice(0,5),processed_examples:results.filter(row=>row.state!=='blocked').slice(0,3),failed_count:results.filter(row=>row.state==='blocked').length,missing_examples:items.filter(item=>!eligibleIds.has(item.id)).slice(0,5).map(item=>({filename:item.original_filename,reason:'Chưa có một model khớp đầy đủ, cần xác minh mã sản phẩm.'})),
+      next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.'};
+  }
+
+  async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal;batchRunId?:string}) {
     return this.connection.db.transaction(async trx=>{
       guard?.signal.throwIfAborted();
       if(guard&&!await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('id'))throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
@@ -104,7 +143,7 @@ export class NiaActions {
       const proposal=await trx<Proposal>('nia_action_proposal').where({id:uuid(id),actor_id:actorId,conversation_id:conversationId}).first();
       if(!proposal)throw aiError('NOT_FOUND','Không tìm thấy thay đổi trong công việc đang xử lý.',404);
       if(proposal.status==='pending'&&proposal.spec.resource==='media'&&proposal.spec.operation==='link'&&!mediaLinkMatchesModel(proposal.preview))throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Mã trên tên tệp hoặc nguồn phân tích chưa khớp đầy đủ model đích. Chưa tự gán; cần người dùng xác định đúng model cho tệp này.',409);
-      const confirmed=await actions.confirm(id,actorId);
+      const confirmed=await actions.confirm(id,actorId,guard?.batchRunId===guard?.workflowId?guard?.batchRunId:undefined);
       const result=confirmed.result as {revision_id?:string;product_group_id?:string;state?:string};
       const actor=await actions.policy.actor(actorId,trx);
       if(result?.revision_id&&hasPrivilegedWorkflowAuthority(actor)) {
@@ -154,7 +193,7 @@ export class NiaActions {
     });
   }
 
-  async confirm(id: string, actorId: string) {
+  async confirm(id: string, actorId: string,batchRunId?:string) {
     return this.connection.db.transaction(async (trx) => {
       const candidate = await trx<Proposal>('nia_action_proposal').where({ id: uuid(id), actor_id: actorId }).first('spec');
       const candidateAction=candidate?normalizeAction(candidate.spec):null;
@@ -212,7 +251,7 @@ export class NiaActions {
           const linked=applied.items.find(item=>item.id===action.spec.target_id)?.applied_result;
           const revision=Array.isArray(linked)?linked.find((item:{revision_id?:string})=>!!item.revision_id):null;
           if(revision?.revision_id)revisionId=revision.revision_id;
-          mediaOutcome={batch_id:value.batch_id,product_group_id:value.product_group_id,...(applied.pending_review?{state:'pending_review'}:{state:'applied'})};
+          mediaOutcome={batch_id:value.batch_id,product_group_id:value.product_group_id,duplicate:Array.isArray(linked)&&linked.some((item:{duplicate?:boolean})=>item.duplicate===true),...(applied.pending_review?{state:'pending_review'}:{state:'applied'})};
         } else {
           const job = await queue.create(String(action.spec.value), action.spec.target_id, actorId, proposal.id);
           result = job; jobId = job.id;
@@ -231,7 +270,7 @@ export class NiaActions {
         else result = await service.createInternalNote(action.spec.target_id, { note_text: String(action.spec.value), request_key: proposal.id }, user);
       }
       // Do not retain complete customer/contact payloads in NIA action history.
-      const outcome = { target_id: action.spec.target_id, operation: action.spec.operation, committed: true, ...(jobId ? { job_id: jobId, state: 'queued' } : {}), ...(revisionId ? { revision_id: revisionId, state: 'pending_review' } : {}),...(variantOutcome??{}),...mediaOutcome };
+      const outcome = { target_id: action.spec.target_id, operation: action.spec.operation, committed: true,...(batchRunId?{batch_run_id:uuid(batchRunId)}:{}), ...(jobId ? { job_id: jobId, state: 'queued' } : {}), ...(revisionId ? { revision_id: revisionId, state: 'pending_review' } : {}),...(variantOutcome??{}),...mediaOutcome };
       if (!result) throw aiError('NIA_COMMIT_UNVERIFIED', 'Service không trả kết quả nghiệp vụ.');
       await trx('audit_log').insert({ id: randomUUID(), entity_type: action.table, entity_id: action.spec.target_id,
         actor_id: actorId, action: 'update', old_value: JSON.stringify({ proposal_id: id, fingerprint: proposal.fingerprint }),
@@ -261,7 +300,7 @@ export class NiaActions {
     return this.connection.db.transaction(async trx=>{
       const actor = await this.policy.actor(actorId,trx);
       await this.conversation(trx, conversationId, actorId);
-      const rows = await trx<Proposal>('nia_action_proposal').where({ conversation_id: conversationId, actor_id: actorId }).orderBy('created_at', 'desc').limit(50);
+      const rows = await trx<Proposal>('nia_action_proposal').where({ conversation_id: conversationId, actor_id: actorId }).whereNot(query=>query.where('status','completed').whereRaw("result->>'batch_run_id' is not null")).orderBy('created_at', 'desc').limit(50);
       const visible=rows.reverse().filter(row=>row.required_permissions.every(code=>actor.permissions.includes(code)));
       return Promise.all(visible.map(async row=>{
         if(!['variant','product','media'].includes(row.spec.resource))return{...row,preview:minimize(row.preview)};
@@ -303,7 +342,7 @@ export class NiaActions {
     }
     const item = await trx('media_intake_item').where({id:action.spec.target_id,batch_id:batchId}).whereIn('status',['pending','suggested','unmatched']).forUpdate().first();
     if (!link || !item) return item;
-    const group = await trx('product_group').where({id:link.product_group_id}).whereNull('deleted_at').forShare().first('id','name','updated_at','publish_status');
+    const group = await trx('product_group').where({id:link.product_group_id}).whereNull('deleted_at').forShare().first('id','name','model_code','updated_at','publish_status');
     if (!group) return null;
     const variant = link.product_variant_id ? await trx('product_variant').where({id:link.product_variant_id,product_group_id:group.id}).whereNull('deleted_at').forShare().first('id','model_code','updated_at') : null;
     if (link.product_variant_id && !variant) throw aiError('NIA_ACTION_INVALID','Model không thuộc sản phẩm đã chọn.',400);

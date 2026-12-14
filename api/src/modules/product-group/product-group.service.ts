@@ -37,6 +37,7 @@ import {
   normalizeStatus
 } from './product-group.guardrails';
 import { ProductGroupRepository } from './product-group.repository';
+import {normalizeProductSpecifications} from './productSpecifications';
 import { revisionDiff, revisionError } from './productRevisionPolicy';
 import {ProductChildVersionDto} from './productChildRevision.dto';
 import {productChildRevisionSummary,type ProductChildEdit} from './productChildRevisionPolicy';
@@ -139,9 +140,15 @@ export class ProductGroupService {
     if (!productGroup) {
       throw this.notFound('Product group was not found.');
     }
+    const models=await this.productGroupRepository.modelCodes(id);
+    const inheritedModel=productGroup.model_code==null&&models.length===1?models[0].model_code:null;
     return {
       product_group: {
         ...productGroup,
+        model_code:productGroup.model_code??inheritedModel,
+        model_code_origin:inheritedModel?'variant':'product',
+        variant_model_codes:models.map(model=>String(model.model_code)),
+        spec_groups:await this.productGroupRepository.specifications(id),
         public_price_summary: await this.productGroupRepository.publicPriceSummary(id)
       },
       dependency_counts: await this.productGroupRepository.dependencyCounts(id)
@@ -163,6 +170,7 @@ export class ProductGroupService {
     if (existing.deleted_at) {
       throw this.conflict('Product group is archived.');
     }
+    if(input.spec_groups!==undefined)existing.spec_groups=await this.productGroupRepository.specifications(id);
     const currentlyPublished = existing.review_status === 'approved' && existing.publish_status === 'published';
     const mutation = await this.normalizeUpdateInput(id, input, existing, currentlyPublished || (currentUser?.roles.includes('super_admin') ?? false));
     const publishedEdit = currentlyPublished && Object.keys(revisionDiff(existing, mutation)).length > 0;
@@ -710,6 +718,8 @@ export class ProductGroupService {
 
     const mutation = {
       name,
+      model_code:normalizeNullableText('model_code',input.model_code,128)??null,
+      ...(input.spec_groups!==undefined?{spec_groups:normalizeProductSpecifications(input.spec_groups)}:{}),
       slug,
       category_id: assertUuid('category_id', input.category_id),
       brand_id: normalizeNullableUuid('brand_id', input.brand_id) ?? null,
@@ -745,7 +755,7 @@ export class ProductGroupService {
 
   private async normalizeUpdateInput(
     id: string,
-    input: Pick<UpdateProductGroupDto, 'name' | 'slug' | 'category_id' | 'brand_id' | 'short_description' | 'detailed_description' | 'thumbnail_file_id' | 'review_status' | 'publish_status' | 'seo_title' | 'seo_description' | 'seo_og_image_file_id' | 'status' | 'sort_order'>,
+    input: Pick<UpdateProductGroupDto, 'name' | 'model_code' | 'spec_groups' | 'slug' | 'category_id' | 'brand_id' | 'short_description' | 'detailed_description' | 'thumbnail_file_id' | 'review_status' | 'publish_status' | 'seo_title' | 'seo_description' | 'seo_og_image_file_id' | 'status' | 'sort_order'>,
     currentRecord?: ProductGroupRecord,
     actorIsSuperAdmin = false
   ): Promise<ProductGroupMutationInput> {
@@ -754,6 +764,8 @@ export class ProductGroupService {
       throw this.notFound('Product group was not found.');
     }
     const mutation: ProductGroupMutationInput = {};
+    if(input.model_code!==undefined)mutation.model_code=normalizeNullableText('model_code',input.model_code,128)??null;
+    if(input.spec_groups!==undefined)mutation.spec_groups=normalizeProductSpecifications(input.spec_groups);
     if (typeof input.name !== 'undefined') {
       mutation.name = normalizeRequiredText('name', input.name, PRODUCT_GROUP_NAME_MAX_LENGTH);
     }
@@ -997,7 +1009,7 @@ export class ProductGroupService {
         }
       });
     }
-    if (checkSpecs && (!productGroupId || !(await this.productGroupRepository.hasTechnicalSpecifications(productGroupId)))) {
+    if (checkSpecs && (productGroupId ? !(await this.productGroupRepository.hasTechnicalSpecifications(productGroupId,input.spec_groups)) : !input.spec_groups?.some(group=>group.items.length))) {
       throw new AppError({
         code: 'PRODUCT_GROUP_PUBLISH_REQUIRES_SPEC',
         message:

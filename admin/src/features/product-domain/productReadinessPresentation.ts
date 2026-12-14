@@ -12,7 +12,7 @@ export function sectionForProductIssue(issue: ProductReadinessIssue): ProductWor
 }
 
 export function productIssueAnchor(issue: ProductReadinessIssue): string {
-  if(['product_technical_spec_missing','product_variant_missing'].includes(issue.code))return '#product-group-variants';
+  if(['product_technical_spec_missing','product_variant_missing'].includes(issue.code))return '#product-group-specifications';
   return issue.source === 'workflow' && issue.code !== 'product_archived'
     ? '#product-group-display'
     : '';

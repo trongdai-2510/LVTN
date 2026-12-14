@@ -781,6 +781,22 @@ test('empty searches and media sources stay readable without raw payloads on mob
   expect(fixture.unexpected).toEqual([]);
 });
 
+test('bulk media explains saved work, duplicate images and individual failures without raw data',async({page})=>{
+  const fixture=await mockAdmin(page);fixture.useLive();await page.goto('/admin/nia');
+  await page.getByLabel('Nội dung cần hỗ trợ').fill('Làm hết công việc còn lại');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();
+  await expect(page.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();
+  fixture.detail.workflows[0].evidence=[{evidence_id:'batch-result',tool_name:'media_apply_matches',kind:'draft',read_at:new Date().toISOString(),required_permissions:['file.read'],data:{batch_id:'84000000-0000-4000-8000-000000000001',processed_now:40,duplicates:40,remaining_eligible:13,needs_information:2,failed_count:1,results:[{filename:'01_TEST.webp',message:'Dữ liệu sản phẩm vừa thay đổi. Hãy đọc lại trước khi gán.'}],missing_examples:[{filename:'01_SCSS.webp',reason:'Cần xác minh mã sản phẩm.'}]}}];
+  await page.reload();await page.getByText('Nguồn tham khảo (1)',{exact:true}).click();
+  await expect(page.getByText('Đã xử lý 40 tệp trong lượt này; 40 ảnh đã có sẵn, không thêm ảnh lặp.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Còn 13 tệp đã khớp có thể làm tiếp · 2 tệp cần xác minh mã.',{exact:true})).toBeVisible();
+  await expect(page.getByText('1 tệp chưa lưu được trong lượt này.',{exact:true})).toBeVisible();
+  await expect(page.getByText('01_TEST.webp: Dữ liệu sản phẩm vừa thay đổi. Hãy đọc lại trước khi gán.',{exact:true})).toBeVisible();
+  await expect(page.locator('pre')).toHaveCount(0);expect(fixture.unexpected).toEqual([]);
+  Object.assign(fixture.detail.workflows[0],{status:'paused',error_code:'AI_TOOL_CALL_MISSING',result:null,resumable:true});
+  await page.reload();await expect(page.getByText(/Dịch vụ AI chưa trả lời gọi công cụ làm việc/)).toBeVisible();
+  await expect(page.getByText(/không cần cấp lại quyền tài khoản/)).toBeVisible();
+});
+
 test('multiple model sources render as a readable table within the mobile viewport',async({page})=>{
   const fixture=await mockAdmin(page);fixture.useLive();await page.goto('/admin/nia');
   await page.getByLabel('Nội dung cần hỗ trợ').fill('Tìm nhóm thiết bị');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();await expect(page.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();

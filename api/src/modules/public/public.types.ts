@@ -236,6 +236,7 @@ interface PublicTechnicalDocument {
 
 interface PublicProductGroupDetail {
   id: string;
+  model_code?:string|null;
   name: string;
   slug: string;
   category_id: string;
@@ -569,6 +570,7 @@ export interface PublicPageContentDetailResponse {
  * normalize ở admin write path. Public read chỉ pass-through.
  */
 export interface PublicExtraBlocksPayload {
+  document?: { pdf: PublicFileSummary | null; pages: PublicFileSummary[] } | null;
   blocks: PublicExtraBlockItem[];
   layout: PublicPageContentLayout | null;
 }

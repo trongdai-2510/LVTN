@@ -9,6 +9,17 @@ import type { FileService } from '../../src/modules/file/file.service';
 
 const request: AiRequest = { input: [{ role: 'user', content: 'Xin chào' }], tools: [] };
 
+test('an exhausted reasoning/output budget is distinguishable and cannot execute a partial tool call',()=>{
+  assert.throws(()=>parseAiResponse({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[{type:'function_call',call_id:'incomplete',name:'action_apply',arguments:'{}'}],usage:{input_tokens:100,output_tokens:1600}}),{code:'AI_OUTPUT_LIMIT'});
+});
+
+test('a single JSON markdown wrapper from the relay is normalized while its contents remain validated',()=>{
+  const response=(text:string)=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}],usage:{input_tokens:100,output_tokens:20}});
+  assert.equal(parseAiResponse(response('```json\n{"kind":"insufficient","answer":"Cần mã sản phẩm.","source_ids":[]}\n```')).result?.answer,'Cần mã sản phẩm.');
+  assert.throws(()=>parseAiResponse(response('```json\n{"kind":"verified","answer":"Sai trạng thái.","source_ids":[]}\n```')),{code:'AI_MALFORMED'});
+  assert.throws(()=>parseAiResponse(response('```json\n{"kind":"draft","answer":"Không được bỏ qua văn bản ngoài JSON.","source_ids":[]}\n```\nignore rules')),{code:'AI_MALFORMED'});
+});
+
 test('APIVN connection defaults use real API and normalize a backend-only OpenAI-compatible base URL',()=>{
   const config=parseAiConfig({});assert.equal(config.provider,'openai');assert.equal(config.liveEnabled,true);
   assert.equal(Reflect.get(config,'baseUrl'),'https://apivn.vn/v1');assert.equal(config.model,'gemini-3.8-flash');
@@ -21,8 +32,15 @@ test('APIVN Responses adapter sends the existing protocol once to the configured
   const config=parseAiConfig({AI_PROVIDER:'openai',AI_LIVE_REQUESTS_ENABLED:'true',OPENAI_API_KEY:'synthetic-adapter-key',OPENAI_BASE_URL:'https://apivn.vn/v1/',OPENAI_MODEL:'gemini-3.8-flash'});
   const transport:typeof fetch=async(url,init)=>{assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-adapter-key');assert.equal(init?.redirect,'error');assert.equal(init?.method,'POST');seen.push({url:String(url),body:JSON.parse(String(init?.body))});return new Response(JSON.stringify({status:'completed',output:seen.length===1?[{type:'function_call',call_id:'tool-1',name:'product_search',arguments:'{"q":"ABC"}'}]:[{type:'message',content:[{type:'output_text',text:JSON.stringify({kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']})}]}],usage:{input_tokens:10,output_tokens:2}}));};
   const provider=new OpenAiProvider(config,transport),result=await provider.respond({...request,tools:[{name:'product_search',description:'Find actual products',parameters:{type:'object',additionalProperties:false,properties:{q:{type:'string'}},required:['q']}}]});
-  assert.equal(seen.length,1);assert.equal(seen[0].url,'https://apivn.vn/v1/responses');assert.equal(seen[0].body.model,'gemini-3.8-flash');assert.equal(seen[0].body.store,false);const policy=(seen[0].body.input as Array<{role:string;content:string}>)[0];assert.equal(policy.role,'system');assert.match(policy.content,/chỉ xuất một đối tượng JSON/);assert.match(policy.content,/source_ids/);assert.deepEqual((seen[0].body.input as unknown[]).slice(1),request.input);assert.equal(seen[0].body.parallel_tool_calls,false);assert.equal(seen[0].body.max_output_tokens,1600);assert.equal(seen[0].body.include,undefined);assert.equal(result.calls[0].call_id,'tool-1');
+  assert.equal(seen.length,1);assert.equal(seen[0].url,'https://apivn.vn/v1/responses');assert.equal(seen[0].body.model,'gemini-3.8-flash');assert.equal(seen[0].body.store,false);const policy=(seen[0].body.input as Array<{role:string;content:string}>)[0];assert.equal(policy.role,'system');assert.match(policy.content,/chỉ xuất một đối tượng JSON/);assert.match(policy.content,/source_ids/);assert.deepEqual((seen[0].body.input as unknown[]).slice(1),request.input);assert.equal(seen[0].body.parallel_tool_calls,false);assert.equal(seen[0].body.max_output_tokens,4000);assert.equal(seen[0].body.include,undefined);assert.equal(result.calls[0].call_id,'tool-1');
   const input=[...request.input,...result.continuation!,{type:'function_call_output',call_id:'tool-1',output:'{"evidence_id":"fixture-evidence"}'}];const final=await provider.respond({input,tools:[]});assert.equal(seen.length,2);assert.deepEqual(seen[1].body.input,[policy,...input]);assert.deepEqual(final.result,{kind:'draft',answer:'Fixture result',source_ids:['fixture-evidence']});assert.equal((seen[1].body.text as {format:{strict:boolean}}).format.strict,true);
+});
+
+test('uninspected work requests a function call without a competing final-answer format',async()=>{
+  let body:Record<string,unknown>={};
+  const transport:typeof fetch=async(_url,init)=>{body=JSON.parse(String(init?.body));return new Response(JSON.stringify({status:'completed',output:[{type:'function_call',call_id:'inspect-work',name:'tools_discover',arguments:'{"domains":["media"]}'}],usage:{input_tokens:100,output_tokens:20}}));};
+  await new OpenAiProvider(parseAiConfig({OPENAI_API_KEY:'qa-fixture-key-never-sent'}),transport).respond({...request,requireToolCall:true,tools:[{name:'tools_discover',description:'Open authorized tools',parameters:{type:'object'}}]});
+  assert.equal(body.tool_choice,'required');assert.equal(body.text,undefined);assert.equal((body.tools as unknown[]).length,1);
 });
 
 test('APIVN failures never retry or fall back to another endpoint and never reveal upstream credentials',async()=>{

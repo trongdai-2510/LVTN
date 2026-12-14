@@ -657,7 +657,6 @@ function ProductBusinessDetailContent({
         <BusinessDetailSkeleton withRail={showSystemRail} />
       ) : (
         <>
-          {kind==='productGroup'&&!isCreate&&record.id&&activeProductSection==='main'&&<ProductGroupWorkspace productGroup={record} activeSection="main" editingDisabled={isDirty||saving||selectionBusy||Boolean(confirmAction)} onRelatedChange={refreshRelatedPublicationState}/>}
           {showProductRecordForm ? <form onSubmit={handleSave}><fieldset className="min-w-0" disabled={selectionBusy}>
             <Card className={cn('overflow-visible', kind === 'productGroup' && !isCreate && 'border-0 bg-transparent shadow-none')}>
             <div
@@ -743,6 +742,8 @@ function ProductBusinessDetailContent({
               </div>
             </Card>
           </fieldset></form> : null}
+
+          {kind==='productGroup'&&!isCreate&&record.id&&activeProductSection==='main'&&Number(asRecord(detail.dependency_counts).active_variants)>0&&<ProductGroupWorkspace productGroup={record} activeSection="variants" editingDisabled={isDirty||saving||selectionBusy||Boolean(confirmAction)} onRelatedChange={refreshRelatedPublicationState}/>}
 
           {kind==='category'&&permissions.includes('selection_profile.read')&&!isCreate&&record.id&&!archived&&record.status==='active'&&<SelectionCategoryConfig categoryId={String(record.id)} disabled={isDirty||saving||Boolean(confirmAction)} acquire={()=>{if(mutationInFlightRef.current)return false;mutationInFlightRef.current=true;setSelectionBusy(true);return true;}} release={()=>{mutationInFlightRef.current=false;setSelectionBusy(false);}}/>}
 

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
@@ -72,6 +72,39 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
     await db('admin_user_role').insert([actor, other].map(id => ({ admin_user_id: id, admin_role_id: role })));
     await db('quote_request').insert({ id: quote, full_name: fixtureName, phone: '0901234567', message: 'QA source', status: 'new' });
     await db('contact_request').insert({ id: contact, full_name: fixtureName, phone: '0901234567', message: 'QA alternate source', status: 'new' });
+
+    await suite.test('an unreadable provider reply pauses and resumes the saved task without repeating its question',async()=>{
+      for(const errorCode of ['AI_MALFORMED','AI_OUTPUT_LIMIT']){
+      const id=await conversation(),question='Kiểm tra công việc còn lại';script([()=>{throw aiError(errorCode,'Unreadable provider reply');}]);
+      const sent=await service.send(id,actor,question,randomUUID(),{resource:'quote',id:quote});assert.equal(sent.status,'paused');
+      assert.equal((await service.detail(id,actor)).workflows[0].resumable,true);
+      script([request=>{assert.equal(request.input.filter(value=>{const item=value as {role?:string;content?:unknown};return item.role==='user'&&item.content===question;}).length,1);return finish(request);}]);
+      assert.equal((await service.resume(sent.workflow_id,actor)).status,'completed');
+      }
+    });
+    await suite.test('whole-work completion reads both batches instead of treating one blocked batch as the entire queue',async()=>{
+      const extra=['file.read','product_variant.read','product_group.update'];for(const code of extra)await grant(code);
+      const first=randomUUID(),second=randomUUID(),id=await conversation();let checkedFirst=false,checkedSecond=false;
+      tools.execute=async(name,args,...rest)=>{
+        if(!['operations_overview','media_apply_matches'].includes(name))return originalExecute.call(tools,name,args,...rest);
+        if(name==='media_apply_matches'){if(args.batch_id===first)checkedFirst=true;if(args.batch_id===second)checkedSecond=true;}
+        const data=name==='operations_overview'?{counts:{open:2},items:[first,second].map((id,index)=>({id,source_module:'media',title:`Đợt ${index+1}`}))}:{batch_id:args.batch_id,processed_now:args.batch_id===second?40:0,remaining_eligible:0,needs_information:2,missing_examples:[{filename:'01_SCSS.webp'}]};
+        return{evidence_id:randomUUID(),tool_name:name,arguments:args,required_permissions:['ai.use'],read_at:new Date().toISOString(),fingerprint:createHash('sha256').update(JSON.stringify(data)).digest('hex'),kind:name==='operations_overview'?'verified_source':'draft',data};
+      };
+      try{
+        const quote='làm hết công việc còn lại ở Tổng quan';script([request=>{assert.equal(request.requireToolCall,true);return discover('media');},call('media_apply_matches',{batch_id:first,request_quote:quote}),call('action_apply',{id:randomUUID(),request_quote:quote}),request=>{
+          assert.ok(JSON.stringify(request.input).includes('NIA_UNVERIFIED_TARGET'));
+          const refresh=request.input.flatMap(value=>{const item=value as {role?:string;content?:string};if(item.role!=='user'||!item.content)return[];try{const data=JSON.parse(item.content);return data.type==='sources_after_committed_action'?[data]:[];}catch{return[];}});
+          assert.equal(refresh.length,1);assert.equal(refresh[0].sources,undefined);
+          return finish(request,'Chưa có model cho toàn bộ ảnh.');
+        }]);
+        const sent=await service.send(id,actor,quote,randomUUID(),{resource:'dashboard'},'extended');assert.equal(sent.status,'paused');assert.equal((await row(sent.workflow_id)).error_code,'AI_TOOL_CALL_MISSING');assert.equal((await row(sent.workflow_id)).result,null);
+        assert.equal(checkedFirst,true);assert.equal(checkedSecond,false);
+        script([request=>{assert.equal(request.requireToolCall,true);return call('media_apply_matches',{batch_id:second,request_quote:quote});},request=>{assert.equal(request.requireToolCall,false);return finish(request,'Đã xử lý phần đủ dữ liệu, còn hai ảnh cần mã sản phẩm.');}]);
+        const resumed=await service.resume(sent.workflow_id,actor);assert.equal(resumed.status,'partial',String((await row(sent.workflow_id)).error_code));assert.equal(checkedSecond,true);
+        const final=(await row(sent.workflow_id)).result;assert.equal(final.kind,'insufficient');assert.match(final.answer,/mã\/model chính xác cho tệp 01_SCSS\.webp/);assert.equal((await service.detail(id,actor)).workflows[0].resumable,false);
+      }finally{tools.execute=originalExecute;for(const code of extra)await revoke(code);}
+    });
 
     await suite.test('work requests resolve the exact authorized source and hide it after access is revoked',async()=>{
       const id=await conversation();

@@ -136,6 +136,7 @@ interface PublicProductGroupListRow {
 }
 interface PublicProductGroupDetailRow {
   id: string;
+  model_code:string|null;
   name: string;
   slug: string;
   category_id: string;
@@ -2515,6 +2516,7 @@ export class PublicRepository {
       .first(
         `${groupAlias}.id`,
         `${groupAlias}.name`,
+        `${groupAlias}.model_code`,
         `${groupAlias}.slug`,
         `${groupAlias}.category_id`,
         `${categoryAlias}.name as category_name`,

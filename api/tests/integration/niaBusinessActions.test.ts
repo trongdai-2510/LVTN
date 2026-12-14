@@ -38,6 +38,21 @@ test('NIA original business writes: selected Import fields, media links, content
     async function isolated(name:string,body:(scope:typeof trx,actions:NiaActions,conversation:string)=>Promise<void>){await suite.test(name,async()=>assert.rejects(trx.transaction(async scope=>{
       const cx={db:scope} as unknown as KnexService,actions=new NiaActions(cx,new NiaPolicy(cx)),conversation=randomUUID();await scope('nia_conversation').insert({id:conversation,owner_id:actor.id,title:'QA NIA business'});await body(scope,actions,conversation);throw new Rollback();
     }),Rollback));}
+    await isolated('batch media work applies only exact model matches and leaves similar names for the user',async(scope,actions,conversation)=>{
+      const cx={db:scope}as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{}as LocalMediaAnalysis);
+      const batch=await media.createBatch({batch_name:'QA exact matches'},actor),added=await media.addItem(batch.batch.id,{file_id:file.id},actor);assert.ok(added.item);
+      await scope('media_intake_item').where({id:added.item.id}).update({status:'suggested',source_path:`photos/${model}/image.webp`,candidates:JSON.stringify([{groupId:group,variantId:variant}])});
+      const foreignFile=await scope('file_metadata').whereNull('deleted_at').whereNot({id:file.id}).where('mime_type','like','image/%').first();assert.ok(foreignFile);
+      const missing=await media.addItem(batch.batch.id,{file_id:foreignFile.id},actor);assert.ok(missing.item);
+      await scope('media_intake_item').where({id:missing.item.id}).update({status:'unmatched',candidates:'[]'});
+      const workflow=randomUUID(),lease=randomUUID();await scope('nia_workflow').insert({id:workflow,conversation_id:conversation,request_key:randomUUID(),question:'Làm hết công việc còn lại',status:'running',lease_id:lease});
+      const guard={workflowId:workflow,leaseId:lease,signal:new AbortController().signal};
+      const result=await actions.applyMediaMatches(batch.batch.id,actor.id,conversation,guard);
+      assert.equal(result.processed_now,1,JSON.stringify(result));assert.equal(result.remaining_eligible,0);assert.equal(result.needs_information,1);
+      assert.equal((await scope('media_intake_item').where({id:added.item.id}).first()).status,'applied');assert.equal((await scope('media_intake_item').where({id:missing.item.id}).first()).status,'unmatched');
+      const again=await actions.applyMediaMatches(batch.batch.id,actor.id,conversation,guard);assert.equal(again.processed_now,0);
+      await scope('nia_workflow').where({id:workflow}).update({status:'paused'});await assert.rejects(actions.applyMediaMatches(batch.batch.id,actor.id,conversation,guard),{code:'AI_CANCELLED'});
+    });
     await isolated('Import previews and applies only a reviewed field; confirmation replay never reapplies the batch',async(scope,actions,conversation)=>{
       const cx={db:scope} as unknown as KnexService,imports=new ImportWorkspaceService(new ImportWorkspaceRepository(cx),new LogicUserReferenceRepository(cx));
       const preview=await imports.createFieldPreview(batch,actor,randomUUID()),field=preview.fields.find(f=>f.label==='Công suất');assert.ok(field);
@@ -66,6 +81,17 @@ test('NIA original business writes: selected Import fields, media links, content
       await assert.rejects(actions.confirm(proposal.id,actor.id),{code:'IMPORT_FIELD_SOURCE_CHANGED'});
       assert.equal((await scope('nia_action_proposal').where({id:proposal.id}).first()).status,'pending');
       assert.equal((await scope('import_batch').where({id:batch}).first()).status,'ready_to_apply');
+    });
+    await isolated('NIA links an image to the verified product code without requiring a variant',async(scope,actions,conversation)=>{
+      await scope('product_group').where({id:group}).update({model_code:model});
+      await scope('product_variant').where({product_group_id:group}).update({deleted_at:scope.fn.now()});
+      const cx={db:scope}as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{}as LocalMediaAnalysis);
+      const intake=await media.createBatch({batch_name:'QA single product'},actor),added=await media.addItem(intake.batch.id,{file_id:file.id},actor);assert.ok(added.item);
+      await scope('media_intake_item').where({id:added.item.id}).update({source_path:`photos/${model}/image.webp`});
+      const proposal=await actions.prepare(conversation,actor.id,{resource:'media',target_id:added.item.id,operation:'link',value:{batch_id:intake.batch.id,product_group_id:group,product_variant_id:null,kind:'image'}},randomUUID());
+      const result=await actions.executeRequested(proposal.id,actor.id,conversation);assert.equal(result.state,'applied');
+      assert.equal((await scope('media_intake_item').where({id:added.item.id}).first()).status,'applied');
+      assert.equal(Number((await scope('product_variant').where({product_group_id:group}).whereNull('deleted_at').count('* as count').first())!.count),0);
     });
     await isolated('media linking uses the original confirmation and selected-item apply, with no AI job',async(scope,actions,conversation)=>{
       const cx={db:scope} as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{} as LocalMediaAnalysis);

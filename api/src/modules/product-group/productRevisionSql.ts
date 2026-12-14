@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { revisionFields } from './productRevisionPolicy';
 import {highlightSourceBlockedSql} from './productHighlightSource';
+import {productSpecificationsSql} from './productSpecifications';
 
 type Database = Knex | Knex.Transaction;
 type RevisionAlias = 's' | 'v' | 'revision';
@@ -25,7 +26,8 @@ export function restrictRevisionRead(query: Knex.QueryBuilder, db: Database, ali
  */
 export function revisionBlockedSql(db: Database, revisionAlias: RevisionAlias, groupAlias: 'g') {
   const r=db.ref(revisionAlias).toQuery(),g=db.ref(groupAlias).toQuery();
-  const metadata=`jsonb_build_object(${[...revisionFields,'review_status','publish_status','deleted_at'].map(field=>`'${field}',${g}."${field}"`).join(',')})`;
+  const metadata=`(jsonb_build_object(${[...revisionFields,'review_status','publish_status','deleted_at'].filter(field=>field!=='model_code').map(field=>`'${field}',${g}."${field}"`).join(',')}) || case when ${g}.model_code is not null then jsonb_build_object('model_code',${g}.model_code) else '{}'::jsonb end)`;
+  const productMetadata=`(${metadata} || case when jsonb_exists(${r}.base_snapshot,'spec_groups') then jsonb_build_object('spec_groups',${productSpecificationsSql(db,`${groupAlias}.id`)}) else '{}'::jsonb end)`;
   const iso=(column:string)=>`to_char(${column} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
   const row=(alias:string,variant=false)=>`(to_jsonb(${alias}) || jsonb_build_object('created_at',${iso(`${alias}.created_at`)},'updated_at',${iso(`${alias}.updated_at`)},'deleted_at',${iso(`${alias}.deleted_at`)},'exact_updated_at',${alias}.updated_at::text${variant?`, 'technical_fact_epoch',${alias}.technical_fact_epoch::text`:''}))`;
   // The command is immutable, but malformed stored data must not cause UUID casts.
@@ -44,5 +46,5 @@ export function revisionBlockedSql(db: Database, revisionAlias: RevisionAlias, g
   const importVariants=`${r}.patch -> 'import_edit' -> 'variants'`;
   const importIds=`select CASE WHEN item ->> 'variant_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' THEN (item ->> 'variant_id')::uuid END from jsonb_array_elements(CASE WHEN jsonb_typeof(${importVariants})='array' THEN ${importVariants} ELSE '[]'::jsonb END) item`;
   const importCurrent=`jsonb_build_object('version',1,'scope','import_fields','group',${metadata} || jsonb_build_object('id',${g}.id,'publication_epoch',${g}.technical_fact_epoch::text),'variants',coalesce((select jsonb_agg(jsonb_build_object('variant',${row('model',true)},'rows',${rows('variant_attribute','child.product_variant_id=model.id')}) order by model.id) from product_variant model where model.id in (${importIds}) and model.product_group_id=${g}.id and model.deleted_at is null),'[]'::jsonb))`;
-  return db.raw(`${r}.status='pending_review' and (${r}.base_snapshot is distinct from (CASE WHEN ${r}.patch -> 'import_edit' IS NOT NULL THEN ${importCurrent} WHEN ${r}.patch -> 'child_edit' IS NOT NULL THEN ${current} ELSE ${metadata} END) OR (${highlightSourceBlockedSql(db,revisionAlias,groupAlias).toQuery()}))`);
+  return db.raw(`${r}.status='pending_review' and (${r}.base_snapshot is distinct from (CASE WHEN ${r}.patch -> 'import_edit' IS NOT NULL THEN ${importCurrent} WHEN ${r}.patch -> 'child_edit' IS NOT NULL THEN ${current} ELSE ${productMetadata} END) OR (${highlightSourceBlockedSql(db,revisionAlias,groupAlias).toQuery()}))`);
 }

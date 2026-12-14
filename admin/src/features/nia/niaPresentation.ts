@@ -19,7 +19,7 @@ export const resources: Record<NiaResource, { label: string; endpoint: string }>
 export const toolLabels: Record<string, string> = {
   navigation_find: 'Tìm chức năng quản trị', permission_explain: 'Quyền truy cập của tôi',
   import_field_preview: 'Đối chiếu từng trường', import_pending_groups:'Nhóm đang chờ nhập', import_pending_variants:'Model đang chờ nhập',
-  import_prepare_conflict:'Chuẩn bị xử lý xung đột',import_prepare_apply:'Chuẩn bị áp dụng lô nhập',media_prepare_link:'Chuẩn bị gán tệp',task_plan:'Kế hoạch công việc',tools_discover:'Chọn công cụ phù hợp',
+  import_prepare_conflict:'Chuẩn bị xử lý xung đột',import_prepare_apply:'Chuẩn bị áp dụng lô nhập',media_apply_matches:'Kết quả xử lý đợt ảnh',media_prepare_link:'Chuẩn bị gán tệp',task_plan:'Kế hoạch công việc',tools_discover:'Chọn công cụ phù hợp',
   product_search: 'Tìm sản phẩm', product_detail: 'Thông tin sản phẩm', product_revisions: 'Các bản sửa sản phẩm',
   product_revision_resolution:'Phần thay đổi còn thiếu',product_revision_resolve:'Kết quả xử lý thay đổi',
   variant_list: 'Tìm model sản phẩm', variant_specs: 'Thông số của model', variant_technical_facts: 'Thông số đã kiểm chứng',
@@ -63,6 +63,15 @@ export function statusLabel(value: unknown) { return typeof value === 'string' ?
 
 const fields: Record<string, string> = { short_description: 'Mô tả sản phẩm', description: 'Mô tả', note_text: 'Ghi chú', note: 'Ghi chú', internal_note: 'Ghi chú', status: 'Trạng thái', assigned_to: 'Người phụ trách', attribute_name: 'Thuộc tính', attribute_value: 'Giá trị', add_if_missing: 'Thêm khi chưa có', name: 'Tên', display_name: 'Tên', value: 'Giá trị' };
 export function fieldLabel(value: string) { return fields[value] ?? 'Nội dung'; }
+export function readablePlanText(value:string,sources:Array<{data:unknown}>){
+  const names=new Map<string,string>();
+  for(const source of sources){const row=source.data&&typeof source.data==='object'?source.data as Record<string,unknown>:{};
+    if(typeof row.source_record_id==='string'&&typeof row.title==='string')names.set(row.source_record_id.toLowerCase(),row.title);
+    const batch=row.batch&&typeof row.batch==='object'?row.batch as Record<string,unknown>:{};
+    if(typeof batch.id==='string'&&typeof batch.batch_name==='string')names.set(batch.id.toLowerCase(),batch.batch_name);
+  }
+  return value.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi,id=>names.get(id.toLowerCase())??'').replace(/\s+/g,' ').trim()||'Kiểm tra công việc';
+}
 export function displayValue(value: unknown, field?: string): string {
   if (value == null || value === '') return 'Chưa có';
   if (typeof value === 'boolean') return value ? 'Có' : 'Không';

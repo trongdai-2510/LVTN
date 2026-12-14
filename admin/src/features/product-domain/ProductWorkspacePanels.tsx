@@ -19,6 +19,7 @@ import {
 } from '@/components/icons';
 import { AttributeNameCombobox } from '@/components/form/AttributeNameCombobox';
 import { Field } from '@/components/form/Field';
+import {PriceInput} from '@/components/form/PriceInput';
 import { FileReferencePicker } from '@/components/form/ReferencePickers';
 import { FormFeedback } from '@/components/form/FormFeedback';
 import { Badge } from '@/components/ui/Badge';
@@ -93,7 +94,7 @@ export function VariantCreatePanel({
             <Plus className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-text">Mã sản phẩm và thông số kỹ thuật</div>
+            <div className="text-sm font-semibold text-text">Tạo biến thể cho sản phẩm</div>
             <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">
               Đây là cấu hình bán được cụ thể; tên sản phẩm, danh mục và nội dung chung vẫn được giữ nguyên.
             </p>
@@ -129,7 +130,7 @@ export function VariantCreatePanel({
         </Button>
         <Button type="button" disabled={saving} onClick={onCreate}>
           <Plus className="h-4 w-4" />
-          Lưu mã sản phẩm
+          Thêm biến thể
         </Button>
       </div>
     </div>
@@ -825,21 +826,16 @@ function VariantBasicFields({
       </Field>
       <Field label="Giá công khai (đồng)" htmlFor={publicPriceId}>
         <div>
-          <Input
+          <PriceInput
             id={publicPriceId}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={2147483647}
-            step={1}
             value={
               draft.public_price_mode === 'public_price'
                 ? draft.public_price_amount
                 : ''
             }
             disabled={draft.public_price_mode !== 'public_price'}
-            onChange={(event) =>
-              onDraftChange({ ...draft, public_price_amount: event.target.value })
+            onChange={(value) =>
+              onDraftChange({ ...draft, public_price_amount: value })
             }
           />
           {draft.public_price_mode === 'public_price' && canPreviewPublicPrice(draft.public_price_amount) ? (

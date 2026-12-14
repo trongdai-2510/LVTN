@@ -316,7 +316,7 @@ test('the product detail presents one workbench with clear navigation and varian
   await expect(page).toHaveURL(/view=variants/);
   await expect(page.locator('#product-group-main')).toHaveCount(0);
   await expect(page.locator('#product-group-variants')).toBeVisible();
-  await expect(page.locator('#product-group-variants').getByRole('button', { name: 'Thêm mã sản phẩm' })).toHaveCount(1);
+  await expect(page.locator('#product-group-variants').getByRole('button', { name: 'Thêm biến thể' })).toHaveCount(1);
 
   const firstVariant = page.locator('[data-variant-workspace-trigger="true"]').first();
   await expect(firstVariant).toBeVisible();

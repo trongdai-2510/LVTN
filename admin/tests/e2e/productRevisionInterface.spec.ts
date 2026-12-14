@@ -10,7 +10,7 @@ const revisionId = '92000000-0000-4000-8000-000000000001';
 const artifacts = path.resolve(__dirname, '../../tmp/qa-artifacts/interface-previews');
 type Draft = { id: string; product_group_id: string; product_name: string; model_code: string | null; change_kind: string; author_name: string; is_stale: boolean; submitted_at: string; status: string; base_snapshot: Record<string, unknown>; patch: Record<string, unknown> };
 
-async function fixture(page: Page, superAdmin = true, withModel = false) {
+async function fixture(page: Page, superAdmin = true, withModel = false, singleEmpty=false,inheritedModel=false) {
   const session = { accessToken: 'review-interface', refreshToken: 'review-refresh', user: { id: 'review-user', email: 'review@example.invalid', display_name: 'Super Admin', status: 'active' }, roles: [superAdmin ? 'super_admin' : 'product_admin'], permissions: ['product_group.read', 'product_group.update', 'product_variant.read', 'product_variant.create', 'product_variant.update', 'product_category.read', 'brand.read'] };
   const rootCategory = '93000000-0000-4000-8000-000000000001', category = '93000000-0000-4000-8000-000000000002', brand = '93000000-0000-4000-8000-000000000003';
   const group: Record<string, unknown> = { id: groupId, name: 'Ổ cắm máy tính', slug: 'o-cam-may-tinh', category_level_1_id: rootCategory, category_id: category, brand_id: brand, status: 'active', review_status: 'approved', publish_status: 'published', short_description: 'Thông tin hiện tại', detailed_description: '', thumbnail_file_id: '95000000-0000-4000-8000-000000000001', sort_order: 0, updated_at: '2026-12-06T03:00:00.000Z' };
@@ -20,6 +20,7 @@ async function fixture(page: Page, superAdmin = true, withModel = false) {
     { id: '92000000-0000-4000-8000-000000000003', product_group_id: thirdId, product_name: 'Model cần đối chiếu', model_code: 'S18CC31RJ5E', change_kind: 'variant.update', author_name: 'Super Admin', is_stale: true, submitted_at: '2026-12-06T03:20:00Z', status: 'pending_review', base_snapshot: { variant: { id: '94000000-0000-4000-8000-000000000001', variant_name: 'Tên cũ', model_code: 'S18CC31RJ5E' }, rows: [] }, patch: { child_edit: { kind: 'variant.update', variant_id: '94000000-0000-4000-8000-000000000001', values: { variant_name: 'Tên mới' } } } }
   ];
   const writes: Array<{ path: string; body: Record<string, unknown> }> = [], unexpected: string[] = [];
+  Object.assign(group,{model_code:inheritedModel?'SCUE2':withModel?'BASE-16A':null,model_code_origin:inheritedModel?'variant':'product',spec_groups:singleEmpty?[]:[{id:'96000000-0000-4000-8000-000000000001',group_name:'Thông số kỹ thuật',items:[{id:'96000000-0000-4000-8000-000000000002',spec_name:'Dòng điện',spec_value:'16 A'}]}],...(singleEmpty?{publish_status:'unpublished'}:{})});
   const model={id:'94000000-0000-4000-8000-000000000002',product_group_id:groupId,variant_name:'Ổ cắm đôi',model_code:'SCUE2',public_price_mode:'contact_for_quote',status:'active',attribute_count:1,attributes:[{attribute_name:'Dòng điện',attribute_value:'16 A'}]};
   const models:Record<string,unknown>[]=withModel?[model]:[];
   let race = false;
@@ -71,11 +72,12 @@ async function fixture(page: Page, superAdmin = true, withModel = false) {
     if (pathname.endsWith('/revisions')) return json({ items: revisions.filter((item) => pathname.includes(item.product_group_id)) });
     if (pathname === `/song-thanh/product-groups/${groupId}`) {
       if (request.method() === 'PUT') {
-        const item = { ...revisions[0], id: '92000000-0000-4000-8000-000000000004', status: 'pending_review', is_stale: false, patch: { name: String(body?.name) } };
+        if(group.publish_status!=='published'){Object.assign(group,body,{updated_at:'2026-12-06T05:00:00.000Z'});return json({product_group:group});}
+        const item = { ...revisions[0], id: '92000000-0000-4000-8000-000000000004', status: 'pending_review', is_stale: false, patch: { name: String(body?.name),model_code:body?.model_code,spec_groups:body?.spec_groups } };
         revisions.push(item);
         return json({ product_group: group, revision: item });
       }
-      return json({ product_group: group, dependency_counts: { active_variants: 1, active_specs: 1 }, images: [], technical_documents: [] });
+      return json({ product_group: group, dependency_counts: { active_variants: models.length, active_specs: (group.spec_groups as Array<{items:unknown[]}>).reduce((sum,row)=>sum+row.items.length,0) }, images: [], technical_documents: [] });
     }
     if (pathname === `/song-thanh/product-groups/${thirdId}`) return json({ product_group: { ...group, id: thirdId, name: 'Model cần đối chiếu' }, dependency_counts: { active_variants: 1, active_specs: 1 }, images: [] });
     if (pathname.endsWith('/product-categories')) return json({ items: [{ id: rootCategory, name: 'Thiết bị điện', level: 1, parent_id: null, status: 'active' }, { id: category, name: 'Ổ cắm', level: 2, parent_id: rootCategory, status: 'active' }], pagination: { total: 2, page: 1, page_size: 100 } });
@@ -194,51 +196,60 @@ test('a publication race explains that nothing was overwritten and offers a new 
   await mkdir(artifacts,{recursive:true});await page.screenshot({path:path.join(artifacts,'product-change-current-comparison.png'),fullPage:true});
 });
 
-test('Information shows the manufacturer model and actual specifications with a direct editor',async({page})=>{
-  const api=await fixture(page,true,true);
-  await page.goto(`/admin/product-groups/${groupId}`);
-  const codes=page.locator('#product-group-variants');
-  await expect(codes.getByRole('heading',{name:'Mã sản phẩm và thông số kỹ thuật'})).toBeVisible();
-  await expect(codes).toContainText('Mã sản phẩm: SCUE2');
-  await expect(codes).toContainText('Dòng điện: 16 A');
-  await mkdir(artifacts,{recursive:true});await codes.screenshot({path:path.join(artifacts,'product-model-specifications.png')});
-  await codes.getByRole('button',{name:/Xem hoặc sửa biến thể/}).click();
-  const dialog=page.getByRole('dialog');
-  await expect(dialog.getByLabel('Mã model',{exact:true})).toHaveValue('SCUE2');
-  const current=dialog.getByRole('group',{name:'Thông số Dòng điện',exact:true});
-  await expect(current.getByRole('textbox',{name:'Giá trị thông số',exact:true})).toHaveValue('16 A');
-  await current.getByRole('textbox',{name:'Giá trị thông số',exact:true}).fill('20 A');
-  expect(api.writes).toHaveLength(0);
-  await page.setViewportSize({width:390,height:844});
+test('Information shows product code and shared specifications directly, alongside existing variants',async({page})=>{
+  await fixture(page,true,true);await page.goto(`/admin/product-groups/${groupId}`);
+  await expect(page.getByLabel('Mã sản phẩm / Model',{exact:true})).toHaveValue('BASE-16A');
+  const specifications=page.getByRole('region',{name:'Thông số sản phẩm',exact:true});
+  await expect(specifications.getByLabel('Tên thông số 1.1',{exact:true})).toHaveValue('Dòng điện');
+  await expect(specifications.getByLabel('Giá trị thông số 1.1',{exact:true})).toHaveValue('16 A');
+  await expect(page.locator('#product-group-variants')).toContainText('SCUE2');
+  await mkdir(artifacts,{recursive:true});await page.locator('#product-group-main').screenshot({path:path.join(artifacts,'product-information-desktop.png')});
+  await page.setViewportSize({width:390,height:844});await specifications.scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:path.join(artifacts,'product-model-specifications-mobile.png')});
+  await page.screenshot({path:path.join(artifacts,'product-information-mobile.png')});
 });
 
-test('an empty product can add its first model and specifications from Information',async({page})=>{
-  const api=await fixture(page);
-  await page.goto(`/admin/product-groups/${groupId}`);
-  await expect(page.locator('#product-group-variants')).toContainText('Chưa có mã sản phẩm');
-  await page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Thêm mã sản phẩm',exact:true});
-  await dialog.getByLabel('Tên biến thể',{exact:true}).fill('Ổ cắm đôi');
-  await dialog.getByLabel('Mã model',{exact:true}).fill('SCUE2');
-  await dialog.getByRole('combobox',{name:'Tên thông số',exact:true}).fill('Dòng điện');
-  await dialog.getByPlaceholder('Giá trị',{exact:true}).fill('16 A');
-  await dialog.getByRole('button',{name:'Lưu mã sản phẩm',exact:true}).click();
-  await expect(dialog).toBeHidden();
-  expect(api.writes.find(call=>call.path==='/song-thanh/product-variants')?.body).toMatchObject({product_group_id:groupId,model_code:'SCUE2'});
-  expect(api.writes.find(call=>call.path.endsWith('/attributes'))?.body).toMatchObject({attribute_name:'Dòng điện',attribute_value:'16 A'});
-  await expect(page.locator('#product-group-variants')).toContainText('Mã sản phẩm: SCUE2');
+test('a product with zero variants edits its own code and specifications in one save',async({page})=>{
+  const api=await fixture(page,true,false,true);await page.goto(`/admin/product-groups/${groupId}`);
+  await expect(page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true})).toHaveCount(0);
+  await expect(page.locator('#product-group-variants')).toHaveCount(0);
+  await page.getByLabel('Mã sản phẩm / Model',{exact:true}).fill('SINGLE-100W');
+  const specifications=page.getByRole('region',{name:'Thông số sản phẩm',exact:true});
+  await specifications.getByRole('button',{name:'Thêm thông số',exact:true}).click();
+  await specifications.getByLabel('Tên thông số 1.1',{exact:true}).fill('Công suất');await specifications.getByLabel('Giá trị thông số 1.1',{exact:true}).fill('100 W');
+  await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+  await expect(page.getByLabel('Mã sản phẩm / Model',{exact:true})).toHaveValue('SINGLE-100W');
+  await page.reload();await expect(page.getByLabel('Mã sản phẩm / Model',{exact:true})).toHaveValue('SINGLE-100W');
+  await expect(specifications.getByLabel('Giá trị thông số 1.1',{exact:true})).toHaveValue('100 W');
+  expect(api.writes.filter(call=>call.path==='/song-thanh/product-variants')).toHaveLength(0);
+  expect(api.writes.find(call=>call.path===`/song-thanh/product-groups/${groupId}`)?.body).toMatchObject({model_code:'SINGLE-100W',spec_groups:[{group_name:'Thông số kỹ thuật',items:[{spec_name:'Công suất',spec_value:'100 W'}]}]});
   expect(api.unexpected).toEqual([]);
 });
 
-test('unsaved product information remains intact while specifications are viewed',async({page})=>{
+test('unsaved product information remains intact while a variant is viewed',async({page})=>{
   await fixture(page,true,true);await page.goto(`/admin/product-groups/${groupId}`);
-  await page.getByLabel('Tên sản phẩm',{exact:true}).fill('Tên chưa lưu');
-  await expect(page.getByText('Lưu thông tin đang sửa trước khi thay đổi mã sản phẩm hoặc thông số. Bạn vẫn có thể xem dữ liệu hiện tại.')).toBeVisible();
-  await expect(page.getByRole('button',{name:'Thêm mã sản phẩm',exact:true})).toHaveCount(0);
+  await page.getByLabel('Mã sản phẩm / Model',{exact:true}).fill('Mã chưa lưu');
+  await page.getByLabel('Giá trị thông số 1.1',{exact:true}).fill('20 A');
   await page.locator('#product-group-variants').getByRole('button',{name:/Xem hoặc sửa biến thể/}).click();
-  await expect(page.getByRole('dialog').getByRole('group',{name:'Thông số Dòng điện',exact:true}).getByRole('textbox',{name:'Giá trị thông số',exact:true})).toBeDisabled();
-  await page.getByRole('dialog').getByRole('button',{name:'Đóng',exact:true}).first().click();
-  await expect(page.getByLabel('Tên sản phẩm',{exact:true})).toHaveValue('Tên chưa lưu');
+  const dialog=page.getByRole('dialog');await expect(dialog.getByRole('group',{name:'Thông số Dòng điện',exact:true}).getByRole('textbox',{name:'Giá trị thông số',exact:true})).toBeDisabled();
+  await dialog.getByRole('button',{name:'Đóng',exact:true}).first().click();
+  await expect(page.getByLabel('Mã sản phẩm / Model',{exact:true})).toHaveValue('Mã chưa lưu');await expect(page.getByLabel('Giá trị thông số 1.1',{exact:true})).toHaveValue('20 A');
+});
+
+test('the existing single variant model appears in product Information without a duplicate code write',async({page})=>{
+  const api=await fixture(page,true,true,false,true);await page.goto(`/admin/product-groups/${groupId}`);
+  await expect(page.getByLabel('Mã sản phẩm / Model',{exact:true})).toHaveValue('SCUE2');
+  await expect(page.getByText('Mã model của biến thể duy nhất đang có.',{exact:true})).toBeVisible();
+  await page.getByLabel('Tên sản phẩm',{exact:true}).fill('Tên đã chỉnh');await page.getByRole('button',{name:'Lưu và công bố',exact:true}).click();
+  await expect.poll(()=>api.writes.filter(call=>call.path===`/song-thanh/product-groups/${groupId}`).length).toBe(1);
+  expect(api.writes.find(call=>call.path===`/song-thanh/product-groups/${groupId}`)?.body).not.toHaveProperty('model_code');
+});
+
+test('public price rejects letters, exponent notation and pasted text while retaining digits',async({page})=>{
+  await fixture(page,true,true);await page.goto(`/admin/product-groups/${groupId}`);await page.locator('#product-group-variants').getByRole('button',{name:/Xem hoặc sửa biến thể/}).click();
+  const dialog=page.getByRole('dialog');await dialog.getByLabel('Cách hiển thị giá',{exact:true}).selectOption('public_price');
+  const price=dialog.getByLabel('Giá công khai (đồng)',{exact:true});await price.fill('1250000');await price.pressSequentially('abc');
+  await expect(price).toHaveValue('1250000');await expect(dialog.getByRole('alert')).toContainText('Giá chỉ nhận chữ số');
+  await price.fill('2e6');await expect(price).toHaveValue('1250000');
+  await price.fill('1500000');await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog.getByText(/Xem trước: 1\.500\.000\s*₫/)).toBeVisible();
 });

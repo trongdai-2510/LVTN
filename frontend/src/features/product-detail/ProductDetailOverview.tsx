@@ -115,7 +115,7 @@ export function ProductDetailOverview({
   const brandLogoSource = resolvePublicFileSource(brand?.logo_file ?? null);
   const categoryName = product_group.category_name?.trim() || null;
   const variantName = selectedVariant?.variant_name?.trim();
-  const productCode = selectedVariant?.model_code?.trim();
+  const productCode = selectedVariant?.model_code?.trim() || product_group.model_code?.trim();
   // Chỉ hiện dòng phụ khi tên biến thể khác tên sản phẩm (tránh lặp tiêu đề).
   const showSubtitle =
     Boolean(variantName) &&

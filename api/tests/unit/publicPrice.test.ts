@@ -2,6 +2,14 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import { buildPublicPriceSummaryMap, type PublicPriceRow } from '../../src/modules/public/publicPrice';
+import {resolvePriceState} from '../../src/modules/product-variant/product-variant.guardrails';
+
+test('stored public prices require a positive whole number, including callers outside DTO validation',()=>{
+  for(const value of ['adsdasdasd','1250000',NaN,Infinity,1.5,0,-1,2147483648]){
+    assert.throws(()=>resolvePriceState({currentMode:'public_price',currentAmount:1250000,requestedAmount:value as number}),{code:'PRODUCT_VARIANT_PRICE_BRANCH_INVALID'});
+  }
+  assert.deepEqual(resolvePriceState({currentMode:'public_price',currentAmount:1250000,requestedAmount:2147483647}),{public_price_mode:'public_price',public_price_amount:2147483647});
+});
 
 function row(groupId: string, amount: number | null): PublicPriceRow {
   return {
