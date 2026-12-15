@@ -1,11 +1,34 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { getQaAuth } from './qaAuth';
+import {randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
 const api = (process.env.API_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
 async function seed(page: Page, request: APIRequestContext) {
   const auth = await getQaAuth(request, api);
   await page.addInitScript((value) => sessionStorage.setItem('song-thanh-admin-auth', JSON.stringify({ accessToken: value.access_token, refreshToken: value.refresh_token, user: value.user, permissions: value.permissions, roles: value.roles })), auth);
   return auth;
 }
+
+test('native file review saves one image through its real product revision and advances only after success',async({page,request})=>{
+  test.setTimeout(180000);expect(process.env.DATABASE_NAME).toMatch(/_qa_nia_\d{13}$/);
+  const auth=await seed(page,request),headers={Authorization:`Bearer ${auth.access_token}`};
+  const catalog=await request.get(`${api}/song-thanh/product-groups?page_size=1&publish_status=published&deleted_scope=active`,{headers});expect(catalog.ok()).toBeTruthy();const product=(await catalog.json()).data.items[0];expect(product).toBeTruthy();
+  const search=await request.get(`${api}/song-thanh/product-groups?${new URLSearchParams({q:product.name,page:'1',page_size:'10',deleted_scope:'active'})}`,{headers});expect(search.ok()).toBeTruthy();const target=(await search.json()).data.items.find((row:{name:string})=>row.name===product.name);expect(target).toBeTruthy();
+  const sharp=createRequire(resolve('../api/package.json'))('sharp') as typeof import('sharp').default;
+  const token=randomUUID(),names=[`qa-review-front-${token}.png`,`qa-review-back-${token}.png`];
+  const images=await Promise.all(names.map(async(name,index)=>({name,mimeType:'image/png',buffer:await sharp({create:{width:24,height:24,channels:3,background:{r:50+index*90,g:110,b:160}}}).png().toBuffer()})));
+  const ai:string[]=[],errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));page.on('request',incoming=>{if(incoming.method()==='POST'&&/\/messages$|analysis-jobs/.test(incoming.url()))ai.push(incoming.url());});
+  await page.goto('/admin/media');const created=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/media-batches'));await page.getByLabel('Chọn ảnh hoặc PDF',{exact:true}).setInputFiles(images);const response=await created;expect(response.ok()).toBeTruthy();const batch=(await response.json()).data.batch;
+  const review=page.getByRole('region',{name:'Kiểm tra từng tệp',exact:true});await expect(review.getByRole('heading',{name:new RegExp(`^qa-review-front-${token}\\.`)})).toBeVisible();
+  await review.getByLabel('Chọn sản phẩm nhận tệp',{exact:true}).fill(product.name);await review.getByRole('button',{name:`Chọn ${product.name}`,exact:true}).first().click();await review.getByRole('button',{name:'Lưu ảnh vào sản phẩm',exact:true}).click();
+  await expect(review.getByRole('heading',{name:new RegExp(`^qa-review-back-${token}\\.`)})).toBeVisible({timeout:40000});
+  const current=await request.get(`${api}/song-thanh/media-batches/${batch.id}`,{headers});expect(current.ok()).toBeTruthy();const detail=(await current.json()).data;
+  const saved=detail.items.find((row:{source_path:string})=>row.source_path===names[0]),untouched=detail.items.find((row:{source_path:string})=>row.source_path===names[1]);
+  expect(saved.status).toBe('applied');expect(saved.applied_result[0]).toMatchObject({product_group_id:target.id,kind:'image',review_status:'published'});expect(untouched.status).toBe('unmatched');
+  await review.getByRole('button',{name:'Bỏ qua tệp',exact:true}).click();await expect.poll(async()=>{const result=await request.get(`${api}/song-thanh/media-batches/${batch.id}`,{headers});return(await result.json()).data.batch.status;}).toBe('applied');
+  expect(ai).toEqual([]);expect(errors).toEqual([]);
+});
 // Songbot-specific chat/animation assertions are replaced by the real NIA
 // conversation, proposal and PostgreSQL scenarios in nia.spec.ts and nia.test.ts.
 for (const width of [1440, 320]) {
@@ -21,14 +44,14 @@ for (const width of [1440, 320]) {
     await expect(page.getByRole('heading', { name: 'Kéo ảnh hoặc PDF vào đây' })).toBeVisible();
     await expect(page.getByLabel('Chọn ảnh hoặc PDF', { exact: true })).toBeAttached();
     await expect(page.getByRole('button', { name: 'Chọn tệp' })).toBeVisible();
-    await page.getByRole('button', { name: 'Mở NIA', exact: true }).click();
+    await page.getByRole('button', { name: 'Hỏi NIA', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'NIA hỗ trợ nhanh' });
     await dialog.getByRole('button', { name: 'Trao đổi', exact: true }).click();
     await expect(dialog.getByLabel('Nội dung cần hỗ trợ')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`nia-media-${width}.png`), fullPage: true });
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(dialog).toBeHidden();
     expect(analysis).toEqual([]);
     expect(errors).toEqual([]);
   });

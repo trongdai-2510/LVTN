@@ -15,8 +15,7 @@ import { canPublishProductRevisions, publishProductRevision } from '@/features/p
 import { uploadMediaFiles } from './uploadMediaFiles';
 import { taskIsCurrent, type MediaTask } from './mediaTask';
 import { MediaBatchPlan } from './MediaBatchPlan';
-import { Modal } from '@/components/ui/Modal';
-import { MediaItemCard } from './MediaItemCard';
+import { MediaReviewWorkspace } from './MediaReviewWorkspace';
 import { MediaAnalysisQueue, MEDIA_AI_JOB_CREATED_EVENT, type MediaAnalysisJob } from './MediaAnalysisQueue';
 import { mediaBatchLabel } from './mediaBatchLabel';
 import {OperationsEventHistory} from '@/features/operations/OperationsEventHistory';
@@ -37,13 +36,16 @@ export function MediaAssistantPage() {
   const [importBatchId, setImportBatchId] = useState(searchParams.get('import_batch_id') ?? '');
   const [jobs, setJobs] = useState<MediaAnalysisJob[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [inspectOpen,setInspectOpen]=useState(false);
+  const [view,setView]=useState<'files'|'groups'>(searchParams.get('view')==='groups'?'groups':'files');
   const [reviewError, setReviewError] = useState('');
   const [reviewProgress, setReviewProgress] = useState('');
   const [reviewResults, setReviewResults] = useState<Record<string, string>>({});
   const stopReview = useRef(false);
   const uploadLock = useRef(false);
   const batchRead = useRef(0);
+  const activeBatchId=useRef('');
+  const linkedBatchId=searchParams.get('batch_id');
+  const previousLinkedBatch=useRef(linkedBatchId);
   const [existingQuery, setExistingQuery] = useState('');
   const [existingFiles, setExistingFiles] = useState<Array<{ id: string; original_filename: string; mime_type: string }>>([]);
   const [localAi, setLocalAi] = useState<LocalAiStatus | null>(null);
@@ -76,7 +78,16 @@ export function MediaAssistantPage() {
 
   useEffect(() => {
     setSelectedItemId(searchParams.get('item_id') ?? '');
+    if(searchParams.get('item_id'))setView('files');
   }, [searchParams]);
+
+  useEffect(()=>{
+    if(!linkedBatchId||linkedBatchId===previousLinkedBatch.current||busy)return;
+    previousLinkedBatch.current=linkedBatchId;
+    setDetail(null);setJobs([]);activeBatchId.current='';
+    setRestoringBatch(true);setError(null);
+    void openBatch(linkedBatchId).finally(()=>setRestoringBatch(false));
+  },[linkedBatchId,busy]);
 
   useEffect(() => {
     function onSelection(event: Event) {
@@ -84,12 +95,13 @@ export function MediaAssistantPage() {
       const id = (event as CustomEvent<string>).detail;
       if (!id) {
         setDetail(null);
+        activeBatchId.current='';
         batchRead.current += 1;
         setJobs([]);
         setNotice('');
         return;
       }
-      if (!busy && id && id !== detail?.batch.id) void openBatch(id, false);
+      if (!busy && id && id !== activeBatchId.current) void openBatch(id, false);
     }
     function onUpdate(event: Event) {
       const id = (event as CustomEvent<string>).detail;
@@ -124,8 +136,9 @@ export function MediaAssistantPage() {
     try {
       const next = await apiClient.get<MediaBatchDetail>(`${batchEndpoint}/${id}`);
       if (read !== batchRead.current) return;
+      activeBatchId.current=next.batch.id;
       setDetail(next);
-      if (detail?.batch.id !== next.batch.id) { setInspectOpen(false); setReviewResults({}); setReviewError(''); }
+      if (detail?.batch.id !== next.batch.id) { setReviewResults({}); setReviewError(''); }
       if (announce) {
         window.sessionStorage.setItem(MEDIA_BATCH_SELECTION_KEY, id);
         window.dispatchEvent(new CustomEvent(MEDIA_BATCH_SELECTED_EVENT, { detail: id }));
@@ -149,6 +162,7 @@ export function MediaAssistantPage() {
         }
       });
       setDetail(result.detail);
+      activeBatchId.current=result.detail.batch.id;
       setSelectedItemId(result.addedItemIds[0] ?? '');
       window.dispatchEvent(new CustomEvent(MEDIA_BATCH_SELECTED_EVENT, { detail: result.detail.batch.id }));
       setNotice(`Đã tải ${result.added} tệp${result.matched ? ` · ${result.matched} tệp có gợi ý` : ''}.`);
@@ -160,7 +174,8 @@ export function MediaAssistantPage() {
 
   function startNewBatch() {
     batchRead.current += 1;
-    setDetail(null); setJobs([]); setInspectOpen(false); setReviewResults({}); setReviewError(''); setSelectedItemId(''); setNotice(''); setError(null);
+    activeBatchId.current='';
+    setDetail(null); setJobs([]); setReviewResults({}); setReviewError(''); setSelectedItemId(''); setNotice(''); setError(null);
     setImportBatchId('');
     window.sessionStorage.removeItem(MEDIA_BATCH_SELECTION_KEY);
     window.dispatchEvent(new CustomEvent(MEDIA_BATCH_SELECTED_EVENT, { detail: '' }));
@@ -279,7 +294,7 @@ export function MediaAssistantPage() {
       setDetail(confirmed);
       if (decision.mode === 'attach') {
         const result = await applyItems(batchId, [itemId]);
-        if (result.success) {selectNext(result.detail, itemId);setInspectOpen(false);}
+        if (result.success) selectNext(result.detail, itemId);
       } else { setNotice('Đã bỏ qua tệp.'); selectNext(confirmed, itemId); }
     } catch (cause) { setError(cause); }
     finally { setBusy(false); }
@@ -298,7 +313,7 @@ export function MediaAssistantPage() {
     const start = current.items.findIndex(item => item.id === after) + 1;
     const ordered = [...current.items.slice(start), ...current.items.slice(0, start)];
     const next = ordered.find(item => !['applied', 'skipped'].includes(item.status));
-    if (next) { setSelectedItemId(next.id); }
+    if (next) setSelectedItemId(next.id);
   }
 
   async function assignReviewed(reviewTasks:MediaTask[]) {
@@ -343,21 +358,21 @@ export function MediaAssistantPage() {
   const hasFiles = counts.total > 0;
   const canAdd = canUpload && !busy && !restoringBatch && (!detail || ['open', 'partially_applied'].includes(detail.batch.status));
   const visibleBatches = batches.filter(batch => (batch.item_count ?? 0) > 0);
-  const selectedItem = detail?.items.find(item=>item.id===selectedItemId)??detail?.items[0];
   const confirmedIds = detail?.items.filter(item => item.status === 'confirmed' && (item.mime_type.startsWith('image/') ? canAttachImage : canAttachDocument)).map(item => item.id) ?? [];
   return <section aria-labelledby="media-assistant-title" className="mx-auto max-w-7xl space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1 id="media-assistant-title" className="text-xl font-semibold text-text sm:text-2xl">Ảnh &amp; tài liệu</h1>
       <div className="flex flex-wrap gap-2">
         {detail && <button type="button" disabled={busy} onClick={startNewBatch} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-50">Lượt mới</button>}
-        {hasFiles && <button type="button" data-media-assistant-trigger onClick={() => window.dispatchEvent(new CustomEvent(MEDIA_ASSISTANT_OPEN_EVENT, { detail: detail?.batch.id }))} className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold text-primary">Hỏi NIA</button>}
+        {canUseAi&&<button type="button" data-media-assistant-trigger onClick={() => window.dispatchEvent(new CustomEvent(MEDIA_ASSISTANT_OPEN_EVENT, { detail: detail?.batch.id }))} className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold text-primary">Hỏi NIA</button>}
       </div>
     </header>
-    {Boolean(error) && <ErrorMessagePanel error={error} compact revealOnMount={false} />}
+    {Boolean(error)&&!(detail&&hasFiles&&view==='files') && <ErrorMessagePanel error={error} compact revealOnMount={false} />}
     {Boolean(batchListError) && <div role="alert" aria-label="Không tải được danh sách lượt media" className="flex flex-wrap items-center gap-3 text-sm"><span>Chưa tải được lịch sử lượt.</span><button type="button" disabled={batchListLoading} className="min-h-11 font-semibold text-primary underline" onClick={() => void loadBatches()}>Tải lại danh sách lượt</button></div>}
     {restoringBatch && <p role="status" className="text-sm text-muted-foreground">Đang mở lượt đã lưu…</p>}
     {(importBatchId || detail?.batch.import_batch_id) && <p className="text-sm text-primary">Đi cùng <Link className="underline" href={'/import/' + (detail?.batch.import_batch_id || importBatchId)}>lô Excel đã mở</Link></p>}
 
+    <details open={!hasFiles}><summary className={hasFiles?"min-h-11 cursor-pointer py-3 text-sm font-medium text-primary":"hidden"}>Thêm tệp vào đợt</summary>
     <section aria-label="Tải ảnh và tài liệu" data-dragging={dragging}
       onDragOver={event => { if (canAdd && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); } }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
@@ -375,6 +390,7 @@ export function MediaAssistantPage() {
       {detail?.batch.status === 'applied' && <p className="w-full text-sm text-muted-foreground">Lượt đã kết thúc. Chọn “Lượt mới” để thêm tệp.</p>}
     </section>
 
+    </details>
     {detail && hasFiles && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0"><h2 className="break-words font-semibold text-text">{mediaBatchLabel(detail.batch)}</h2><p className="mt-1 text-xs text-muted-foreground">{counts.total} tệp · {counts.applied} đã gán{counts.awaitingReview ? ` · ${counts.awaitingReview} bản sửa cần xử lý` : ''}</p></div>
@@ -384,15 +400,12 @@ export function MediaAssistantPage() {
           {confirmedIds.length > 0 && <button type="button" disabled={busy} onClick={() => void applyConfirmed(confirmedIds)} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{canPublish ? `Gán ${confirmedIds.length} tệp và công bố ảnh` : `Gán ${confirmedIds.length} tệp đã xác nhận`}</button>}
         </div>
       </div>
+      <div role="group" aria-label="Cách kiểm tra tệp" className="flex flex-wrap gap-1 border-b border-border"><button type="button" disabled={busy} aria-pressed={view==='files'} onClick={()=>setView('files')} className={'min-h-11 border-b-2 px-4 text-sm font-medium '+(view==='files'?'border-primary text-primary':'border-transparent text-muted-foreground')}>Kiểm tra từng tệp</button><button type="button" disabled={busy} aria-pressed={view==='groups'} onClick={()=>setView('groups')} className={'min-h-11 border-b-2 px-4 text-sm font-medium '+(view==='groups'?'border-primary text-primary':'border-transparent text-muted-foreground')}>Gán theo nhóm</button></div>
       {canUseAi&&<MediaAnalysisQueue key={`jobs:${detail.batch.id}`} batchId={detail.batch.id} items={detail.items} onJobsChange={setJobs}/>}
-      <MediaBatchPlan key={`plan:${detail.batch.id}`} detail={detail} jobs={jobs} busy={busy} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish}
-        onAssign={tasks=>void assignReviewed(tasks)} onInspect={id=>{setSelectedItemId(id);setInspectOpen(true);}}
+      {view==='files'?<MediaReviewWorkspace key={detail.batch.id} detail={detail} selectedId={selectedItemId} onSelect={id=>{setSelectedItemId(id);setError(null);}} busy={busy} jobs={jobs} error={error} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish} canAnalyze={canUseAi&&Boolean(localAi?.available)} onConfirm={confirmItem} onAnalyze={analyzeLocally}/>:<MediaBatchPlan key={`plan:${detail.batch.id}`} detail={detail} jobs={jobs} busy={busy} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish}
+        onAssign={tasks=>void assignReviewed(tasks)} onInspect={id=>{setSelectedItemId(id);setView('files');}}
         progress={reviewProgress} error={reviewError} results={reviewResults} onStop={()=>{stopReview.current=true;setReviewProgress('Sẽ dừng sau tệp đang xử lý…');}}/>
-      <Modal open={inspectOpen} title={selectedItem?`Kiểm tra tệp: ${selectedItem.original_filename}`:'Xem và sửa đích gán'} onClose={()=>{if(!busy)setInspectOpen(false);}} panelClassName="max-w-4xl" bodyClassName="p-4 md:p-6">
-        {selectedItem&&<MediaItemCard key={selectedItem.id} item={selectedItem} embedded canConfirm={selectedItem.mime_type.startsWith('image/')?canAttachImage:canAttachDocument} canPublish={canPublish}
-          canAnalyzeLocally={canUseAi&&Boolean(localAi?.available)&&['pending','suggested','unmatched'].includes(selectedItem.status)&&selectedItem.mime_type!=='image/svg+xml'&&!jobs.some(job=>job.item_id===selectedItem.id&&['queued','running'].includes(job.status))}
-          busy={busy} onConfirm={confirmItem} onAnalyzeLocally={analyzeLocally}/>}
-      </Modal>
+      }
       {aiProgress&&<p role="status" className="text-sm text-primary">{aiProgress}</p>}
       {['open', 'partially_applied'].includes(detail.batch.status) && <details className="border-b border-border py-3 text-sm"><summary className="cursor-pointer font-semibold text-primary">Chọn từ Kho tệp</summary><div className="mt-3 flex gap-2"><input aria-label="Tìm file trong Kho tệp" value={existingQuery} onChange={event => setExistingQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void searchExisting(); }} className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-panel px-3" placeholder="Tên tệp" /><button type="button" disabled={busy || existingQuery.trim().length < 2} onClick={() => void searchExisting()} className="min-h-11 rounded-lg border border-border px-4 disabled:opacity-50">Tìm</button></div>{existingFiles.map(file => <div key={file.id} className="mt-2 flex items-center justify-between gap-2 border-b border-border py-2"><span className="min-w-0 break-all">{file.original_filename}</span><button type="button" disabled={!canAdd} onClick={() => void addExisting(file.id)} className="min-h-11 shrink-0 px-3 font-medium text-primary disabled:opacity-50">Thêm</button></div>)}</details>}
       <OperationsEventHistory source="media" id={detail.batch.id} refreshKey={JSON.stringify([counts, detail.items.map(item => Boolean(item.error_message))])} />

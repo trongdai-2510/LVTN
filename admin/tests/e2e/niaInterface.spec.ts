@@ -102,6 +102,23 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: path.join(artifacts, name), fullPage: true });
 }
 
+for(const surface of ['full','quick'] as const) {
+test(`media work names the exact remaining files outside sources and keeps follow-up questions on the same work: ${surface}`,async({page})=>{
+ const f=await mockAdmin(page,[...auth.permissions,'product_variant.read']);f.useLive();
+ await page.setViewportSize({width:1440,height:900});await page.goto(surface==='full'?'/admin/nia':'/admin/access-denied');if(surface==='quick')await page.getByRole('button',{name:'Mở NIA',exact:true}).click();await enterChat(page);await page.getByLabel('Nội dung cần hỗ trợ').fill('Kiểm tra đợt ảnh này');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();
+ await expect.poll(()=>f.detail.workflows.length).toBe(1);
+ const batchId='82000000-0000-4000-8000-000000000009',itemId='84000000-0000-4000-8000-000000000003';
+ const flow=f.detail.workflows[0];flow.context={resource:'media',id:batchId,work_source:'media',work_id:batchId};flow.work_context={title:'Ảnh ổ cắm tháng 12',source_module:'media',route:`/media?batch_id=${batchId}`};flow.status='running';flow.result=null;flow.activity={tool_name:'media_batch',completed:1};
+ flow.evidence.push({evidence_id:'media-snapshot',tool_name:'media_batch',kind:'source',read_at:'2026-12-15T05:00:00Z',required_permissions:['file.read','product_group.read','product_variant.read'],data:{batch:{id:batchId,batch_name:'Ảnh ổ cắm tháng 12'},counts:{total:12,applied:10,unfinished:2},items:[{id:itemId,original_filename:'01_SCUE.webp',status:'unmatched',candidates:[]},{id:'84000000-0000-4000-8000-000000000004',original_filename:'01_SCSS.webp',status:'suggested',candidates:[{variant_name:'SCS/S'}]}]}});
+ await page.reload();if(surface==='quick')await page.getByRole('button',{name:'Mở NIA',exact:true}).click();await enterChat(page);
+ const state=page.getByRole('region',{name:'Tiến độ tệp: Ảnh ổ cắm tháng 12',exact:true});await expect(state).toContainText('2 tệp còn cần xử lý · 10 đã gán');await expect(state.getByRole('link',{name:'01_SCUE.webp',exact:true})).toHaveAttribute('href',`/admin/media?batch_id=${batchId}&item_id=${itemId}`);await expect(state).toContainText('Cần mã hãng hoặc chọn sản phẩm có sẵn');await expect(state).toContainText('Gợi ý: SCS/S. Chưa lưu vào sản phẩm.');
+ const current=page.getByRole('status',{name:'Tiến độ hiện tại',exact:true});await expect(current).toContainText('01_SCUE.webp');await expect(current).toContainText('01_SCSS.webp');await expect(current).toBeInViewport();
+ await screenshot(page,`nia-specific-files-${surface}.png`);if(surface==='quick'){await page.setViewportSize({width:390,height:844});await expect(current).toBeInViewport();await screenshot(page,'nia-specific-files-phone.png');await page.setViewportSize({width:1440,height:900});}
+ flow.status='completed';flow.result={kind:'source',answer:'Còn 2 tệp cần bạn xác nhận sản phẩm.',source_ids:['media-snapshot']};await page.reload();if(surface==='quick')await page.getByRole('button',{name:'Mở NIA',exact:true}).click();await enterChat(page);await page.getByLabel('Nội dung cần hỗ trợ').fill('Tệp SCUE còn thiếu gì?');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();await expect.poll(()=>f.calls.filter(call=>call.path.endsWith('/messages')).length).toBe(2);expect(f.calls.filter(call=>call.path.endsWith('/messages'))[1].body?.context).toEqual(flow.context);
+ expect(f.unexpected).toEqual([]);
+});
+}
+
 for (const surface of ['full', 'quick'] as const) {
   test(`sent message clears the composer while AI is still processing: ${surface}`, async ({ page }) => {
     const fixture = await mockAdmin(page);
@@ -450,9 +467,9 @@ test('successful retries collapse old failures while unresolved requests remain 
   const transcript = page.getByLabel('Lịch sử công việc');
   await expect(transcript.getByRole('article')).toHaveCount(2);
   await expect(transcript.getByRole('alert')).toHaveCount(1);
-  await expect(transcript.getByText('Dịch vụ AI trả về phản hồi chưa hợp lệ. Hãy gửi lại câu hỏi.')).not.toBeVisible();
+  await expect(transcript.getByText('Dịch vụ AI trả về phản hồi chưa đọc được. Tiến độ đã lưu được giữ lại; chọn Tiếp tục công việc để thử lại từ phần đang làm.')).not.toBeVisible();
   await transcript.getByText('2 lần thử trước', { exact: true }).click();
-  await expect(transcript.getByText('Dịch vụ AI trả về phản hồi chưa hợp lệ. Hãy gửi lại câu hỏi.')).toBeVisible();
+  await expect(transcript.getByText('Dịch vụ AI trả về phản hồi chưa đọc được. Tiến độ đã lưu được giữ lại; chọn Tiếp tục công việc để thử lại từ phần đang làm.')).toBeVisible();
   await newConversation(page);
   await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(0);
 });
@@ -589,7 +606,7 @@ test('reopening quick chat refreshes the configured AI mode and labels old trial
   await dialog.getByRole('button', { name: 'Gửi NIA', exact: true }).click();
   await expect(dialog.getByLabel('Nội dung cần hỗ trợ')).toHaveValue('');
   await expect(dialog.getByText('Phản hồi thử nghiệm', { exact: true })).toHaveCount(1);
-  await expect(dialog.getByRole('alert')).toContainText('Dịch vụ AI trả về phản hồi chưa hợp lệ');
+  await expect(dialog.getByRole('alert')).toContainText('Dịch vụ AI trả về phản hồi chưa đọc được');
   await expect(dialog).not.toContainText('AI_MALFORMED');
   await dialog.getByRole('button', { name: 'Đóng NIA', exact: true }).click();
   fixture.useLive();
@@ -743,7 +760,7 @@ test('agent progress resumes on mobile without token details or an intrusive mem
   await page.goto('/admin/nia');await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();await page.getByLabel('Nội dung cần hỗ trợ').fill('Kiểm tra nhóm thiết bị này');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();
   await expect(page.getByText('Đã tìm thấy thiết bị phù hợp trong danh mục Song Thành.')).toBeVisible();
   const flow=fixture.detail.workflows[0];flow.status='paused';flow.resumable=true;flow.usage={input_tokens:30,output_tokens:10};flow.plan={objective:'Kiểm tra dữ liệu nhóm thiết bị',steps:[{id:'read',title:'Đọc dữ liệu hiện có',status:'completed'},{id:'verify',title:'Đối chiếu nguồn thông số',status:'pending'}],hypotheses:[{question:'Công suất có đúng model không?',status:'unverified'}]};
-  await page.reload();await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();await expect(page.getByText('Kế hoạch công việc · 1/2 bước')).toBeVisible();await expect(page.getByText('Đối chiếu nguồn thông số')).toBeVisible();
+  await page.reload();await page.getByRole('navigation',{name:'Chế độ trợ lý',exact:true}).getByRole('button',{name:'Trao đổi',exact:true}).click();await page.getByText('Kế hoạch công việc · 1/2 bước',{exact:true}).click();await expect(page.getByText('Đối chiếu nguồn thông số')).toBeVisible();
   await expect(page.getByLabel('Lịch sử công việc')).not.toContainText(/token|usage/i);
   await page.getByRole('button',{name:'Tiếp tục công việc',exact:true}).click();await expect(page.getByRole('button',{name:'Tiếp tục công việc',exact:true})).toHaveCount(0);
   expect(fixture.calls.filter(call=>call.path.endsWith('/resume'))).toHaveLength(1);
@@ -771,7 +788,7 @@ test('empty searches and media sources stay readable without raw payloads on mob
   await page.getByText('Nguồn tham khảo (2)',{exact:true}).click();
   await expect(page.getByText('Không tìm thấy sản phẩm phù hợp với lần tìm này.',{exact:true})).toBeVisible();
   await expect(page.getByText('Đã gán 1/18 tệp · Còn 17 tệp cần xử lý.',{exact:true})).toBeVisible();
-  await expect(page.getByRole('link',{name:'01_SCSS.webp',exact:true})).toHaveAttribute('href','/admin/media?batch_id=84000000-0000-4000-8000-000000000001');
+  await expect(page.getByRole('region',{name:'Tiến độ tệp: Ảnh cần xử lý',exact:true}).getByRole('link',{name:'01_SCSS.webp',exact:true})).toHaveAttribute('href','/admin/media?batch_id=84000000-0000-4000-8000-000000000001&item_id=85000000-0000-4000-8000-000000000001');
   await expect(page.getByText('Chưa khớp sản phẩm',{exact:true})).toBeVisible();
   await expect(page.locator('pre')).toHaveCount(0);
   await expect(page.getByText('Chi tiết nguồn',{exact:true})).toHaveCount(0);
@@ -868,6 +885,7 @@ test('different work has its own title, source and progress, and waits for the c
   f.finishMessagesAs('completed');
   await dialog.getByRole('button',{name:'Tạm dừng công việc',exact:true}).click();
   await expect(dialog.getByRole('region',{name:'Công việc NIA đang hỗ trợ'})).toContainText(second.work.title);
+  await expect.poll(()=>f.calls.filter(call=>call.path.endsWith('/messages')).length).toBe(2);
   const messages=f.calls.filter(call=>call.path.endsWith('/messages'));
   expect(messages).toHaveLength(2);expect(messages[1].body?.context).toEqual(second.context);
   expect(f.calls.filter(call=>call.method==='POST'&&call.path.endsWith('/conversations')).map(call=>call.body?.title)).toEqual([first.work.title,second.work.title]);

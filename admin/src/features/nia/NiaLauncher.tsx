@@ -53,7 +53,7 @@ export function NiaLauncher({ permissions }: { permissions: string[] }) {
   function restoreFocus(){(opener.current?.isConnected?opener.current:trigger.current)?.focus();}
   function close() { setOpen(false); restoreFocus(); }
   return <>
-    <button ref={trigger} hidden={pathname.endsWith('/dashboard')} type="button" tabIndex={open?-1:0} className={styles.launcher} data-media-page={pathname.endsWith('/media')||undefined} aria-label="Mở NIA" aria-expanded={open} aria-controls={opened ? 'nia-quick-panel' : undefined} onPointerEnter={() => setGreet(true)} onPointerLeave={() => setGreet(false)} onFocus={() => setGreet(true)} onBlur={() => setGreet(false)} onClick={() => { opener.current=trigger.current;setOpened(true); setOpen((value) => !value); }}>
+    <button ref={trigger} hidden={pathname.endsWith('/dashboard')||pathname.endsWith('/media')} type="button" tabIndex={open?-1:0} className={styles.launcher} aria-label="Mở NIA" aria-expanded={open} aria-controls={opened ? 'nia-quick-panel' : undefined} onPointerEnter={() => setGreet(true)} onPointerLeave={() => setGreet(false)} onFocus={() => setGreet(true)} onBlur={() => setGreet(false)} onClick={() => { opener.current=trigger.current;setOpened(true); setOpen((value) => !value); }}>
       <AssistantMascot state={greet ? 'happy' : 'idle'} size={80} paused={open||pathname.endsWith('/dashboard')} />
       <span className={styles.launcherLabel}>NIA</span>
     </button>

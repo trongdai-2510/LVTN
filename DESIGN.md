@@ -151,8 +151,8 @@ Mặt phẳng và viền nhẹ là mặc định. Bóng đổ chỉ giúp phân 
 ## Không gian làm việc trong admin
 
 - Tổng quan mặc định ưu tiên danh sách việc có nút hành động cụ thể. Máy tính dùng một màn chính; danh sách dài cuộn trong vùng công việc. Phân tích, báo cáo và danh sách chi tiết mở khi cần.
-- NIA bắt đầu bằng việc đang mở và các thao tác có thể thực hiện. Lịch sử trò chuyện mở riêng; điện thoại chuyển giữa công việc và trao đổi để giữ màn hình gọn. Không tự gửi yêu cầu AI khi mở trợ lý.
-- Ảnh được kiểm tra theo nhóm sản phẩm. Gợi ý duy nhất, không xung đột được đưa sẵn vào danh sách; người dùng chọn đích một lần cho nhóm chưa nhận ra. Danh sách hiển thị đích gán trước nút thêm tệp; ảnh đang được đọc hoặc nguồn đã đổi phải kiểm tra lại.
+- NIA bắt đầu bằng việc đang mở và các thao tác có thể thực hiện. Lịch sử trò chuyện mở riêng; điện thoại chuyển giữa công việc và trao đổi để giữ màn hình gọn. Không tự gửi yêu cầu AI khi mở trợ lý. Khi được giao một công việc cụ thể, ghim tên công việc, bước đang làm và các tệp còn vướng; câu hỏi tiếp theo giữ phạm vi của cuộc trao đổi.
+- Ảnh và tài liệu mặc định mở danh sách tệp cạnh vùng xem trước và sản phẩm nhận. Liên kết từ NIA mở đúng tệp trong đúng đợt. Lưu thành công mới chuyển tệp tiếp theo; lỗi giữ nguyên đích đã chọn và báo ngay trong vùng xử lý. Chế độ gán theo nhóm dành cho các tệp đã được kiểm tra chung. Model là lựa chọn trong sản phẩm; tài liệu có loại và trạng thái riêng tư rõ ràng. Ảnh đang được đọc hoặc nguồn đã đổi phải kiểm tra lại.
 - Hành động công bố nói rõ thay đổi sẽ xuất hiện trên website. Bỏ bản thay đổi phải nói rõ nội dung hiện có được giữ nguyên và chỉ đường chỉnh lại. Robot nổi không che nút lưu hoặc thêm tệp.
 
 - Báo cáo chi tiết mở từng loại riêng: Website, Liên hệ & báo giá, Công việc, Sản phẩm. Số chính và kỳ/phạm vi được đọc trước bộ lọc phụ. Giữ lựa chọn khi chuyển báo cáo; mở lại sẽ lấy số mới.

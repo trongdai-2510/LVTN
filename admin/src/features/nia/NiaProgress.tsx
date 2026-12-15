@@ -2,18 +2,19 @@
 import { apiClient } from '@/lib/api-client';
 import type { NiaWorkflow } from './nia.types';
 import styles from './nia.module.css';
-import {toolLabels,readablePlanText} from './niaPresentation';
+import {readablePlanText} from './niaPresentation';
+export function niaActivityLabel(flow:NiaWorkflow) {
+  const activities:Record<string,string>={operations_work_detail:'Đang đọc yêu cầu và phần còn vướng',media_apply_matches:'Đang đối chiếu và xử lý các ảnh đã khớp',media_batch:'Đang kiểm tra những tệp chưa hoàn tất',product_search:'Đang tìm sản phẩm phù hợp',variant_list:'Đang đối chiếu các model trong danh mục',product_revision_resolution:'Đang so sánh với nội dung đang dùng',product_revision_resolve:'Đang áp dụng phần thay đổi đã kiểm tra',media_prepare_link:'Đang chuẩn bị gán tệp vào đúng sản phẩm',action_apply:'Đang lưu thay đổi qua quy trình nghiệp vụ',import_preview:'Đang kiểm tra dữ liệu của lô nhập',contact_detail:'Đang đọc yêu cầu khách gửi',quote_items:'Đang kiểm tra sản phẩm trong yêu cầu báo giá'};
+  return flow.activity?.tool_name?activities[flow.activity.tool_name]??'Đang kiểm tra dữ liệu cho công việc này':flow.steps.some(step=>step.status==='completed')?'Đang tổng hợp dữ liệu đã đọc để xử lý bước tiếp theo':'Đang đọc yêu cầu và xác định dữ liệu cần kiểm tra';
+}
 export function NiaProgress({flow,busy,perform,refresh,onNotice}:{flow:NiaWorkflow;busy:boolean;perform:(action:()=>Promise<void>)=>Promise<boolean>;refresh:()=>Promise<void>;onNotice:(text:string)=>void}) {
   if(!flow.plan&&!flow.resumable&&!['running','awaiting_confirmation'].includes(flow.status))return null;
-  const lastRead=flow.steps.filter(step=>step.status==='completed').at(-1);
+  if(flow.status==='running'&&!flow.plan&&!flow.resumable)return null;
   const labels:Record<string,string> = {running:'Đang thực hiện',paused:'Đã tạm dừng',partial:'Hoàn tất một phần',awaiting_confirmation:'Chờ bạn xác nhận',completed:'Đã hoàn tất',failed:'Chưa hoàn tất',cancelled:'Đã hủy'};
-  const activities:Record<string,string>={operations_work_detail:'Đang đọc yêu cầu và phần còn vướng',media_apply_matches:'Đang đối chiếu và xử lý các ảnh đã khớp',media_batch:'Đang kiểm tra những tệp chưa hoàn tất',product_search:'Đang tìm sản phẩm phù hợp',variant_list:'Đang đối chiếu các model trong danh mục',product_revision_resolution:'Đang so sánh với nội dung đang dùng',product_revision_resolve:'Đang áp dụng phần thay đổi đã kiểm tra',media_prepare_link:'Đang chuẩn bị gán tệp vào đúng sản phẩm',action_apply:'Đang lưu thay đổi qua quy trình nghiệp vụ',import_preview:'Đang kiểm tra dữ liệu của lô nhập',contact_detail:'Đang đọc yêu cầu khách gửi',quote_items:'Đang kiểm tra sản phẩm trong yêu cầu báo giá'};
   return <div className={styles.taskProgress}>
     {(flow.plan || flow.resumable || ['running','awaiting_confirmation'].includes(flow.status)) && <>
       <p className={styles.meta} role="status">{labels[flow.status] ?? flow.status}</p>
-      {flow.status==='running'&&<p className={styles.activity} role="status">{flow.activity?.tool_name?activities[flow.activity.tool_name]??'Đang kiểm tra dữ liệu cho công việc này':'Đang đối chiếu dữ liệu và chọn bước xử lý tiếp theo'}</p>}
-      {flow.status==='running'&&lastRead&&<p className={styles.meta}>Đã đọc: {toolLabels[lastRead.tool_name]??'Dữ liệu công việc'}</p>}
-      {flow.plan && <details open><summary>Kế hoạch công việc · {flow.plan.steps.filter(step=>step.status==='completed').length}/{flow.plan.steps.length} bước</summary>
+      {flow.plan && <details><summary>Kế hoạch công việc · {flow.plan.steps.filter(step=>step.status==='completed').length}/{flow.plan.steps.length} bước</summary>
         <p>{readablePlanText(flow.plan.objective,flow.evidence)}</p><ol>{flow.plan.steps.map(step=><li key={step.id} data-state={step.status}><span>{readablePlanText(step.title,flow.evidence)}</span><small>{step.status==='completed'?'Đã kiểm tra':step.status==='blocked'?'Cần bổ sung':'Chờ thực hiện'}</small></li>)}</ol>
         {flow.plan.hypotheses.length>0 && <details><summary>Những điểm cần xác minh</summary><ul>{flow.plan.hypotheses.map((item,index)=><li key={index}><span>{readablePlanText(item.question,flow.evidence)}</span><small>{item.status==='supported'?'Có nguồn hỗ trợ':item.status==='rejected'?'Nguồn không hỗ trợ':'Chưa đủ bằng chứng'}</small></li>)}</ul></details>}
       </details>}

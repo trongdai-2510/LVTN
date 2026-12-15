@@ -7,6 +7,7 @@ import { ApiClientError, apiClient } from '@/lib/api-client';
 import type { NiaDetail, NiaTool,NiaContext,NiaWorkContext,NiaWorkRequest } from './nia.types';
 import { NiaWorkdesk } from './NiaWorkdesk';
 import { NiaConversation } from './NiaConversation';
+import { NiaCurrentActivity } from './NiaCurrentActivity';
 import { NiaTaskPanel, type NiaActionTarget } from './NiaTaskPanel';
 import { Modal } from '@/components/ui/Modal';
 import styles from './nia.module.css';
@@ -39,8 +40,9 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const [task, setTask] = useState<'lookup' | 'update' | null>(null);
   const [actionTarget, setActionTarget] = useState<NiaActionTarget | null>(() => context.id && context.resource ? { resource: context.resource, record: { id: context.id, label: 'Nội dung đang mở' } } : null);
   const [submittedQuestion, setSubmittedQuestion] = useState<string | null>(null);
+  const [submittedWork,setSubmittedWork]=useState<NiaWorkContext|null>(null);
   const sending = submittedQuestion !== null;
-  const workCandidate=detail?.workflows.length?detail.workflows.at(-1)?.work_context:(request||sending?work:undefined);
+  const workCandidate=submittedWork??(detail?.workflows.length?detail.workflows.at(-1)?.work_context:(request||sending?work:undefined));
   const activeWork=workCandidate&&canReadOperationsSource(auth.permissions,workCandidate.source_module)?workCandidate:null;
   const activeWorkflow=detail?.workflows.some(flow=>flow.status==='running')??false;
   const messageRetry = useRef<{ signature: string; key: string } | null>(null);
@@ -186,11 +188,12 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     event.preventDefault();
     await sendQuestion(question);
   }
-  async function sendQuestion(submitted: string, clearDraft = true, messageContext = context,profile='extended',workTitle?:string) {
+  async function sendQuestion(submitted: string, clearDraft = true, messageContext = detail?.workflows.at(-1)?.context??context,profile='extended',workTitle?:string) {
     if (!submitted.trim() || busy || activeWorkflow || loading || performing.current) return;
     setDeskOpen(false);
     followLatest.current = true;
     setSubmittedQuestion(submitted);
+    setSubmittedWork(workTitle?work??null:null);
     if (clearDraft) setQuestion('');
     let restoreDraft = true;
     await perform(async () => {
@@ -212,6 +215,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       if (restoreDraft) setQuestion(current => current.trim() ? current : submitted);
       focusOnOpen.current = true;
       setSubmittedQuestion(null);
+      setSubmittedWork(null);
     }
   }
   useEffect(()=>{if(!request||request.key===handledWorkRequest.current||!visible||loading||busy||activeWorkflow||!allowed)return;handledWorkRequest.current=request.key;onRequestHandled?.();void sendQuestion(request.question,false,request.context,'extended',request.work.title);},[request,visible,loading,busy,activeWorkflow,allowed]);
@@ -253,9 +257,10 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
         <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{!health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
         <div className={styles.headerActions}><button type="button" className={styles.historyTrigger} aria-label="Mở lịch sử trò chuyện" onClick={() => setHistoryOpen(true)}><History size={18} /><span>Lịch sử</span></button><button type="button" aria-label="Tạo mới" disabled={busy || loading} onClick={startNew}><Plus size={18} /><span>Tạo mới</span></button>{compact && <><Link href={expandedHref} aria-label="Mở NIA toàn màn hình" title="Mở rộng cuộc trò chuyện"><ArrowUpRight size={18}/></Link><button type="button" onClick={onClose} aria-label="Đóng NIA"><X size={18}/></button></>}</div>
       </header>
-      {compact&&<nav className={styles.deskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>{focusOnOpen.current=true;setDeskOpen(false);}}>Trao đổi{hasContent?' · Đang có cuộc trò chuyện':''}</button></nav>}
-      {activeWork&&<section className={styles.workContext} aria-label="Công việc NIA đang hỗ trợ"><span>{sourceLabels[activeWork.source_module]}</span><strong>{activeWork.title}</strong>{activeWork.blocker_reason&&<p>{activeWork.blocker_reason}</p>}<Link href={activeWork.route}>Mở công việc này</Link></section>}
+      {compact&&<nav className={styles.deskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>{focusOnOpen.current=true;setDeskOpen(false);}}>Trao đổi</button></nav>}
+      {activeWork&&<section className={styles.workContext} aria-label="Công việc NIA đang hỗ trợ"><div><span>{sourceLabels[activeWork.source_module]} · {activeWorkflow?'NIA đang hỗ trợ':'Công việc trong cuộc trao đổi'}</span><strong>{activeWork.title}</strong></div><Link href={activeWork.route}>{activeWork.source_module==='media'?'Xem tệp':'Mở công việc'}<ArrowUpRight size={16}/></Link></section>}
       {request&&activeWorkflow&&<p className={styles.queuedWork}>Tiếp theo: {request.work.title}</p>}
+      {detail?.workflows.some(flow=>flow.status==='running')&&<NiaCurrentActivity flow={detail.workflows.filter(flow=>flow.status==='running').at(-1)!} permissions={auth.permissions}/>}
       {!activeWork&&context.resource === 'media' && context.id && <Link className={styles.contextLink} href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Đang xem lượt ảnh này</Link>}
       {!compact && selected && <div className={styles.conversationTitle}>{detail?.conversation.title ?? conversations.find((item) => item.id === selected)?.title}</div>}
       <div ref={timeline} className={styles.timeline} onScroll={event => { const away = event.currentTarget.scrollHeight - event.currentTarget.clientHeight - event.currentTarget.scrollTop > 80; followLatest.current = !away; setScrollAway(away); }} aria-label="Lịch sử công việc" aria-busy={busy || loading} tabIndex={0}><div className={styles.timelineInner}>
@@ -269,7 +274,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       </div></div>
       {error && !task && <p role="alert" className={styles.error}>{error}</p>}
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
-      {(sending||activeWorkflow)&&selected&&<div className={styles.taskControls} role="group" aria-label="Điều khiển công việc NIA"><button type="button" aria-label="Tạm dừng công việc" aria-describedby={`${formId}-pause`} disabled={controlBusy} onClick={()=>void control('pause')}><strong>Tạm dừng công việc</strong><span id={`${formId}-pause`}>Giữ tiến độ để làm tiếp</span></button><button type="button" aria-label="Kết thúc yêu cầu" aria-describedby={`${formId}-cancel`} disabled={controlBusy} onClick={()=>void control('cancel')}><strong>Kết thúc yêu cầu</strong><span id={`${formId}-cancel`}>Dừng phần chưa thực hiện</span></button></div>}
+      {(sending||activeWorkflow)&&selected&&<div className={styles.taskControls} role="group" aria-label="Điều khiển công việc NIA"><span>Tiến độ được lưu khi tạm dừng.</span><button type="button" aria-label="Tạm dừng công việc" disabled={controlBusy} onClick={()=>void control('pause')}>Tạm dừng</button><button type="button" aria-label="Kết thúc yêu cầu" disabled={controlBusy} onClick={()=>void control('cancel')}>Kết thúc</button></div>}
       {(!compact||!deskOpen)&&<div className={styles.composerWrap}>
         {scrollAway && <button type="button" className={styles.latestButton} onClick={() => { followLatest.current = true; timeline.current?.scrollTo({ top: timeline.current.scrollHeight, behavior: 'instant' }); setScrollAway(false); }}><ArrowDown size={16}/>Tin nhắn mới nhất</button>}
         <form onSubmit={send} className={styles.composer}>

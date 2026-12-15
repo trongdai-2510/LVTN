@@ -6,6 +6,8 @@ import type { NiaDetail, NiaEvidence, NiaWorkflow } from './nia.types';
 import { NiaEvidencePanel } from './NiaEvidencePanel';
 import { toolLabels } from './niaPresentation';
 import { NiaProgress } from './NiaProgress';
+import { NiaMediaWorkState } from './NiaMediaWorkState';
+import {canReadOperationsSource} from '@/features/operations/operations.types';
 import { NiaProposalSelection } from './NiaProposalSelection';
 import { NiaProposalCard } from './NiaProposalCard';
 import styles from './nia.module.css';
@@ -51,9 +53,10 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
       const result = hidden ? { kind: 'insufficient', answer: 'Quyền truy cập đã thay đổi. Hãy tra cứu lại dữ liệu bạn được phép xem.' } : flow.result;
       const sources = flow.evidence.filter(canRead);
       return <article key={flow.id} className={styles.turn}>
-        <div className={styles.userMessage}><span className="sr-only">Bạn</span><p>{flow.question.startsWith('Đọc dữ liệu: ') ? toolLabels[flow.question.slice('Đọc dữ liệu: '.length)] ?? 'Tra cứu dữ liệu' : flow.question}</p></div>
+        <div className={styles.userMessage}><span className="sr-only">Bạn</span>{!hidden&&flow.work_context&&canReadOperationsSource(permissions,flow.work_context.source_module)&&<strong className={styles.turnWorkTitle}>{flow.work_context.title}</strong>}<p>{flow.question.startsWith('Đọc dữ liệu: ') ? toolLabels[flow.question.slice('Đọc dữ liệu: '.length)] ?? 'Tra cứu dữ liệu' : flow.question}</p></div>
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
         {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
+        {!hidden&&<NiaMediaWorkState sources={sources}/>}
         {result && <p className={styles.answer}>{result.answer}</p>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
         {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}
