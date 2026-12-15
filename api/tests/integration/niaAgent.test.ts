@@ -126,7 +126,7 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
         assert.equal(checkedFirst,true);assert.equal(checkedSecond,false);
         script([request=>{assert.equal(request.requireToolCall,true);return call('media_apply_matches',{batch_id:second,request_quote:quote});},request=>{assert.equal(request.requireToolCall,false);return finish(request,'Đã xử lý phần đủ dữ liệu, còn hai ảnh cần mã sản phẩm.');}]);
         const resumed=await service.resume(sent.workflow_id,actor);assert.equal(resumed.status,'partial',String((await row(sent.workflow_id)).error_code));assert.equal(checkedSecond,true);
-        const final=(await row(sent.workflow_id)).result;assert.equal(final.kind,'insufficient');assert.match(final.answer,/mã\/model chính xác cho tệp 01_SCSS\.webp/);assert.equal((await service.detail(id,actor)).workflows[0].resumable,false);
+        const final=(await row(sent.workflow_id)).result;assert.equal(final.kind,'insufficient');assert.match(final.answer,/mã trên tem.*01_SCSS\.webp/);assert.equal((await service.detail(id,actor)).workflows[0].resumable,false);
       }finally{tools.execute=originalExecute;for(const code of extra)await revoke(code);}
     });
 

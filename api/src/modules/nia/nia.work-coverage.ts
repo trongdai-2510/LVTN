@@ -41,3 +41,20 @@ export function workMissingInformation(sources:Source[]){
   }
   return [...batches.values()].filter(batch=>batch.count>0);
 }
+
+export function mediaMissingReply(sources:(Source&{evidence_id?:string})[]){
+  const latest=new Map<string,Source&{evidence_id?:string}>();
+  for(const source of sources){const data=object(source.data);if(source.tool_name==='media_apply_matches'&&typeof data.batch_id==='string')latest.set(data.batch_id,source);}
+  if(!latest.size||[...latest.values()].some(source=>Number(object(source.data).remaining_eligible)>0))return null;
+  const missing=[...latest.values()].filter(source=>Number(object(source.data).needs_information)>0);
+  const first=missing.flatMap(source=>Array.isArray(object(source.data).missing_examples)?(object(source.data).missing_examples as unknown[]).map(object):[]).find(row=>typeof row.filename==='string');
+  if(!first)return null;
+  const count=missing.reduce((sum,source)=>sum+Number(object(source.data).needs_information),0);
+  const actions=sources.filter(source=>source.tool_name==='media_apply_matches');
+  const sum=(key:string)=>actions.reduce((total,source)=>total+(Number(object(source.data)[key])||0),0);
+  const processed=sum('processed_now'),pending=sum('pending_review'),failed=sum('failed_count');
+  const conflicts=Array.isArray(first.conflicts)?first.conflicts:[],known=Array.isArray(first.sources)?first.sources:[];
+  const question=conflicts.length?`Với tệp ${first.filename}, mã và thông số nào đúng trên tem sản phẩm?`:known.length?`Tệp ${first.filename} cần gán vào sản phẩm nào trong danh mục? Nếu chưa có sản phẩm, bạn cho biết để chuẩn bị phần cần tạo.`:`Bạn cho biết mã trên tem hoặc sản phẩm nhận tệp ${first.filename} là gì?`;
+  const answer=[processed?`Đã xử lý ${processed} tệp trong yêu cầu này.`:'Chưa gán thêm tệp.',pending?`${pending} thay đổi đang chờ duyệt.`:'',failed?`${failed} tệp chưa lưu được, cần kiểm tra lỗi.`:'',`Còn ${count} tệp cần xác nhận sản phẩm.`,question].filter(Boolean).join('\n');
+  return {answer,source_ids:[...new Set(actions.flatMap(source=>source.evidence_id?[source.evidence_id]:[]))].slice(-24)};
+}

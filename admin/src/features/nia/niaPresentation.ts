@@ -31,6 +31,11 @@ export const toolLabels: Record<string, string> = {
   dashboard_metrics: 'Lượt xem website', product_metrics: 'Báo cáo sản phẩm', operations_metrics: 'Báo cáo công việc', operations_overview: 'Việc cần ưu tiên', operations_work:'Công việc đã kiểm tra', operations_work_detail:'Công việc đang hỗ trợ', action_apply:'Kết quả thực hiện',
   contact_request_metrics: 'Báo cáo liên hệ', quote_request_metrics: 'Báo cáo yêu cầu báo giá', audit_search: 'Tìm hoạt động hệ thống', audit_detail: 'Chi tiết một hoạt động'
 };
+export function questionLabel(question:string){
+  if(question.startsWith('Đọc dữ liệu: '))return toolLabels[question.slice('Đọc dữ liệu: '.length)]??'Tra cứu dữ liệu';
+  if(!question.startsWith('Thông tin bổ sung cho tệp '))return question;
+  return question.replace('Thông tin bổ sung cho tệp ','').replace(/\nHãy kiểm tra lại nguồn và tiếp tục xử lý tệp này khi đủ căn cứ; nếu vẫn thiếu, hỏi rõ một thông tin cần bổ sung\.$/,'').replace(/\s*\(tham chiếu [0-9a-f-]{36}\)/gi,'');
+}
 
 export const toolTargets: Record<string, NiaResource> = {
   product_detail: 'product', product_revisions: 'product', variant_specs: 'variant', variant_technical_facts: 'variant',

@@ -9,9 +9,9 @@ import { discoverTool, domainForTool, parsePlan, planTool, taskLimits, toolDomai
 import type { AiCall, AiResponse } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
 import {workSources} from '../operations/operationsRules';
-import {isWholeWorkRequest,workCoverageGaps,workMissingInformation} from './nia.work-coverage';
+import {isWholeWorkRequest,workCoverageGaps,workMissingInformation,mediaMissingReply} from './nia.work-coverage';
 
-export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[] }
+export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];details?:string }
 interface Workflow {
   id: string; conversation_id: string; request_key: string; question: string;
   status: string; context: Record<string, unknown>; result: StoredResult | null; error_code: string | null;
@@ -332,9 +332,14 @@ export class NiaService implements OnModuleDestroy {
             await checkpoint();
             const proposalPending = await this.connection.db('nia_tool_execution as e').join('nia_action_proposal as p','e.proposal_id','p.id').where('e.workflow_id',flow.id).where('p.status','pending').first('p.id');
             const missing=['dashboard','operations','media'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)?workMissingInformation(evidence):[];
-            const result={...response.result,...(missing.length?{kind:'insufficient' as const}:{})};
+            const result:StoredResult={...response.result,...(missing.length?{kind:'insufficient' as const}:{})};
+            const mediaReply=missing.length?mediaMissingReply(evidence):null;
             const example=missing.find(item=>item.filename)?.filename;
-            if(example&&!result.answer.includes(example))result.answer+=`\n\nTrước tiên, bạn xác nhận giúp mã/model chính xác cho tệp ${example} là gì?`;
+            if(mediaReply||example){
+              result.details=String(minimize(result.answer,0,true,12000));
+              result.answer=mediaReply?.answer??`Còn ${missing.reduce((sum,item)=>sum+item.count,0)} tệp chưa hoàn tất.\nĐể xử lý tệp ${example}, bạn cho biết mã trên tem hoặc chọn sản phẩm nhận.`;
+              if(mediaReply)result.source_ids=mediaReply.source_ids;
+            }
             const status=proposalPending?'awaiting_confirmation':result.kind==='insufficient'||recoverableErrors||plan?.steps.some(step=>step.status!=='completed')?'partial':'completed';
             await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result:{...result,answer:String(minimize(result.answer,0,true,12000))},usage,finished_at:this.connection.db.fn.now()});
             return {workflow_id:flow.id,status,replayed:false};

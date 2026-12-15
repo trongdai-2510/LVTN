@@ -4,9 +4,10 @@ import { Copy, CheckCircle2, AlertTriangle } from '@/components/icons';
 import { apiClient } from '@/lib/api-client';
 import type { NiaDetail, NiaEvidence, NiaWorkflow } from './nia.types';
 import { NiaEvidencePanel } from './NiaEvidencePanel';
-import { toolLabels } from './niaPresentation';
+import { toolLabels,questionLabel } from './niaPresentation';
 import { NiaProgress } from './NiaProgress';
-import { NiaMediaWorkState } from './NiaMediaWorkState';
+import { NiaMediaWorkState,mediaWorkStates,mediaQuestionFiles } from './NiaMediaWorkState';
+import {NiaAnswer} from './NiaAnswer';
 import {canReadOperationsSource} from '@/features/operations/operations.types';
 import { NiaProposalSelection } from './NiaProposalSelection';
 import { NiaProposalCard } from './NiaProposalCard';
@@ -31,11 +32,12 @@ function failureMessage(code: string) {
   if (code === 'AI_LIVE_DISABLED') return 'Kết nối AI đang tắt. Hãy kiểm tra cấu hình dịch vụ.';
   return 'NIA gặp lỗi xử lý và chưa hoàn tất việc này. Kiểm tra các thay đổi đã lưu bên dưới trước khi thử lại.';
 }
-export function NiaConversation({ detail, permissions, busy, perform, refresh, onNotice, onSelect, onRetry }: {
+export function NiaConversation({ detail, permissions, busy, perform, refresh, onNotice, onSelect, onRetry,onReply }: {
   detail: NiaDetail; permissions: string[]; busy: boolean;
   perform: (action: () => Promise<void>) => Promise<boolean>;
   refresh: () => Promise<void>; onNotice: (message: string) => void;
   onRetry: (question: string, context?: NiaWorkflow['context']) => void;
+  onReply:(question:string,context:NiaWorkflow['context'])=>Promise<boolean>;
   onSelect: (resource: string, id: string, label: string) => void;
 }) {
   const canSelect = (resource: string) => resource === 'product' ? permissions.includes('product_group.update') : resource === 'variant' ? permissions.includes('product_variant.update') : ['contact', 'quote'].includes(resource) && [`${resource}_note.create`, `${resource}.assign`, `${resource}.update_status`].some((code) => permissions.includes(code));
@@ -50,14 +52,17 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
     {detail.workflows.filter(flow=>!superseded.has(flow.id)).map((flow) => {
       const canRead = (item: NiaEvidence) => item.required_permissions.every((code) => permissions.includes(code));
       const hidden = flow.evidence.some((item) => !canRead(item));
-      const result = hidden ? { kind: 'insufficient', answer: 'Quyền truy cập đã thay đổi. Hãy tra cứu lại dữ liệu bạn được phép xem.' } : flow.result;
+      const result = hidden ? { kind: 'insufficient', answer: 'Quyền truy cập đã thay đổi. Hãy tra cứu lại dữ liệu bạn được phép xem.',details:undefined } : flow.result;
       const sources = flow.evidence.filter(canRead);
+      const media=hidden?[]:mediaWorkStates(sources);
+      const current=flow.id===detail.workflows.at(-1)?.id;
+      const canReply=current&&!flow.needs_refresh&&Boolean(result)&&!['running','cancelled','failed'].includes(flow.status);
       return <article key={flow.id} className={styles.turn}>
-        <div className={styles.userMessage}><span className="sr-only">Bạn</span>{!hidden&&flow.work_context&&canReadOperationsSource(permissions,flow.work_context.source_module)&&<strong className={styles.turnWorkTitle}>{flow.work_context.title}</strong>}<p>{flow.question.startsWith('Đọc dữ liệu: ') ? toolLabels[flow.question.slice('Đọc dữ liệu: '.length)] ?? 'Tra cứu dữ liệu' : flow.question}</p></div>
+        <div className={styles.userMessage}><span className="sr-only">Bạn</span>{!hidden&&flow.work_context&&canReadOperationsSource(permissions,flow.work_context.source_module)&&<strong className={styles.turnWorkTitle}>{flow.work_context.title}</strong>}<p>{questionLabel(flow.question)}</p></div>
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
         {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
-        {!hidden&&<NiaMediaWorkState sources={sources}/>}
-        {result && <p className={styles.answer}>{result.answer}</p>}
+        {!hidden&&<NiaMediaWorkState states={media} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
+        {result&&<NiaAnswer answer={result.answer} details={result.details} compact={!flow.needs_refresh&&media.some(state=>mediaQuestionFiles(state).length>0)} detailed={/chi tiết|phân tích/i.test(flow.question)}/>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
         {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}
         {attempts.has(flow.id)&&<details className={styles.previousAttempts}><summary>{attempts.get(flow.id)!.length} lần thử trước</summary><ul>{attempts.get(flow.id)!.map(attempt=><li key={attempt.id}>{failureMessage(attempt.error_code??'')}</li>)}</ul></details>}
