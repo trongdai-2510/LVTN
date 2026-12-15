@@ -9,6 +9,15 @@ import type { FileService } from '../../src/modules/file/file.service';
 
 const request: AiRequest = { input: [{ role: 'user', content: 'Xin chào' }], tools: [] };
 
+test('a progress message beside a function call is preserved as continuation, never parsed as the final answer',()=>{
+  const message={type:'message',phase:'commentary',content:[{type:'output_text',text:'Mình đang đối chiếu các mã trong dữ liệu nhập.'}]};
+  const call={type:'function_call',call_id:'lookup',name:'product_search',arguments:'{"q":"SC68NC3010","limit":5}'};
+  const response={status:'completed',output:[message,call],usage:{input_tokens:10,output_tokens:20}};
+  const result=parseAiResponse(response);assert.equal(result.result,null);assert.equal(result.calls[0].name,'product_search');assert.deepEqual(result.continuation,[message,call]);
+  assert.throws(()=>parseAiResponse({...response,output:[message]}),{code:'AI_MALFORMED'});
+  assert.throws(()=>parseAiResponse({...response,output:[message,{...call,arguments:'not JSON'}]}),{code:'AI_MALFORMED'});
+});
+
 test('an exhausted reasoning/output budget is distinguishable and cannot execute a partial tool call',()=>{
   assert.throws(()=>parseAiResponse({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[{type:'function_call',call_id:'incomplete',name:'action_apply',arguments:'{}'}],usage:{input_tokens:100,output_tokens:1600}}),{code:'AI_OUTPUT_LIMIT'});
 });

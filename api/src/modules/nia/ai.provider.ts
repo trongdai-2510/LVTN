@@ -59,6 +59,7 @@ export function parseAiResponse(payload: unknown): AiResponse {
   if (!isRecord(payload) || !Array.isArray(payload.output) || payload.output.length > 30 || payload.status !== 'completed') throw malformed();
   const calls: AiCall[] = [];
   let result: AiResult | null = null;
+  const hasToolCalls=payload.output.some(item=>isRecord(item)&&item.type==='function_call');
   for (const item of payload.output) {
     if (!isRecord(item)) throw malformed();
     if (item.type === 'function_call') {
@@ -71,6 +72,7 @@ export function parseAiResponse(payload: unknown): AiResponse {
       if (!Array.isArray(item.content)) throw malformed();
       const text = item.content.filter(isRecord).filter((content) => content.type === 'output_text').map((content) => content.text).join('');
       if (!text || text.length > 16_000) throw malformed();
+      if(item.phase==='commentary'&&hasToolCalls)continue;
       let value: unknown;
       const fenced=text.trim().match(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i);
       try { value = JSON.parse(fenced?fenced[1]:text); } catch { throw malformed(); }

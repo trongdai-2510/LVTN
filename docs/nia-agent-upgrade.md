@@ -18,9 +18,13 @@ Tab Thông tin lưu mã/model và thông số trực tiếp trên sản phẩm, 
 
 Tự gán media yêu cầu mã model khớp đầy đủ với tên/đường dẫn tệp hoặc mã quan sát được. Mã gần giống như SCU/SCUE2 không đủ căn cứ; NIA không tự gán. Xác nhận thủ công tiếp tục dùng quy trình media hiện có.
 
+Với mã đang lưu thiếu chữ, có thể dùng nguồn nhập đã áp dụng nếu mã đầy đủ xuất hiện nguyên vẹn trong tên biến thể, thương hiệu khớp, phần số giữ nguyên và chỉ có một đích phù hợp. Nguồn được đọc và khóa lại khi thực hiện; mất quyền Import hoặc nguồn thay đổi sẽ chặn thao tác. Không dùng ảnh giống nhau làm bằng chứng duy nhất và không tự sửa mã/thông số sản phẩm. Ví dụ C1060 không được coi là C1063.
+
 Khi được giao xử lý toàn bộ, NIA có thể xử lý từng nhóm tối đa 40 ảnh đã xác minh qua quy trình gán/duyệt gốc. Ảnh cùng nội dung chỉ được dùng lại khi SHA-256, phạm vi model và nguồn file đều khớp; không xóa tệp tải lên. Kết quả phân biệt đã lưu, ảnh đã có, chờ duyệt, lỗi từng tệp và thiếu mã. Backend đối chiếu phạm vi công việc trước câu trả lời cuối, chặn việc mới đọc một đợt đã kết luận cho cả danh sách. Đợt chưa có tệp không được tính thành việc đang mở.
 
 Nguồn sau thao tác được cập nhật tại chỗ trong hội thoại để không lặp toàn bộ dữ liệu sau mỗi nhóm ảnh. Phản hồi AI sai định dạng giữ checkpoint và cho phép tiếp tục; không ghi nhận phần chưa thực hiện là đã hoàn tất. ID nguồn kết quả không phải ID đề xuất cập nhật.
+
+Thông điệp `commentary` đi cùng lời gọi hàm là tiến độ của model, không phải câu trả lời JSON cuối. Giữ nguyên thông điệp trong continuation và thực hiện lời gọi hợp lệ; câu trả lời cuối vẫn kiểm tra định dạng và nguồn như trước.
 
 Nếu phạm vi chưa được kiểm tra, yêu cầu tiếp theo bắt buộc gọi công cụ và không đồng thời yêu cầu định dạng câu trả lời cuối. Khi nhà cung cấp vẫn chỉ trả văn bản, NIA dừng ngay với `AI_TOOL_CALL_MISSING`, giữ usage đã tính và checkpoint; không yêu cầu cấp lại quyền, không lặp nhiều lời gọi giống nhau. Khi đã đọc đủ nguồn nhưng thiếu mã đích, kết quả là chưa hoàn tất và hỏi theo một tên tệp thực tế.
 
@@ -54,6 +58,8 @@ Ngày 14/12/2026: bộ kiểm tra tập trung và hồi quy đạt 459 ca, gồm
 Ngày 15/12/2026: 491 kiểm tra backend tập trung đạt, gồm lưu/xuất bản sản phẩm không có biến thể, giữ nguồn thông số, chặn ghi đè phiên bản cũ, quy trình duyệt, ảnh trùng, phạm vi xử lý toàn bộ công việc và tự phục hồi phản hồi API mà không lặp thay đổi đã lưu. Kiểm tra giá riêng đạt 2 ca; 8 unit quản trị, 12 E2E giao diện sản phẩm, 1 E2E giải thích kết quả xử lý ảnh và 14 E2E trên backend/DB QA thật đạt. E2E xác nhận sản phẩm không có biến thể lưu, tải lại và xuất bản mã/thông số riêng; cập nhật 15 model qua duyệt vẫn hoạt động. API/Admin/public typecheck và API build thành công.
 
 Thử đúng câu “làm hết công việc còn lại ở Tổng quan” qua APIVN trên tài khoản Super Admin thật: xử lý 333 tệp đủ căn cứ của đợt 13/11/2026. Kiểm tra lại từng kết quả lưu xác nhận cả 333 dùng ảnh đã có, SHA-256 và model khớp, không thêm ảnh trùng. Đợt này còn 18 tệp thiếu mã; đợt 12/11/2026 còn 16 tệp thiếu mã. Hàng chờ bản sửa sản phẩm vẫn bằng 0. Hai công việc media còn mở; không đánh dấu hoàn tất khi chưa xác định đúng mã cho 34 tệp này.
+
+Khi được giao tra sâu 34 tệp còn lại, NIA tìm nguồn nhập có dấu phân cách và mã đầy đủ trong tên biến thể, xử lý thêm 15 tệp: 8 liên kết ảnh mới được công bố qua quy trình gốc, 7 ảnh trùng được dùng lại. Kiểm tra lại từng kết quả lưu xác nhận không sửa mã sản phẩm, không nhầm C1060/C1063; còn 19 tệp tương ứng 10 tên cần người dùng xác nhận đích hoặc dữ liệu mâu thuẫn. Kết quả nêu từng tên, nguồn đã tìm và phần cần xác nhận; các đợt còn thiếu vẫn là chưa hoàn tất.
 
 Kiểm tra sau đó ghi nhận đường `gemini-3.8-flash` của APIVN có lúc chỉ trả văn bản dù được yêu cầu gọi hàm; kiểm tra tối thiểu riêng qua Responses, Chat Completions và Gemini gốc đều không nhận được lời gọi hàm. Đã chuyển cấu hình vận hành sang `gpt-5.6-luna` trên cùng APIVN và cùng khóa, sau khi xác nhận model này gọi hàm và đọc đúng kết quả trả về. Không cần thêm bộ chuyển đổi API hoặc tự chuyển model khi lỗi.
 

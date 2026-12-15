@@ -331,7 +331,7 @@ export class NiaService implements OnModuleDestroy {
             await verify();
             await checkpoint();
             const proposalPending = await this.connection.db('nia_tool_execution as e').join('nia_action_proposal as p','e.proposal_id','p.id').where('e.workflow_id',flow.id).where('p.status','pending').first('p.id');
-            const missing=['dashboard','operations'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)?workMissingInformation(evidence):[];
+            const missing=['dashboard','operations','media'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)?workMissingInformation(evidence):[];
             const result={...response.result,...(missing.length?{kind:'insufficient' as const}:{})};
             const example=missing.find(item=>item.filename)?.filename;
             if(example&&!result.answer.includes(example))result.answer+=`\n\nTrước tiên, bạn xác nhận giúp mã/model chính xác cho tệp ${example} là gì?`;

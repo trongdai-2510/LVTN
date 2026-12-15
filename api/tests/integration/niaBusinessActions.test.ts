@@ -7,6 +7,7 @@ import {createDatabaseConfig} from '../../src/config/database';
 import type {KnexService} from '../../src/db/knex.service';
 import {NiaActions} from '../../src/modules/nia/nia.actions';
 import {NiaPolicy} from '../../src/modules/nia/nia.policy';
+import {readMediaSourceModels} from '../../src/modules/nia/nia.media-sources';
 import {OperationsWork} from '../../src/modules/operations/operationsWork';
 import {ImportWorkspaceService} from '../../src/modules/import-workspace/import-workspace.service';
 import {ImportWorkspaceRepository} from '../../src/modules/import-workspace/import-workspace.repository';
@@ -43,6 +44,7 @@ test('NIA original business writes: selected Import fields, media links, content
       const batch=await media.createBatch({batch_name:'QA exact matches'},actor),added=await media.addItem(batch.batch.id,{file_id:file.id},actor);assert.ok(added.item);
       await scope('media_intake_item').where({id:added.item.id}).update({status:'suggested',source_path:`photos/${model}/image.webp`,candidates:JSON.stringify([{groupId:group,variantId:variant}])});
       const foreignFile=await scope('file_metadata').whereNull('deleted_at').whereNot({id:file.id}).where('mime_type','like','image/%').first();assert.ok(foreignFile);
+      await scope('file_metadata').where({id:foreignFile.id}).update({original_filename:'QA-no-matching-model.webp'});
       const missing=await media.addItem(batch.batch.id,{file_id:foreignFile.id},actor);assert.ok(missing.item);
       await scope('media_intake_item').where({id:missing.item.id}).update({status:'unmatched',candidates:'[]'});
       const workflow=randomUUID(),lease=randomUUID();await scope('nia_workflow').insert({id:workflow,conversation_id:conversation,request_key:randomUUID(),question:'Làm hết công việc còn lại',status:'running',lease_id:lease});
@@ -52,6 +54,29 @@ test('NIA original business writes: selected Import fields, media links, content
       assert.equal((await scope('media_intake_item').where({id:added.item.id}).first()).status,'applied');assert.equal((await scope('media_intake_item').where({id:missing.item.id}).first()).status,'unmatched');
       const again=await actions.applyMediaMatches(batch.batch.id,actor.id,conversation,guard);assert.equal(again.processed_now,0);
       await scope('nia_workflow').where({id:workflow}).update({status:'paused'});await assert.rejects(actions.applyMediaMatches(batch.batch.id,actor.id,conversation,guard),{code:'AI_CANCELLED'});
+    });
+    await isolated('an applied import plus the exact code in the current title identifies a differently stored model without renaming it',async(scope,actions,conversation)=>{
+      const brand=await scope('brand').where({status:'active'}).whereNull('deleted_at').first('id','name');assert.ok(brand);
+      await scope('product_group').where({id:group}).update({brand_id:brand.id});
+      const stored=model.replace('Ab100','A100');await scope('product_variant').where({id:variant}).update({model_code:stored,variant_name:`Cáp ${model}`});
+      await scope('import_batch').where({id:batch}).update({status:'applied'});
+      await scope('raw_data').where({import_batch_id:batch}).update({raw_content:JSON.stringify({cells:{Model:model,'Tên':`Cáp ${model}`,'Thương hiệu':brand.name}})});
+      await scope('file_metadata').where({id:file.id}).update({original_filename:`01_${model.replace(/[^a-z0-9]/gi,'')}.webp`});
+      const cx={db:scope}as unknown as KnexService,media=new MediaIntakeService(new MediaIntakeRepository(cx,new TechnicalDocumentRepository(cx)),new LogicUserReferenceRepository(cx),{}as LocalMediaAnalysis);
+      const intake=await media.createBatch({batch_name:'QA imported manufacturer code'},actor),added=await media.addItem(intake.batch.id,{file_id:file.id},actor);assert.ok(added.item);
+      const proposal=await actions.prepare(conversation,actor.id,{resource:'media',target_id:added.item.id,operation:'link',value:{batch_id:intake.batch.id,product_group_id:group,product_variant_id:variant,kind:'image'}},randomUUID());
+      assert.ok((proposal.preview as {before:{verified_model_source:unknown}}).before.verified_model_source);
+      assert.ok(proposal.required_permissions.includes('import.read'));
+      const hidden=await readMediaSourceModels(scope,[{id:added.item.id,original_filename:`01_${model.replace(/[^a-z0-9]/gi,'')}.webp`}],false);
+      assert.equal(hidden[0].sources.length,0);assert.equal(hidden[0].matches.length,0);
+      const original=(await scope('raw_data').where({import_batch_id:batch}).first()).raw_content;
+      await scope('raw_data').where({import_batch_id:batch}).update({raw_content:JSON.stringify({cells:{Model:model,'Tên':`Cáp ${model}`,'Thương hiệu':'OTHER BRAND'}})});
+      await assert.rejects(actions.executeRequested(proposal.id,actor.id,conversation),{code:'NIA_STALE_PROPOSAL'});
+      assert.equal((await scope('media_intake_item').where({id:added.item.id}).first()).status,'pending');
+      await scope('raw_data').where({import_batch_id:batch}).update({raw_content:JSON.stringify(original)});
+      const result=await actions.executeRequested(proposal.id,actor.id,conversation);assert.equal(result.state,'applied');
+      assert.equal((await scope('product_variant').where({id:variant}).first()).model_code,stored);
+      assert.equal((await scope('media_intake_item').where({id:added.item.id}).first()).status,'applied');
     });
     await isolated('Import previews and applies only a reviewed field; confirmation replay never reapplies the batch',async(scope,actions,conversation)=>{
       const cx={db:scope} as unknown as KnexService,imports=new ImportWorkspaceService(new ImportWorkspaceRepository(cx),new LogicUserReferenceRepository(cx));

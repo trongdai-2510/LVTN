@@ -2,6 +2,7 @@ import { lockEffectiveActors } from '../../common/permissions/effective-access';
 import { Injectable } from '@nestjs/common';
 import {AppError} from '../../common/errors/app-error';
 import { mediaLinkMatchesModel } from './nia.media-link';
+import {readMediaSourceModels,readExistingMediaImages} from './nia.media-sources';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { KnexService } from '../../db/knex.service';
@@ -105,13 +106,8 @@ export class NiaActions {
     if(!batch||!['open','partially_applied'].includes(batch.status))throw aiError('NIA_ACTION_INVALID','Đợt ảnh không còn mở để xử lý.',409);
     if(batch.import_batch_id)requirePermissions(actor,['import.read']);
     const items=await this.connection.db('media_intake_item as mi').join('file_metadata as f','f.id','mi.file_id').where('mi.batch_id',batchId).whereIn('mi.status',['pending','suggested','unmatched']).whereNull('f.deleted_at').select('mi.*','f.original_filename','f.mime_type').orderBy('mi.created_at').orderBy('mi.id');
-    const candidates=items.flatMap(item=>Array.isArray(item.candidates)?item.candidates:[]),variantIds=[...new Set(candidates.map(candidate=>candidate.variantId).filter((id):id is string=>typeof id==='string'))];
-    const variants=variantIds.length?await this.connection.db('product_variant').whereIn('id',variantIds).where({status:'active'}).whereNull('deleted_at').select('id','product_group_id','model_code'):[];
-    const eligible=items.flatMap(item=>{
-      if(!String(item.mime_type).startsWith('image/'))return [];
-      const matches=(Array.isArray(item.candidates)?item.candidates:[]).filter((candidate:{variantId:string;groupId:string})=>{const variant=variants.find(variant=>variant.id===candidate.variantId&&variant.product_group_id===candidate.groupId);return variant&&mediaLinkMatchesModel({before:{file:{original_filename:item.original_filename},item,variant}});});
-      return matches.length===1?[{item,match:matches[0]}]:[];
-    });
+    const inspected=await readMediaSourceModels(this.connection.db,items,actor.permissions.includes('import.read'));
+    const eligible=inspected.flatMap(({item,matches})=>String(items.find(row=>row.id===item.id)?.mime_type).startsWith('image/')&&matches.length===1?[{item,match:matches[0]}]:[]);
     const results:Array<{filename:string;state:string;duplicate?:boolean;message?:string}>=[];
     for(const {item,match}of eligible.slice(0,40)){
       guard.signal.throwIfAborted();
@@ -129,8 +125,12 @@ export class NiaActions {
     }
     const completed=results.filter(row=>row.state!=='blocked').length;
     const eligibleIds=new Set(eligible.map(row=>row.item.id));
-    return {batch_id:batchId,checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-completed),needs_information:items.length-eligible.length,
-      results:results.filter(row=>row.state==='blocked').slice(0,5),processed_examples:results.filter(row=>row.state!=='blocked').slice(0,3),failed_count:results.filter(row=>row.state==='blocked').length,missing_examples:items.filter(item=>!eligibleIds.has(item.id)).slice(0,5).map(item=>({filename:item.original_filename,reason:'Chưa có một model khớp đầy đủ, cần xác minh mã sản phẩm.'})),
+    const unresolved=inspected.filter(row=>!eligibleIds.has(row.item.id)),library=await readExistingMediaImages(this.connection.db,unresolved.map(row=>row.item));
+    return {source_permissions:actor.permissions.includes('import.read')?['import.read']:[],checked_sources:['Danh mục và tên biến thể đang dùng',...(actor.permissions.includes('import.read')?['Mã và thương hiệu từ các lô đã áp dụng']:[]),'Nội dung ảnh trùng trong thư viện đã công bố'],batch_id:batchId,checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-completed),needs_information:items.length-eligible.length,
+      results:results.filter(row=>row.state==='blocked').slice(0,5),processed_examples:results.filter(row=>row.state!=='blocked').slice(0,3),failed_count:results.filter(row=>row.state==='blocked').length,
+      verified_sources:eligible.filter(row=>row.match.source).slice(0,20).map(({item,match})=>({filename:item.original_filename,current_model:match.model_code,source:match.source})),
+      library_check:{complete:library.complete,checked:library.checked,unreadable:library.unreadable},
+      missing_examples:unresolved.slice(0,20).map(({item,sources,matches,conflicts})=>({filename:item.original_filename,sources:sources.slice(0,2),conflicts:conflicts.slice(0,5),existing_image_matches:library.matches.get(item.id)??[],reason:conflicts.length?'Mã ghi trong tên khớp nguồn nhưng trường model có phần số khác; cần xác nhận đúng mã và thông số trước khi gán.':matches.length>1?'Có nhiều đích cùng khớp; cần xác định đúng sản phẩm.':sources.length?'Có mã trong dữ liệu nhập, nhưng chưa tìm được đúng sản phẩm đang dùng theo cả mã và thương hiệu. Cần xác nhận bản ghi đích hoặc bổ sung sản phẩm từ nguồn này.':'Chưa tìm được mã khớp trong danh mục và dữ liệu nhập được phép đọc; cần mã hãng hoặc tài liệu ghi đúng đích.'})),
       next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.'};
   }
 
@@ -344,11 +344,19 @@ export class NiaActions {
     if (!link || !item) return item;
     const group = await trx('product_group').where({id:link.product_group_id}).whereNull('deleted_at').forShare().first('id','name','model_code','updated_at','publish_status');
     if (!group) return null;
-    const variant = link.product_variant_id ? await trx('product_variant').where({id:link.product_variant_id,product_group_id:group.id}).whereNull('deleted_at').forShare().first('id','model_code','updated_at') : null;
+    const variant = link.product_variant_id ? await trx('product_variant').where({id:link.product_variant_id,product_group_id:group.id}).whereNull('deleted_at').forShare().first('id','model_code','variant_name','updated_at') : null;
     if (link.product_variant_id && !variant) throw aiError('NIA_ACTION_INVALID','Model không thuộc sản phẩm đã chọn.',400);
     const file = await trx('file_metadata').where({id:item.file_id}).whereNull('deleted_at').forShare().first('id','original_filename','mime_type','updated_at');
     if (!file || (link.kind==='image'?!file.mime_type.startsWith('image/'):file.mime_type!=='application/pdf')) throw aiError('NIA_ACTION_INVALID','Loại tệp không phù hợp với liên kết.',400);
-    return {id:item.id,item,group,variant,file};
+    let verified_model_source;
+    if(variant&&actor.permissions.includes('import.read')&&!mediaLinkMatchesModel({before:{item,group,variant,file}})){
+      const [checked]=await readMediaSourceModels(trx,[{...item,original_filename:file.original_filename}],true,true);
+      if(checked.matches.length===1&&checked.matches[0].variantId===variant.id&&checked.matches[0].source){
+        verified_model_source={kind:'applied_import',variant_id:variant.id,...checked.matches[0].source};
+        if(!action.permissions.includes('import.read'))action.permissions.push('import.read');
+      }
+    }
+    return {id:item.id,item,group,variant,file,...(verified_model_source?{verified_model_source}:{})};
   }
 
   private async refreshWorkflow(trx: Knex.Transaction, proposalId: string) {

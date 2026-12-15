@@ -10,5 +10,7 @@ export function mediaLinkMatchesModel(preview:unknown) {
   const observed=Array.isArray(analysis.observed_codes)?analysis.observed_codes.filter((value):value is string=>typeof value==='string'):[];
   const names=[file.original_filename,item.source_path].filter((value):value is string=>typeof value==='string');
   const codes=[...observed,...names.flatMap(name=>name.replace(/\.[a-z0-9]+$/i,'').split(/[\\/\s_.]+/))].map(code);
-  return codes.includes(code(target.model_code));
+  if(codes.includes(code(target.model_code)))return true;
+  const source=object(before.verified_model_source);
+  return source.kind==='applied_import'&&source.variant_id===target.id&&typeof source.raw_data_id==='string'&&typeof source.model_code==='string'&&codes.includes(code(source.model_code));
 }

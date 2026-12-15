@@ -130,6 +130,19 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
       }finally{tools.execute=originalExecute;for(const code of extra)await revoke(code);}
     });
 
+    await suite.test('a batch-specific work request stays partial when files still need identification',async()=>{
+      const id=await conversation(),batch=randomUUID();
+      tools.execute=async(name,args,...rest)=>{
+        if(name!=='media_batch')return originalExecute.call(tools,name,args,...rest);
+        return{evidence_id:randomUUID(),tool_name:name,arguments:args,required_permissions:['ai.use'],read_at:new Date().toISOString(),fingerprint:'qa-missing-media',kind:'verified_source',data:{batch:{id:batch},counts:{unfinished:2},items:[{original_filename:'01_SCSS.webp'}]}};
+      };
+      try{
+        script([request=>finish(request,'Còn hai tệp cần xác nhận sản phẩm.')]);
+        const sent=await service.send(id,actor,'Xử lý hết tệp còn lại trong đợt này',randomUUID(),{resource:'media',id:batch},'extended');
+        assert.equal(sent.status,'partial');assert.equal((await row(sent.workflow_id)).result.kind,'insufficient');
+        assert.match((await row(sent.workflow_id)).result.answer,/01_SCSS\.webp/);
+      }finally{tools.execute=originalExecute;}
+    });
     await suite.test('work requests resolve the exact authorized source and hide it after access is revoked',async()=>{
       const id=await conversation();
       script([request=>{
