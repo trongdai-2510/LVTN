@@ -21,6 +21,7 @@ import type {
 import { ProductGuideHeader } from '@/features/product-tools/ProductGuideHeader';
 import { ProductToolIcon } from '@/features/product-tools/ProductToolIcon';
 import { SelectionResultCard } from './SelectionResultCard';
+import { SelectionHowItWorks } from './SelectionHowItWorks';
 import styles from '@/features/product-tools/productTools.module.css';
 import { SelectionCategoryPicker } from './SelectionCategoryPicker';
 import { useComparison } from '@/features/product-comparison/ComparisonProvider';
@@ -42,7 +43,7 @@ function answerList(
   return selectionAnswers(profile.profile, drafts, purpose);
 }
 
-export function SelectionPage() {
+export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', description }: { title?: string; description?: string | null }) {
   const [purpose, setPurpose] = useState('');
   const searchParams = useSearchParams(),
     { openQuoteRequest } = useSiteShell();
@@ -421,7 +422,8 @@ export function SelectionPage() {
     <section className={styles.page}>
       <ProductGuideHeader
         active="selection"
-        title="Chọn thiết bị theo nhu cầu"
+        title={title}
+        description={description}
       />
       <nav className={styles.journey} aria-label="Các bước chọn thiết bị">
         <ol>
@@ -453,6 +455,7 @@ export function SelectionPage() {
           ))}
         </ol>
       </nav>
+      <SelectionHowItWorks mode={profile?.profile.mode} />
       {categoryError && (
         <div role="alert" className={styles.error}>
           {categoryError}
@@ -534,6 +537,7 @@ export function SelectionPage() {
             )}
             {profile && (
               <div className={styles.needsWorkspace}>
+                {profile.profile.mode === 'basic' && <p role="status" className="mb-4 rounded-lg bg-blue-50 p-4 text-sm leading-6">Danh mục này hiện chỉ có tra cứu theo dữ liệu công khai. Chưa có bộ câu hỏi và quy tắc đủ để đánh giá phù hợp kỹ thuật. Có thể chọn sản phẩm để trao đổi nhu cầu với kỹ thuật.</p>}
                 <form
                   className={styles.needsForm}
                   aria-busy={loading}
@@ -706,6 +710,7 @@ export function SelectionPage() {
                     )}
                   </div>
                 )}
+                {result.mode === 'guided' && result.counts.pass === 0 && <div role="status" className="mb-4 rounded-lg bg-amber-50 p-4 text-sm leading-6">Chưa có model được xác nhận đáp ứng đầy đủ điều kiện bắt buộc. Model “Cần kiểm tra thêm” chưa đủ dữ liệu để kết luận; model “Không đáp ứng” không được coi là lựa chọn phù hợp. Chỉnh nhu cầu hoặc chọn “Trao đổi / báo giá” để gửi yêu cầu cho kỹ thuật.</div>}
                 <div className={styles.listHeading}>
                   <p role="status">
                     {result.pagination.total} model

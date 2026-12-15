@@ -12,11 +12,12 @@ import {selectionCriteria,normalizeSelectionProfile} from './selectionConfigPoli
 import {authorizeEffectiveActor} from '../../common/permissions/effective-access';
 import {evaluateVariant} from './selectionPolicy';
 import {previewDictionaryRules} from './selectionDictionary';
+import { compareSelectionCandidates, selectionRequestedValue } from './selectionExplanation';
 import type {PublicFileSummary} from '../public/public.types';
 
 type State='pass'|'unknown'|'fail';
 interface Evidence{id:string;kind:string;label:string;value:string;status:string;}
-interface Criterion{key:string;question_key?:string;state:State;reason:string;severity:string;source_ids:string[];}
+interface Criterion{key:string;question_key?:string;state:State;reason:string;severity:string;source_ids:string[];requested?:string;actual?:string[];}
 interface Candidate{product_group_id:string;product_variant_id:string|null;model_code:string|null;variant_name:string|null;name:string;slug:string;category_id:string;brand_name:string|null;}
 export interface ResultItem extends Candidate{thumbnail_file:PublicFileSummary|null;category_profile_override:boolean;status:State;criteria:Criterion[];missing_answers:string[];verified_conditions:number;source_complete:boolean;evidence:Evidence[];evidence_total:number;}
 function fail(code:string,message:string,statusCode=400):never{throw new AppError({code,message,statusCode});}
@@ -72,7 +73,7 @@ export class ProductSelectionService{
           // A parent can provide defaults, but cannot override an explicit
           // published child profile, including a deliberate basic-only mode.
           if(categoryOverride){evaluated.status='unknown';evaluated.verified_conditions=0;for(const criterion of evaluated.criteria){criterion.state='unknown';criterion.reason='CATEGORY_PROFILE_OVERRIDE';criterion.source_ids=[];}}
-          const sources=evidence(facts),item:Omit<ResultItem,'thumbnail_file'>={...row,category_profile_override:categoryOverride,status:evaluated.status,criteria:evaluated.criteria,missing_answers:evaluated.missing_answers,verified_conditions:evaluated.verified_conditions,source_complete:complete,evidence:sources.slice(0,20),evidence_total:sources.length};items.push(item);counts[item.status]++;
+          const sources=evidence(facts);const explained=evaluated.criteria.map(criterion=>({...criterion,actual:sources.filter(source=>criterion.source_ids.includes(source.id)).map(source=>`${source.label}: ${source.value}`)}));const item:Omit<ResultItem,'thumbnail_file'>={...row,category_profile_override:categoryOverride,status:evaluated.status,criteria:explained,missing_answers:evaluated.missing_answers,verified_conditions:evaluated.verified_conditions,source_complete:complete,evidence:sources.slice(0,20),evidence_total:sources.length};items.push(item);counts[item.status]++;
         }
       }
       // Thông số nhóm chỉ để hiển thị; không xác minh hoặc thay thế model.
@@ -108,8 +109,13 @@ export class ProductSelectionService{
         }
       }
       if(!guided)counts.unknown=candidates.total;
-      const order:Record<State,number>={pass:0,unknown:1,fail:2};if(guided)items.sort((a,b)=>order[a.status]-order[b.status]||b.verified_conditions-a.verified_conditions||a.product_group_id.localeCompare(b.product_group_id)||(a.product_variant_id??'').localeCompare(b.product_variant_id??''));
-      for(const item of items)for(const criterion of item.criteria)criterion.question_key=question_keys[criterion.key];
+      if(guided)items.sort(compareSelectionCandidates);
+      for(const item of items)for(const criterion of item.criteria){
+        criterion.question_key=question_keys[criterion.key];
+        const rule=criteria.find(row=>row.key===criterion.key);
+        criterion.requested=rule?selectionRequestedValue(rule):'Chưa xác định — cần bổ sung yêu cầu';
+        criterion.actual??=item.evidence.filter(source=>criterion.source_ids.includes(source.id)).map(source=>`${source.label}: ${source.value}`);
+      }
       const filtered=items.filter(item=>status==='all'||item.status===status),total=guided?filtered.length:status==='all'||status==='unknown'?candidates.total:0;
       const pageItems=guided?filtered.slice((page-1)*pageSize,page*pageSize):filtered,thumbnails=new Map(rows.map(row=>[row.product_group_id,row.thumbnail_file_id])),files=await repository.activeFileMap(pageItems.map(item=>thumbnails.get(item.product_group_id)));
       const publicItems:ResultItem[]=pageItems.map(item=>{const{thumbnail_file_id:_privateFileReference,...fields}=item as typeof item&{thumbnail_file_id?:string|null};return{...fields,thumbnail_file:files.get(thumbnails.get(item.product_group_id)??'')??null};});

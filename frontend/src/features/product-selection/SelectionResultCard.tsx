@@ -7,7 +7,7 @@ import type { SelectionItem, SelectionQuestion } from './selection.types';
 import styles from '@/features/product-tools/productTools.module.css';
 
 const stateText = {
-  pass: 'Đạt điều kiện đã kiểm tra',
+  pass: 'Đạt điều kiện bắt buộc đã kiểm tra',
   unknown: 'Cần kiểm tra thêm',
   fail: 'Không đạt điều kiện',
 };
@@ -215,6 +215,9 @@ export function SelectionResultCard({
                         {reasons[criterion.reason] ??
                           'Cần kiểm tra thêm điều kiện kỹ thuật.'}
                       </p>
+                      {criterion.requested && <p><strong>Yêu cầu:</strong> {criterion.requested}</p>}
+                      {criterion.actual?.length ? <p><strong>Dữ liệu model:</strong> {criterion.actual.join(' · ')}</p> : <p>Dữ liệu model chưa đủ để hiển thị giá trị đối chiếu.</p>}
+                      <p className="text-xs text-body">{criterion.severity === 'hard' ? 'Điều kiện bắt buộc' : criterion.severity === 'preference' ? 'Ưu tiên của khách — không thay thế điều kiện bắt buộc' : 'Thông tin tham khảo'}</p>
                     </div>
                   </li>
                 ))}

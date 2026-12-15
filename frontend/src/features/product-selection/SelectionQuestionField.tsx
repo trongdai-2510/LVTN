@@ -36,6 +36,8 @@ export function SelectionQuestionField({
         {question.label}
         {unit && unit !== '1' ? ` (${unit})` : ''}
       </legend>
+      {question.help && <p className="mb-2 text-sm leading-6 text-body">{question.help}</p>}
+      <p className="mb-2 text-xs text-body">{question.severity === 'hard' ? 'Điều kiện bắt buộc' : question.severity === 'preference' ? 'Ưu tiên khi xếp kết quả' : 'Tham khảo'} · Nếu chưa biết, có thể để trống để kỹ thuật kiểm tra thêm.</p>
       {question.qualifiers && (
         <p className={styles.questionMeta}>
           {question.qualifiers.voltage_v} V {question.qualifiers.current_type}

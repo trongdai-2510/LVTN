@@ -65,7 +65,7 @@ export function evaluateVariant(groupId:string,variantId:string,facts:readonly T
     if(!relevant.length)return unknown('MISSING_VERIFIED_DATA');
     const verified=relevant.filter(fact=>fact.status==='verified');
     if(!verified.length||relevant.some(fact=>['conflict','stale'].includes(fact.status)))return unknown('UNVERIFIED_OR_CHANGED_DATA',relevant.map(fact=>fact.source.id));
-    const identities=new Set(relevant.map(fact=>factFingerprint({quantity:fact.parsed.quantity,text:fact.parsed.text,qualifiers:fact.parsed.qualifiers})));
+    const identities=new Set(relevant.map(fact=>factFingerprint({quantity:fact.parsed.quantity,text:fact.parsed.text,typed_value:fact.parsed.typed_value,qualifiers:fact.parsed.qualifiers})));
     if(identities.size>1)return unknown('CONFLICTING_SOURCES',relevant.map(fact=>fact.source.id));
     const result=matches(verified[0],rule);
     return{key:rule.key,state:result,reason:result==='pass'?'VERIFIED_CONDITION_PASSED':result==='fail'?'VERIFIED_CONDITION_FAILED':'INSUFFICIENT_TYPED_CONTEXT',source_ids:verified.map(fact=>fact.source.id),severity:rule.severity};

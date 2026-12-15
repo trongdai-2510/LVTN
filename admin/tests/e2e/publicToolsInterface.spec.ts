@@ -410,6 +410,24 @@ async function chooseNeeds(page: Page) {
     .selectOption('IP44');
 }
 
+test('comparison preserves the current category when API rejects a different-category addition', async ({ page }) => {
+  await fixture(page, refs());
+  await page.route('**/public/product-comparison/resolve', async route => {
+    const body = route.request().postDataJSON();
+    if (body.items.length > 2) return route.fulfill({ status: 409, json: { ok: false, error: { code: 'COMPARISON_CATEGORY_MISMATCH', message: 'Cùng danh mục' } } });
+    return route.fallback();
+  });
+  await page.goto('/san-pham/so-sanh');
+  await expect(page.getByRole('table')).toBeVisible();
+  await page.getByRole('button', { name: 'Thêm model', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chọn model so sánh' });
+  await dialog.getByRole('textbox').fill('S18');
+  await dialog.getByRole('button', { name: codes[2], exact: true }).click();
+  await expect(page.getByText(/Chỉ so sánh model cùng danh mục/).first()).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('song-thanh:compare-items') || '[]'));
+  expect(saved).toEqual(refs());
+});
+
 test('slow comparison refresh keeps the mounted table and its position', async ({
   page,
 }) => {
@@ -774,7 +792,7 @@ test('the selection journey reveals needs then compact results with reasons and 
   ).toHaveCount(0);
   await expect(page.locator('#selection-stage-title')).toBeFocused();
   await expect(
-    pass.getByText('Đạt điều kiện đã kiểm tra', { exact: true }),
+    pass.getByText('Đạt điều kiện bắt buộc đã kiểm tra', { exact: true }),
   ).toBeVisible();
   await expect(
     unknown.getByText('Cần kiểm tra thêm', { exact: true }),

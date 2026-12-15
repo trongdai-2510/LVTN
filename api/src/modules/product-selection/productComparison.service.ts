@@ -7,6 +7,7 @@ import {TechnicalSpecRepository,specId} from '../technical-specs/technicalSpec.r
 import {buildTechnicalFacts} from '../technical-specs/technicalFacts';
 import {parseCanonicalSpec} from '../technical-specs/canonicalSpecs';
 import {comparisonRows,type ComparisonColumn,type ComparisonEvidence} from './comparisonPolicy';
+import { assertComparisonCategory } from './comparisonCategory';
 
 type Reference={scope:'variant'|'group';id:string};
 const invalid=()=>new AppError({code:'VALIDATION_ERROR',message:'Chọn tối đa ba mã hoặc nhóm hợp lệ, không chọn trùng.',statusCode:400});
@@ -41,6 +42,7 @@ export class ProductComparisonService {
           if(hasModels)throw new AppError({code:'COMPARISON_VARIANT_REQUIRED',message:'Nhóm này có model công khai. Hãy chọn đúng model trước khi so sánh.',statusCode:409});
         }
         const group=await trx('product_group as g').leftJoin('product_category as c','c.id','g.category_id').leftJoin('brand as b','b.id','g.brand_id').where('g.id',groupId).first('g.id','g.name','g.slug','g.category_id','g.brand_id','c.name as category_name','b.name as brand_name','g.thumbnail_file_id');
+        assertComparisonCategory(items[0], group);
         let facts:ComparisonEvidence[],complete=true;
         if(variant){
           const snapshot=await technical.snapshot(variant.id,trx);complete=snapshot.is_complete&&snapshot.sources.every(source=>source.value.length<=4000);
@@ -63,7 +65,7 @@ export class ProductComparisonService {
         items.push({...reference,product_group_id:groupId,product_variant_id:variant?.id??null,model_code:variant?.model_code??null,variant_name:variant?.variant_name??null,name:group.name,slug:group.slug,category_id:group.category_id,category_name:group.category_name,brand_name:group.brand_name,thumbnail_file:files.get(group.thumbnail_file_id)??null,scope_label:variant?'Thông tin model đã chọn':'Thông tin chung – chưa có mã cụ thể',source_complete:complete});
         columns.push({group_id:groupId,variant_id:variant?.id??null,facts});
       }
-      return{items,rows:comparisonRows(columns),unavailable,cross_category_warning:new Set(items.map(item=>item.category_id)).size>1?'Một số thông số không tương ứng giữa các loại thiết bị. So sánh không xác nhận tương đương kỹ thuật.':null,notice:items.some(item=>!item.source_complete)?'Có quá nhiều nguồn; bảng hiện bị giới hạn. Xem dữ liệu gốc và liên hệ kỹ thuật trước khi lựa chọn.':null};
+      return{items,rows:comparisonRows(columns),unavailable,cross_category_warning:null,notice:items.some(item=>!item.source_complete)?'Có quá nhiều nguồn; bảng hiện bị giới hạn. Xem dữ liệu gốc và liên hệ kỹ thuật trước khi lựa chọn.':null};
     };
     return this.connection.db.isTransaction?run(this.connection.db as Knex.Transaction):this.connection.db.transaction(run,{isolationLevel:'repeatable read',readOnly:true});
   }

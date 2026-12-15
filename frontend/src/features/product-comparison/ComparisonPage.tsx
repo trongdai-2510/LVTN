@@ -19,9 +19,11 @@ import { useComparison } from './ComparisonProvider';
 import { comparisonKey } from './comparisonState';
 import type { ComparisonItem } from './comparison.types';
 
-export function ComparisonPage() {
+export function ComparisonPage({ title = 'So sánh các model', description }: { title?: string; description?: string | null }) {
   const comparison = useComparison(),
     { openQuoteRequest } = useSiteShell();
+  const activeCategory = comparison.result?.items[0]?.category_id;
+  const activeCategoryName = comparison.result?.items[0]?.category_name;
   const [differences, setDifferences] = useState(false),
     [sources, setSources] = useState(false),
     [specQuery, setSpecQuery] = useState(''),
@@ -63,21 +65,21 @@ export function ComparisonPage() {
   useEffect(() => {
     generation.current++;
     request.current?.abort();
-    if (query.trim().length < 2) setFound([]);
+    if (query.trim().length < 2 && !activeCategory) setFound([]);
     setSearched(false);
     setSearchError('');
-    setSearching(searchVisible && query.trim().length >= 2);
-    if (searchVisible && query.trim().length >= 2)
+    setSearching(searchVisible && (query.trim().length >= 2 || Boolean(activeCategory)));
+    if (searchVisible && (query.trim().length >= 2 || activeCategory))
       timer.current = setTimeout(() => void search(), 300);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [query, searchVisible]);
+  }, [query, searchVisible, activeCategory]);
   async function search() {
     if (timer.current) clearTimeout(timer.current);
     const current = ++generation.current;
     request.current?.abort();
-    if (query.trim().length < 2) {
+    if (query.trim().length < 2 && !activeCategory) {
       setFound([]);
       setSearchError('Nhập ít nhất hai ký tự tên hoặc mã sản phẩm.');
       return;
@@ -88,11 +90,11 @@ export function ComparisonPage() {
     setSearchError('');
     try {
       const response = await getPublicProductGroups(
-        { q: query.trim(), include_facets: false, page_size: 6 },
+        { q: query.trim() || undefined, category_id: activeCategory, include_facets: false, page_size: 12 },
         { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]) },
       );
       if (current === generation.current && !abort.signal.aborted) {
-        setFound(response.items);
+        setFound(response.items.filter(item => !activeCategory || item.category_id === activeCategory));
         setFoundQuery(query.trim());
         setSearched(true);
       }
@@ -208,7 +210,8 @@ export function ComparisonPage() {
   }
   return (
     <section className={styles.page}>
-      <ProductGuideHeader active="compare" title="So sánh các model" />
+      <ProductGuideHeader active="compare" title={title} description={description} />
+      <p className="mb-4 text-sm leading-6 text-body">Chỉ so sánh tối đa 3 model thuộc cùng một danh mục cụ thể.{activeCategoryName ? ` Đang so sánh: ${activeCategoryName}.` : ' Chọn model đầu tiên để xác định danh mục.'} Muốn so sánh loại khác, hãy xóa danh sách hiện tại.</p>
       <div className={styles.compareTopline}>
         <div>
           <ProductToolIcon name="compare" size={23} />
@@ -260,6 +263,7 @@ export function ComparisonPage() {
               void search();
             }}
           >
+            {comparison.error && <p role="alert" className="mb-3 text-sm leading-6 text-red-700">{comparison.error}</p>}
             <h2>
               {replaceKey ? 'Thay model' : 'Thêm model'}
               <span className={styles.pickerCount}>
@@ -466,8 +470,8 @@ export function ComparisonPage() {
           <div
             ref={matrixRef}
             aria-busy={comparison.loading}
-            data-pending={!currentResult || undefined}
-            inert={!currentResult || undefined}
+            data-pending={comparison.loading || !currentResult || undefined}
+            inert={comparison.loading || !currentResult || undefined}
             className={styles.matrixScroll}
             role="region"
             aria-label="Bảng so sánh thông số"
