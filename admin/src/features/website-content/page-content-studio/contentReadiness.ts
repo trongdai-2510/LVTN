@@ -72,7 +72,7 @@ export type ContentReadiness = {
 
 export function getContentReadinessContext(mode: string): ContentReadinessContext {
   return {
-    requireBody: mode !== 'products',
+    requireBody: !['products', 'product_tool', 'catalog_search'].includes(mode),
     expectExcerpt: true,
     // Public system/static pages render a complete text or banner fallback.
     // A missing cover is a meaningful editorial warning only for news cards.

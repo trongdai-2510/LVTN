@@ -48,6 +48,7 @@ export interface PublicPageContentDetailResponse {
  * Backend đã normalize, frontend chỉ cần render. Nếu trống → component bỏ qua.
  */
 export interface PublicExtraBlocksPayload {
+  document?: { pdf: PublicFileSummary | null; pages: PublicFileSummary[] } | null;
   blocks: PublicExtraBlockItem[];
   layout: PublicPageContentLayout | null;
 }

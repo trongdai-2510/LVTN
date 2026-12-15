@@ -9,7 +9,7 @@ import { getPublicProductGroups } from '@/lib/api/public-product-groups';
 import { getPublicProjects } from '@/lib/api/public-projects';
 import { getPublicServices } from '@/lib/api/public-services';
 import { getPublicSiteShell } from '@/lib/api/public-site-shell';
-import { emptyPublicBannersForPlacement, getPublicBannersForPlacement } from '@/lib/public-banner-placement';
+import { emptyPublicBannersForPlacement, getPublicBannersForPlacement, getPublicBannersForPath } from '@/lib/public-banner-placement';
 import { buildProductCategoryTree } from '@/features/product-categories/product-category-tree';
 import type { ProductCategoryProductSection } from '@/features/product-categories/ProductCategoryProductSections';
 import type { PublicNewsListResponse } from '@/types/contracts/public-news';
@@ -50,6 +50,8 @@ export default async function PageContentPreviewRoute() {
     brandBannersResponse,
     newsBannersResponse,
     contactBannersResponse,
+    compareBannersResponse,
+    selectionBannersResponse,
     shell
   ] = await Promise.all([
     getAllPublicBrands().catch(() => ({
@@ -96,6 +98,8 @@ export default async function PageContentPreviewRoute() {
     getPublicBannersForPlacement('CONTACT_HERO').catch(() =>
       emptyPublicBannersForPlacement('CONTACT_HERO')
     ),
+    getPublicBannersForPath('/san-pham/so-sanh').catch(() => ({ items: [] })),
+    getPublicBannersForPath('/san-pham/ho-tro-lua-chon').catch(() => ({ items: [] })),
     getPublicSiteShell().catch(() => ({
       company_info: null,
       social_links: [],
@@ -131,6 +135,7 @@ export default async function PageContentPreviewRoute() {
   return (
     <PageContentPreviewClient
       supportData={{
+        toolBanners: { compare: compareBannersResponse.items, selection: selectionBannersResponse.items },
         banners: aboutBannersResponse.items,
         brands: brandsResponse.items,
         partners: partnersResponse.items,

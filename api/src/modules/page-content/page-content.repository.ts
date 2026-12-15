@@ -141,6 +141,10 @@ export class PageContentRepository {
     return Boolean(row);
   }
 
+  async activePdfFileExists(fileId: string): Promise<boolean> {
+    return Boolean(await this.knexService.db(FILE_METADATA_TABLE).where({ id: fileId, mime_type: 'application/pdf' }).whereNull('deleted_at').first('id'));
+  }
+
   async activeImageFilesExist(fileIds: string[]): Promise<boolean> {
     const ids = [...new Set(fileIds)];
     if (ids.length === 0) return true;
@@ -402,9 +406,20 @@ export class PageContentRepository {
       ...extractPublicFileIdsFromHtml(input.content_html),
       ...(input.extra_blocks?.blocks ?? [])
         .filter((block) => block.type === 'image_card')
-        .map((block) => block.image_file_id)
+        .map((block) => block.image_file_id),
+      input.extra_blocks?.document?.pdf_file_id,
+      ...(input.extra_blocks?.document?.page_file_ids ?? [])
     ].filter((id): id is string => Boolean(id));
     await lockActiveManagedFiles(db, FILE_METADATA_TABLE, fileIds);
+    const document = input.extra_blocks?.document;
+    if (document?.pdf_file_id) {
+      const pdf = await db(FILE_METADATA_TABLE).where({ id: document.pdf_file_id }).first<{ mime_type: string }>('mime_type');
+      if (pdf?.mime_type !== 'application/pdf') throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Tệp hồ sơ năng lực phải là PDF.', statusCode: 400 });
+    }
+    if (document?.page_file_ids.length) {
+      const images = await db(FILE_METADATA_TABLE).whereIn('id', document.page_file_ids).select<Array<{ mime_type: string }>>('mime_type');
+      if (images.some(file => !file.mime_type.startsWith('image/'))) throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Các trang hồ sơ năng lực phải là tệp ảnh.', statusCode: 400 });
+    }
   }
 
   private async lockActiveNewsCategory(
@@ -431,7 +446,7 @@ export class PageContentRepository {
     value: PageContentRecord['extra_blocks']
   ): Map<string, string> {
     const blocks = Array.isArray(value?.blocks) ? value.blocks : [];
-    return new Map(
+    const files = new Map<string, string>(
       blocks
         .filter((block) => block.type === 'image_card')
         .map((block) => [
@@ -439,6 +454,9 @@ export class PageContentRepository {
           block.image_file_id
         ])
     );
+    if (value?.document?.pdf_file_id) files.set('extra_blocks.document.pdf', value.document.pdf_file_id);
+    for (const [index, id] of (value?.document?.page_file_ids ?? []).entries()) files.set(`extra_blocks.document.page.${index}`, id);
+    return files;
   }
 
   private async syncFileUsage(

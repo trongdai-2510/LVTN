@@ -35,6 +35,8 @@ export type PageContentHubRecord = {
 const modeIcon: Record<PageContentMode, React.ComponentType<{ className?: string }>> = {
   about: Building2,
   products: Package,
+  product_tool: Wrench,
+  catalog_search: Package,
   capability_profile: FileArchive,
   services: Wrench,
   projects: FolderKanban,

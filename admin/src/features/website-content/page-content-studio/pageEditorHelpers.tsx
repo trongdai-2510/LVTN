@@ -179,6 +179,7 @@ function parsePreviewExtraBlocks(value: string | undefined): PageContentPreviewD
   try {
     const parsed = JSON.parse(value) as {
       blocks?: unknown;
+      document?: { pdf_file_id?: string; page_file_ids?: string[] } | null;
       layout?: { sections?: unknown };
     };
     const sections = Array.isArray(parsed?.layout?.sections)
@@ -195,7 +196,11 @@ function parsePreviewExtraBlocks(value: string | undefined): PageContentPreviewD
       : [];
     return {
       blocks: Array.isArray(parsed?.blocks) ? parsed.blocks : [],
-      layout: sections.length > 0 ? { sections } : null
+      layout: sections.length > 0 ? { sections } : null,
+      ...(parsed.document ? { document: {
+        pdf: parsed.document.pdf_file_id ? { id: parsed.document.pdf_file_id, url: `/public/files/${encodeURIComponent(parsed.document.pdf_file_id)}`, mime_type: 'application/pdf', original_filename: 'PDF hồ sơ năng lực' } : null,
+        pages: (parsed.document.page_file_ids ?? []).map(id => ({ id, url: `/public/files/${encodeURIComponent(id)}`, mime_type: 'image/*', original_filename: 'Trang hồ sơ năng lực' }))
+      } } : {})
     };
   } catch {
     return { blocks: [], layout: null };

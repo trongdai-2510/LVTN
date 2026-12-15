@@ -38,7 +38,7 @@ test('a live page stays in the displayed lane even when old editorial text is mi
   await page.screenshot({ path: testInfo.outputPath('contentOverview.png'), fullPage: true });
   await page.getByRole('tab', { name: 'Trang hệ thống' }).click();
   await expect(page.getByRole('heading', { name: 'Trang hệ thống' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Các trang hệ thống' }).getByRole('listitem')).toHaveCount(8);
+  await expect(page.getByRole('list', { name: 'Các trang hệ thống' }).getByRole('listitem')).toHaveCount(12);
   await expect(page.getByRole('link', { name: /Mở đường dẫn .* trên website/ })).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('systemPages.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });

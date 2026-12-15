@@ -6,7 +6,7 @@ export function normalizePublicExtraBlocks(
   fileMap: Map<string, PublicFileSummary>,
 ): PublicExtraBlocksPayload {
   if (!raw || typeof raw !== "object") return { blocks: [], layout: null };
-  const payload = raw as { blocks?: unknown; layout?: unknown };
+  const payload = raw as { blocks?: unknown; layout?: unknown; document?: { pdf_file_id?: string; page_file_ids?: string[] } | null };
   if (!Array.isArray(payload.blocks)) return { blocks: [], layout: null };
   const blocks: PublicExtraBlockItem[] = [];
   for (const entry of payload.blocks) {
@@ -87,7 +87,9 @@ export function normalizePublicExtraBlocks(
       });
     }
   }
-  return { blocks, layout: normalizePublicPageLayout(payload.layout) };
+  const document = payload.document ? { pdf: fileMap.get(payload.document.pdf_file_id ?? '') ?? null,
+    pages: (payload.document.page_file_ids ?? []).flatMap(id => { const file = fileMap.get(id); return file?.mime_type?.startsWith('image/') ? [file] : []; }) } : null;
+  return { blocks, layout: normalizePublicPageLayout(payload.layout), ...(document ? { document } : {}) };
 }
 
 function normalizePublicPageLayout(
@@ -114,9 +116,9 @@ function normalizePublicPageLayout(
 
 export function collectExtraBlockImageIds(raw: unknown): string[] {
   if (!raw || typeof raw !== "object") return [];
-  const payload = raw as { blocks?: unknown };
+  const payload = raw as { blocks?: unknown; document?: { pdf_file_id?: string; page_file_ids?: string[] } | null };
   if (!Array.isArray(payload.blocks)) return [];
-  const ids: string[] = [];
+  const ids: string[] = [...(payload.document?.page_file_ids ?? []), ...(payload.document?.pdf_file_id ? [payload.document.pdf_file_id] : [])];
   for (const entry of payload.blocks) {
     if (!entry || typeof entry !== "object") continue;
     const block = entry as Record<string, unknown>;

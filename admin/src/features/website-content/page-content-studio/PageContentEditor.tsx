@@ -91,7 +91,7 @@ export function PageContentEditor({
   const publishStatus = toPagePublishStatus(form.publish_status);
   const publicPath = buildPublicPath(form);
   const publicUrl = publicPath ? `${PUBLIC_SITE_BASE_URL}${publicPath}` : '';
-  const menuVisibilityNote = template.group === 'system'
+  const menuVisibilityNote = template.group === 'system' && !['product_tool', 'catalog_search'].includes(template.mode)
     ? ' Mục menu trỏ trực tiếp tới trang này cũng tạm ẩn.'
     : '';
   const previewDraft = useMemo(
@@ -186,6 +186,9 @@ export function PageContentEditor({
       {!canSave ? (
         <ReadOnlyBanner>Không có quyền lưu dữ liệu, màn hình đang ở chế độ chỉ đọc.</ReadOnlyBanner>
       ) : null}
+      {template.mode === 'product_tool' && <p className="rounded-sm border border-border bg-panel px-4 py-3 text-sm text-muted-foreground">
+        Quản lý tiêu đề, lời giới thiệu, hướng dẫn và SEO tại đây. Khi ẩn hoặc lưu trữ nội dung này, công cụ vẫn hoạt động với nội dung mặc định. Banner quản lý riêng trong mục Banner.
+      </p>}
       {archived ? (
         <div className="rounded-sm border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
           Nội dung này đang được lưu trữ. Khôi phục trước khi chỉnh sửa.

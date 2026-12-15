@@ -277,6 +277,10 @@ export class PageContentService {
     const imageBlockFileIds = (input.extra_blocks?.blocks ?? [])
       .filter((block) => block.type === 'image_card')
       .map((block) => block.image_file_id);
+    imageBlockFileIds.push(...(input.extra_blocks?.document?.page_file_ids ?? []));
+    if (input.extra_blocks?.document?.pdf_file_id && !await this.pageContentRepository.activePdfFileExists(input.extra_blocks.document.pdf_file_id)) {
+      throw this.notFound('Tệp tài liệu phải là PDF đang hoạt động trong Kho tệp.');
+    }
     if (
       imageBlockFileIds.length > 0 &&
       !(await this.pageContentRepository.activeImageFilesExist([...new Set(imageBlockFileIds)]))

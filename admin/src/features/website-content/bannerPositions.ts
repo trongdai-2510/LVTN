@@ -1,16 +1,7 @@
-export const BANNER_POSITION_OPTIONS = [
-  { value: '/', label: 'Trang chủ' },
-  { value: '/san-pham', label: 'Trang Sản phẩm' },
-  { value: '/san-pham/danh-sach', label: 'Danh sách sản phẩm' },
-  { value: '/gioi-thieu', label: 'Trang Giới thiệu' },
-  { value: '/ho-so-nang-luc', label: 'Trang Hồ sơ năng lực' },
-  { value: '/dich-vu', label: 'Trang Dịch vụ' },
-  { value: '/du-an', label: 'Trang Dự án' },
-  { value: '/tin-tuc', label: 'Trang Tin tức' },
-  { value: '/doi-tac-thuong-hieu', label: 'Danh sách thương hiệu và đối tác' },
-  { value: '/lien-he', label: 'Trang Liên hệ' },
-  { value: '/chinh-sach-van-chuyen', label: 'Trang Chính sách vận chuyển' }
-] as const;
+import { WEBSITE_PAGES } from '../../../../shared/websitePages.cjs';
+
+export const BANNER_POSITION_OPTIONS = WEBSITE_PAGES.filter(page => page.banner)
+  .map(page => ({ value: page.path, label: page.title }));
 
 export const BANNER_LEGACY_PAGE_PATHS: Record<string, string> = {
   hero: '/',

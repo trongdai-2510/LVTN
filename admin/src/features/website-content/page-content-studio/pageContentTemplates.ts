@@ -1,4 +1,5 @@
 'use client';
+import { WEBSITE_PAGES, websitePagePath } from '../../../../../shared/websitePages.cjs';
 
 export type PageContentMode =
   | 'about'
@@ -10,6 +11,8 @@ export type PageContentMode =
   | 'contact'
   | 'news_index'
   | 'news'
+  | 'product_tool'
+  | 'catalog_search'
   | 'generic';
 
 export type PageContentTemplate = {
@@ -417,6 +420,26 @@ const PAGE_TEMPLATE_BLOCKS: Partial<Record<PageContentMode, PageTemplateBlock[]>
 };
 
 export const SYSTEM_PAGE_TEMPLATES: PageContentTemplate[] = [
+  ...WEBSITE_PAGES.flatMap((page): PageContentTemplate[] => {
+    if ((!page.tool && !page.editorial) || !page.contentSlug) return [];
+    return [{
+      id: page.tool ?? page.template!, mode: page.tool ? 'product_tool' : 'catalog_search', group: 'system', label: page.title, shortLabel: page.title,
+      slug: page.contentSlug, publicPath: page.path, contentType: 'page',
+      description: 'Quản lý lời giới thiệu, nội dung hướng dẫn, banner và SEO của trang công cụ.',
+      formTitle: `Chỉnh trang ${page.title}`, titlePlaceholder: page.title,
+      excerptPlaceholder: 'Giới thiệu ngắn cách khách hàng sử dụng công cụ này.',
+      bodyLabel: 'Hướng dẫn bổ sung', bodyHint: 'Nội dung này hiển thị phía dưới công cụ.',
+      imageLabel: 'Ảnh chia sẻ', imageHint: 'Ảnh khi chia sẻ đường dẫn. Banner quản lý trong mục Banner.',
+      seoHint: 'Tiêu đề và mô tả khi tìm kiếm hoặc chia sẻ trang.',
+      primarySource: 'Tiêu đề, mô tả, hướng dẫn và SEO sửa tại đây. Banner và các liên kết dẫn tới trang được quản lý ở các mục bên dưới.',
+      relatedModules: [
+        ...(page.banner ? [{ label: 'Banner của trang', href: `/banners?position=${encodeURIComponent(page.path)}`, description: 'Đặt banner đầu trang' }] : []),
+        { label: 'Menu website', href: '/menu', description: 'Thêm liên kết để khách truy cập trang' },
+        ...(page.tool === 'selection' ? [{ label: 'Danh mục sản phẩm', href: '/product-categories', description: 'Cấu hình câu hỏi và quy tắc hỗ trợ lựa chọn theo danh mục' }] : [])
+      ],
+      defaultContent: { title: page.title, excerpt: page.tool === 'compare' ? 'Đối chiếu thông số giữa các model để lựa chọn thiết bị.' : 'Tra cứu thiết bị và đối chiếu các điều kiện sử dụng.' }
+    }];
+  }),
   {
     id: 'about',
     mode: 'about',
@@ -503,7 +526,7 @@ export const SYSTEM_PAGE_TEMPLATES: PageContentTemplate[] = [
     imageLabel: 'Ảnh đại diện trang hồ sơ năng lực',
     imageHint: 'Dùng cho chia sẻ link hoặc khối phụ. Banner đầu trang quản lý ở Banner vị trí ho-so-nang-luc.',
     seoHint: 'Tối ưu cho hồ sơ năng lực Song Thanh, năng lực cung cấp thiết bị điện và vật tư công nghiệp.',
-    primarySource: 'Màn này quản lý tiêu đề, mô tả, khối nội dung phụ và SEO. Banner được quản lý riêng; PDF và ảnh từng trang hiện vẫn lấy từ dữ liệu website hiện có.',
+    primarySource: 'Màn này quản lý tiêu đề, mô tả, khối nội dung phụ và SEO. PDF và ảnh từng trang được chọn trong phần Tài liệu hồ sơ năng lực; banner được quản lý riêng.',
     relatedModules: [
       { label: 'Banner', href: '/banners?position=ho-so-nang-luc', description: 'Hero trang hồ sơ năng lực' },
       { label: 'Kho tệp', href: '/files', description: 'Quản lý metadata file dùng cho ảnh chia sẻ và khối phụ' }
@@ -775,5 +798,5 @@ export function buildPublicPath(form: Record<string, string>) {
   const slug = form.slug?.trim();
   if (!slug) return '';
   if ((form.content_type || 'page') === 'news') return `/tin-tuc/${slug}`;
-  return `/${slug}`;
+  return websitePagePath(slug);
 }

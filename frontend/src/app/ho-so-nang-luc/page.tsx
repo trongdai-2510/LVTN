@@ -1,6 +1,6 @@
 ﻿import type { Metadata } from 'next';
 import Link from 'next/link';
-import Image from 'next/image';
+import { CapabilityDocument, capabilityPdf } from '@/features/page-content/CapabilityDocument';
 import { notFound } from 'next/navigation';
 
 import { SanitizedHtmlContent } from '@/components/content/SanitizedHtmlContent';
@@ -15,36 +15,9 @@ import { resolvePublicFileSource } from '@/lib/public-file';
 import { buildSeoMetadata } from '@/lib/seo/metadata';
 
 const PAGE_SLUG = 'ho-so-nang-luc';
-const PDF_URL = '/assets/ho-so-nang-luc/ho-so-nang-luc-song-thanh.pdf';
-const PAGE_ASSET_PREFIX = '/assets/ho-so-nang-luc/ho-so-nang-luc-song-thanh-page-';
 const FALLBACK_TITLE = 'Hồ sơ năng lực';
 const FALLBACK_EXCERPT =
   'Tài liệu tổng hợp năng lực, thông tin doanh nghiệp và các nhóm sản phẩm, dịch vụ chính của Song Thanh.';
-
-const PAGE_DIMENSIONS = [
-  [1055, 1491],
-  [1055, 1491],
-  [1055, 1491],
-  [1024, 1536],
-  [1086, 1448],
-  [1024, 1536],
-  [1086, 1448],
-  [1024, 1536],
-  [1024, 1536],
-  [1024, 1536],
-  [1024, 1536],
-  [1024, 1536]
-] as const;
-
-const PROFILE_PAGES = PAGE_DIMENSIONS.map(([width, height], index) => {
-  const pageNumber = index + 1;
-  return {
-    height,
-    pageNumber,
-    src: `${PAGE_ASSET_PREFIX}${String(pageNumber).padStart(2, '0')}.webp`,
-    width
-  };
-});
 
 type IconProps = {
   className?: string;
@@ -106,6 +79,7 @@ export default async function CapabilityProfilePage() {
   const title = pageContent?.title?.trim() || FALLBACK_TITLE;
   const excerpt = pageContent?.excerpt?.trim() || FALLBACK_EXCERPT;
   const hasHeroBanners = heroBannersResponse.items.length > 0;
+  const pdfUrl = capabilityPdf(pageContent.extra_blocks?.document);
   const hasExtraBlocks = (pageContent?.extra_blocks?.blocks ?? []).length > 0;
 
   return (
@@ -128,7 +102,7 @@ export default async function CapabilityProfilePage() {
           />
         </>
       ) : (
-        <CapabilityFallbackHero excerpt={excerpt} title={title} />
+        <CapabilityFallbackHero excerpt={excerpt} title={title} pdfUrl={pdfUrl} />
           ),
 
           'capability-intro': pageContent?.content_html ? (
@@ -155,7 +129,7 @@ export default async function CapabilityProfilePage() {
             <a
               className={`inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xs bg-primary px-6 type-button-lg text-[oklch(0.99_0.006_248)] shadow-action transition hover:bg-primaryStrong sm:ml-auto ${FOCUS_RING}`}
               download
-              href={PDF_URL}
+              href={pdfUrl ?? '#xem-ho-so'}
             >
               Tải PDF
               <DownloadIcon />
@@ -166,38 +140,7 @@ export default async function CapabilityProfilePage() {
 
       <section id="xem-ho-so">
         <Container className="px-6 py-10 lg:px-8 lg:py-14" size="wide">
-          <div className="grid gap-6 md:grid-cols-2 lg:gap-8">
-            {PROFILE_PAGES.map((page) => (
-              <article
-                className="scroll-mt-24 overflow-hidden rounded-sm border border-borderBlue bg-[oklch(0.995_0.004_248)] shadow-soft"
-                id={`trang-${page.pageNumber}`}
-                key={page.pageNumber}
-              >
-                <div className="flex items-center justify-between border-b border-borderBlue bg-[oklch(0.99_0.006_248)] px-4 py-3">
-                  <h2 className="type-body-sm font-bold text-secondary">
-                    Trang {String(page.pageNumber).padStart(2, '0')}
-                  </h2>
-                  <a
-                    className={`type-caption font-semibold text-primary hover:text-primaryStrong ${FOCUS_RING}`}
-                    href={page.src}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    Mở ảnh
-                  </a>
-                </div>
-                <Image
-                  alt={`Hồ sơ năng lực Song Thanh - Trang ${page.pageNumber}`}
-                  className="h-auto w-full bg-white"
-                  height={page.height}
-                  loading={page.pageNumber <= 4 ? 'eager' : 'lazy'}
-                  priority={page.pageNumber <= 2}
-                  src={page.src}
-                  width={page.width}
-                />
-              </article>
-            ))}
-          </div>
+          <CapabilityDocument document={pageContent.extra_blocks?.document} />
         </Container>
       </section>
             </>
@@ -208,7 +151,7 @@ export default async function CapabilityProfilePage() {
   );
 }
 
-function CapabilityFallbackHero({ excerpt, title }: { excerpt: string; title: string }) {
+function CapabilityFallbackHero({ excerpt, title, pdfUrl }: { excerpt: string; title: string; pdfUrl: string | null }) {
   return (
     <section className="border-b border-borderBlue bg-[oklch(0.995_0.004_248)]">
       <Container className="px-6 py-10 lg:px-8 lg:py-14" size="wide">
@@ -225,7 +168,7 @@ function CapabilityFallbackHero({ excerpt, title }: { excerpt: string; title: st
           <a
             className={`mt-7 inline-flex min-h-12 items-center justify-center gap-2 rounded-xs bg-primary px-6 type-button-lg text-[oklch(0.99_0.006_248)] shadow-action transition hover:bg-primaryStrong ${FOCUS_RING}`}
             download
-            href={PDF_URL}
+            href={pdfUrl ?? '#xem-ho-so'}
           >
             Tải PDF
             <DownloadIcon />

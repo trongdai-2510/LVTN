@@ -5,9 +5,11 @@ import styles from './productTools.module.css';
 export function ProductGuideHeader({
   active,
   title,
+  description,
 }: {
   active: 'compare' | 'selection';
   title: string;
+  description?: string | null;
 }) {
   return (
     <header className={styles.pageHeader}>
@@ -30,6 +32,7 @@ export function ProductGuideHeader({
           </Link>
         </nav>
       </div>
+      {description && <p className="mt-3 max-w-3xl text-sm leading-6 text-body">{description}</p>}
     </header>
   );
 }

@@ -65,6 +65,8 @@ type ListingUrlState = {
 };
 
 type ProductListingClientProps = {
+  managedTitle?: string | null;
+  managedExcerpt?: string | null;
   banners: PublicBannerListItem[];
   brandDirectory: PublicBrandListItem[];
   categoryTree: ProductCategoryTreeNode[];
@@ -82,6 +84,7 @@ type ProductListingClientProps = {
 };
 
 export function ProductListingClient({
+  managedTitle, managedExcerpt,
   banners,
   brandDirectory,
   categoryTree,
@@ -296,13 +299,13 @@ export function ProductListingClient({
   const headingTitle = isBrandOnlyContext
     ? `Sản phẩm ${selectedBrand!.name}`
     : isUnfilteredCatalog
-      ? 'Tất cả sản phẩm'
+      ? managedTitle || 'Tất cả sản phẩm'
       : listingState.q.trim() && pageHeading.breadcrumbCategories.length === 0
         ? 'Kết quả sản phẩm'
         : pageHeading.title;
   const headingDescription = isBrandOnlyContext
     ? selectedBrand!.description?.trim() || ''
-    : pageHeading.description;
+    : isUnfilteredCatalog ? managedExcerpt || pageHeading.description : pageHeading.description;
   const activeFilters = [
     ...(listingState.q.trim() ? [{ key: 'query', label: `“${listingState.q.trim()}”`, href: buildCurrentListingHref({ q: '', page: 1 }) }] : []),
     ...(lockedParentCategory ? [{

@@ -14,6 +14,7 @@ type PageLayoutValue = {
 };
 
 export type PageContentPayload<TBlock = unknown> = {
+  document?: { pdf_file_id: string | null; page_file_ids: string[] } | null;
   blocks: TBlock[];
   layout?: PageLayoutValue | null;
 };
@@ -21,13 +22,14 @@ export type PageContentPayload<TBlock = unknown> = {
 export function parsePageContentPayload<TBlock = unknown>(raw: string): PageContentPayload<TBlock> {
   if (!raw) return { blocks: [] };
   try {
-    const parsed = JSON.parse(raw) as { blocks?: unknown; layout?: unknown };
+    const parsed = JSON.parse(raw) as PageContentPayload<TBlock>;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.blocks)) {
       return { blocks: [] };
     }
     return {
       blocks: parsed.blocks as TBlock[],
-      layout: parseLayout(parsed.layout)
+      layout: parseLayout(parsed.layout),
+      ...(parsed.document === undefined ? {} : { document: parsed.document })
     };
   } catch {
     return { blocks: [] };
@@ -62,12 +64,13 @@ export function serializePageLayout<TBlock>(
   sections: PageLayoutSection[]
 ): string {
   const payload = parsePageContentPayload<TBlock>(raw);
-  return JSON.stringify({ blocks: payload.blocks, layout: { sections } });
+  return JSON.stringify({ ...payload, layout: { sections } });
 }
 
 export function serializePageBlocks<TBlock>(raw: string, blocks: TBlock[]): string {
   const payload = parsePageContentPayload(raw);
   return JSON.stringify({
+    ...payload,
     blocks,
     ...(payload.layout ? { layout: payload.layout } : {})
   });

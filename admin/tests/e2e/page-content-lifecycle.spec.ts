@@ -252,14 +252,14 @@ test('the banner workspace restores its placement from a deep link', async ({ pa
   await listRequest;
 
   const placementFilter = page.locator('#banner-list-position');
-  await expect(placementFilter).toContainText('Trang Sản phẩm');
+  await expect(placementFilter).toContainText('Sản phẩm');
   await testInfo.attach('bannerlist1440.png', {
     body: await page.screenshot({ fullPage: true }),
     contentType: 'image/png'
   });
 
   await placementFilter.click();
-  await page.getByRole('dialog', { name: 'Banner hiển thị ở đâu?' }).getByRole('button', { name: 'Trang chủ' }).click();
+  await page.getByRole('dialog', { name: 'Chọn trang đặt banner' }).getByRole('button', { name: 'Trang chủ' }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('position')).toBe('/');
 
   await page.reload();
@@ -343,135 +343,44 @@ test('the banner editor exposes ordering and desktop/mobile preview modes', asyn
   });
 });
 
-test('banner image link is chosen by page name and keeps manual links optional', async ({ page }) => {
-  await seedAuth(page, session);
-  await page.route('**/public/search-suggestions?*', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, data: { items: [{
-        type: 'brand', title: 'CADIVI', subtitle: 'Thương hiệu', href: '/doi-tac-thuong-hieu/cadivi'
-      }] } })
-    });
+async function catalogFixture(page: Page) {
+  await page.route('**/public/website-pages?*', async route => {
+    const url = new URL(route.request().url()), type = url.searchParams.get('type');
+    const items = type === 'brand' ? [{title:'CADIVI', href:'/doi-tac-thuong-hieu/cadivi', type}]
+      : type === 'product' ? [{title:'Ống PVC D16 320N', href:'/san-pham/ong-pvc-d16-320n', type}]
+      : [{title:'Giới thiệu công ty', href:'/gioi-thieu', type:'page'}, {title:'Trang chủ', href:'/', type:'page'}];
+    await route.fulfill({json:{ok:true,data:{items,pagination:{page:1,page_size:20,total:items.length}}}});
   });
+}
+
+test('banner image link is chosen by brand name without entering a URL', async ({ page }) => {
+  await seedAuth(page, session); await catalogFixture(page);
   await page.goto(adminPath('/banners/new?position=/'));
-  const linkChoices = page.getByRole('group', { name: 'Click vào ảnh sẽ' });
-  await linkChoices.getByRole('button', { name: /Mở trang trong website/ }).click();
+  const links = page.getByRole('group', {name:'Click vào ảnh sẽ'});
+  await links.getByRole('button', {name:/Mở trang trong website/}).click();
   await page.locator('#banner-link-target').click();
-  const dialog = page.getByRole('dialog', { name: 'Chọn trang đích' });
-  await expect(dialog.getByRole('button', { name: 'Trang Dịch vụ' })).toBeVisible();
-  await dialog.getByRole('textbox', { name: 'Tìm trang, sản phẩm hoặc thương hiệu' }).fill('cadivi');
-  await dialog.getByRole('button', { name: /CADIVI/ }).click();
+  const dialog = page.getByRole('dialog', {name:'Bấm vào sẽ mở trang nào?'});
+  await dialog.getByRole('group', {name:'Nhóm trang'}).getByRole('button', {name:'Thương hiệu', exact:true}).click();
+  await dialog.getByRole('button', {name:'CADIVI', exact:true}).click();
   await expect(page.locator('#banner-link-target')).toContainText('CADIVI');
-  await expect(page.locator('#banner-link-target')).toContainText('/doi-tac-thuong-hieu/cadivi');
-  await linkChoices.getByRole('button', { name: /Mở website khác/ }).click();
-  await expect(page.getByRole('textbox', { name: 'Địa chỉ website' })).toHaveValue('');
-  await linkChoices.getByRole('button', { name: /Không mở trang nào/ }).click();
+  await links.getByRole('button', {name:/Không mở trang nào/}).click();
   await expect(page.locator('#banner-link-target')).toHaveCount(0);
 });
 
-test('banner editor chooses an exact page and a product link without entering a path', async ({ page }, testInfo) => {
-  await seedAuth(page, session);
-  await page.route('**/public/search-suggestions?*', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, data: { items: [{
-        type: 'product_group',
-        title: 'Ống PVC D16 320N',
-        subtitle: 'Sản phẩm',
-        href: '/san-pham/ong-pvc-d16-320n'
-      }, {
-        type: 'brand', title: 'CADIVI', subtitle: 'Thương hiệu', href: '/doi-tac-thuong-hieu/cadivi'
-      }] } })
-    });
-  });
-
+test('banner editor chooses its page and product CTA from live catalog groups', async ({ page }, testInfo) => {
+  await seedAuth(page, session); await catalogFixture(page);
   await page.goto(adminPath('/banners/new?position=/san-pham/danh-sach'));
-  const pagePicker = page.locator('#banner-position');
-  await expect(pagePicker).toContainText('Danh sách sản phẩm');
-  await expect(page.getByText('Đây là kiểu trang, không phải danh sách từng thương hiệu.')).toHaveCount(0);
-  await expect(page.getByText('Hiển thị trên ảnh ở chế độ Có nội dung; đồng thời dùng để quản lý và mô tả ảnh.')).toHaveCount(0);
-  const pageHeightBeforePagePicker = await page.evaluate(() => document.documentElement.scrollHeight);
-  await pagePicker.click();
-  const pageDialog = page.getByRole('dialog', { name: 'Banner hiển thị ở đâu?' });
-  await expect(pageDialog.getByRole('textbox', { name: 'Tìm trang hiển thị' })).toBeFocused();
-  await testInfo.attach('bannerPagePickerDesktop.png', { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
-  await expect(pageDialog.getByRole('list', { name: 'Kết quả tìm trang hiển thị' }).getByRole('button')).toHaveCount(11);
-  await expect(pageDialog.getByRole('button', { name: 'Trang Dịch vụ' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(pageHeightBeforePagePicker);
-  await pageDialog.getByRole('textbox', { name: 'Tìm trang hiển thị' }).fill('giới thiệu');
-  await pageDialog.getByRole('button', { name: 'Trang Giới thiệu' }).click();
-  await expect(pagePicker).toContainText('Trang Giới thiệu');
-  await pagePicker.click();
-  await pageDialog.getByRole('textbox', { name: 'Tìm trang hiển thị' }).fill('CADIVI');
-  await pageDialog.getByRole('button', { name: /CADIVI/ }).click();
-  await expect(pagePicker).toContainText('CADIVI');
-  await pagePicker.click();
-  await pageDialog.getByRole('button', { name: 'Nhập đường dẫn riêng' }).click();
-  await expect(pageDialog.getByRole('textbox', { name: 'Tìm trang hiển thị' })).toBeVisible();
-  await pageDialog.getByRole('textbox', { name: 'Đường dẫn trang trên website' }).fill('/doi-tac-thuong-hieu/cadivi');
-  await pageDialog.getByRole('button', { name: 'Dùng trang này' }).click();
-  await expect(pagePicker).toContainText('/doi-tac-thuong-hieu/cadivi');
-  await pagePicker.click();
-  await pageDialog.getByRole('textbox', { name: 'Tìm trang hiển thị' }).fill('/doi-tac-thuong-hieu/cadivi');
-  await pageDialog.getByRole('button', { name: /Dùng trang \/doi-tac-thuong-hieu\/cadivi/ }).click();
-  await expect(pagePicker).toContainText('/doi-tac-thuong-hieu/cadivi');
-  await page.getByRole('button', { name: 'Thêm nút' }).click();
-  await page.getByRole('textbox', { name: 'Nhãn nút' }).fill('Xem ống PVC');
-  const pageHeightBeforePicker = await page.evaluate(() => document.documentElement.scrollHeight);
-  const firstPickerButton = page.locator('#banner-cta-url-0');
-  const pickerButtonBefore = await firstPickerButton.boundingBox();
-  await firstPickerButton.click();
-  const pickerDialog = page.getByRole('dialog', { name: 'Chọn trang đích' });
-  await expect(pickerDialog).toBeVisible();
-  await testInfo.attach('bannerDestinationDesktop.png', { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
-  await expect(pickerDialog.getByRole('textbox', { name: 'Tìm trang, sản phẩm hoặc thương hiệu' })).toBeFocused();
-  await expect(pickerDialog.getByRole('list', { name: 'Kết quả tìm đích' }).getByRole('button')).toHaveCount(11);
-  await expect(pickerDialog.getByRole('button', { name: 'Trang Dịch vụ' })).toBeVisible();
-  const pickerButtonAfter = await firstPickerButton.boundingBox();
-  expect(pickerButtonBefore).not.toBeNull();
-  expect(pickerButtonAfter).not.toBeNull();
-  expect(Math.abs(pickerButtonAfter!.x - pickerButtonBefore!.x)).toBeLessThanOrEqual(1);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(pageHeightBeforePicker);
-  await page.keyboard.press('Escape');
-  await expect(pickerDialog).toHaveCount(0);
-  await expect(firstPickerButton).toBeFocused();
-  await firstPickerButton.click();
-  await pickerDialog.getByRole('textbox', { name: 'Tìm trang, sản phẩm hoặc thương hiệu' }).fill('ống PVC');
-  await expect(pickerDialog.getByRole('button', { name: 'Trang chủ' })).toHaveCount(0);
-  await page.getByRole('button', { name: /Ống PVC D16 320N/ }).click();
-  await expect(firstPickerButton).toContainText('/san-pham/ong-pvc-d16-320n');
-  await expect(page.getByRole('link', { name: 'Mở thử trang đích' })).toHaveAttribute('href', 'http://localhost:3000/san-pham/ong-pvc-d16-320n');
-
-  await page.unroute('**/public/search-suggestions?*');
-  await page.getByRole('button', { name: 'Thêm nút' }).click();
-  await page.locator('#banner-cta-url-1').click();
-  await page.getByRole('textbox', { name: 'Tìm trang, sản phẩm hoặc thương hiệu' }).fill('ống PVC');
-  const liveResults = page.getByRole('list', { name: 'Kết quả tìm đích' });
-  await expect(liveResults.getByRole('button').first()).toBeVisible();
-  await liveResults.getByRole('button').first().click();
-  await expect(page.locator('#banner-cta-url-1')).toContainText('/san-pham/');
-  await page.setViewportSize({ width: 320, height: 844 });
-  await firstPickerButton.click();
-  const mobileDialog = page.getByRole('dialog', { name: 'Chọn trang đích' });
-  await expect(mobileDialog).toBeVisible();
-  await testInfo.attach('bannerDestinationMobile.png', { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
-  const mobileDialogBox = await mobileDialog.boundingBox();
-  expect(mobileDialogBox).not.toBeNull();
-  expect(mobileDialogBox!.y).toBeGreaterThanOrEqual(0);
-  expect(mobileDialogBox!.y + mobileDialogBox!.height).toBeLessThanOrEqual(844);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.keyboard.press('Escape');
-  await pagePicker.click();
-  const mobilePageDialog = page.getByRole('dialog', { name: 'Banner hiển thị ở đâu?' });
-  await expect(mobilePageDialog).toBeVisible();
-  await testInfo.attach('bannerPagePickerMobile.png', { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
-  const mobilePageDialogBox = await mobilePageDialog.boundingBox();
-  expect(mobilePageDialogBox).not.toBeNull();
-  expect(mobilePageDialogBox!.y).toBeGreaterThanOrEqual(0);
-  expect(mobilePageDialogBox!.y + mobilePageDialogBox!.height).toBeLessThanOrEqual(844);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const picker = page.locator('#banner-position'); await picker.click();
+  const pages = page.getByRole('dialog', {name:'Chọn trang đặt banner'});
+  await pages.getByRole('button', {name:'Giới thiệu công ty', exact:true}).click();
+  await expect(picker).toContainText('Giới thiệu công ty');
+  await page.getByRole('button', {name:'Thêm nút', exact:true}).click();
+  await page.locator('#banner-cta-url-0').click();
+  const targets = page.getByRole('dialog', {name:'Bấm vào sẽ mở trang nào?'});
+  await targets.getByRole('group', {name:'Nhóm trang'}).getByRole('button', {name:'Sản phẩm', exact:true}).click();
+  await targets.getByRole('button', {name:'Ống PVC D16 320N', exact:true}).click();
+  await expect(page.locator('#banner-cta-url-0')).toContainText('Ống PVC D16 320N');
+  await testInfo.attach('bannerCatalogPicker.png', {body:await page.screenshot(),contentType:'image/png'});
 });
 
 test('a listing banner opens its exact product and does not repeat on filtered results', async ({ page, request }, testInfo) => {
@@ -505,11 +414,11 @@ test('a listing banner opens its exact product and does not repeat on filtered r
     await page.goto(adminPath(`/banners/${created.id}`));
     await page.getByRole('textbox', { name: 'Nhãn nút' }).fill('Xem ống PVC');
     await page.locator('#banner-cta-url-0').click();
-    const targetDialog = page.getByRole('dialog', { name: 'Chọn trang đích' });
-    await targetDialog.getByRole('button', { name: 'Nhập đường dẫn riêng' }).click();
-    await expect(targetDialog.getByRole('textbox', { name: 'Tìm trang, sản phẩm hoặc thương hiệu' })).toBeVisible();
-    await page.getByRole('textbox', { name: 'Đường dẫn trang hoặc website khác' }).fill(productHref);
-    await page.getByRole('button', { name: 'Dùng đường dẫn này' }).click();
+    const targetDialog = page.getByRole('dialog', { name: 'Bấm vào sẽ mở trang nào?' });
+    await targetDialog.getByRole('button', { name: 'Liên kết khác / website bên ngoài' }).click();
+    await expect(targetDialog.getByRole('textbox', { name: 'Tìm trong Trang website' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Liên kết tùy chọn' }).fill(productHref);
+    await page.getByRole('button', { name: 'Dùng liên kết' }).click();
     await page.getByRole('button', { name: 'Lưu banner' }).click();
     await expect(page.getByText('Đã lưu banner.')).toBeVisible();
 

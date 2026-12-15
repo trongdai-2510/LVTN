@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { getPublicPageContentBySlugOrNull } from '@/lib/api/public-page-contents';
+import { ExtraBlocksRenderer } from '@/features/page-content/ExtraBlocksRenderer';
+import { SanitizedHtmlContent } from '@/components/content/SanitizedHtmlContent';
 
 import { Container } from '@/components/ui/Container';
 import { ProductGroupList } from '@/features/product-groups/ProductGroupList';
@@ -10,13 +13,10 @@ import type { PublicProductGroupsResponse } from '@/types/contracts/public-produ
 
 const SEARCH_PAGE_SIZE = 12;
 
-export const metadata: Metadata = {
-  title: 'Tìm kiếm sản phẩm | Song Thanh',
-  description:
-    'Tra cứu nhóm sản phẩm theo tên, mã hoặc thương hiệu trong danh mục công khai của Song Thanh.',
-  alternates: { canonical: '/tim-kiem' },
-  robots: { index: false, follow: true }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const page = await getPublicPageContentBySlugOrNull('tim-kiem').catch(() => null);
+  return { title: page?.seo_title || page?.title || 'Tìm kiếm sản phẩm | Song Thanh', description: page?.seo_description || page?.excerpt || 'Tra cứu sản phẩm theo tên, mã và thương hiệu.', alternates: { canonical: '/tim-kiem' }, robots: { index: false, follow: true } };
+}
 
 type SearchPageProps = {
   searchParams?: Promise<{
@@ -62,6 +62,7 @@ function emptySearchResponse(page: number): PublicProductGroupsResponse {
 }
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
+  const pageContent = await getPublicPageContentBySlugOrNull('tim-kiem').catch(() => null);
   const params = (await searchParams) ?? {};
   const query = typeof params.q === 'string' ? params.q.trim().slice(0, 160) : '';
   const requestedPage = parsePositivePage(params.page);
@@ -103,11 +104,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 className="type-page-title-compact text-secondary"
                 id="public-search-title"
               >
-                Kết quả tìm kiếm
+                {pageContent?.title || 'Kết quả tìm kiếm'}
               </h1>
               <p className="type-body-lg max-w-[680px] text-body">
-                Tìm theo tên sản phẩm, mã model hoặc thương hiệu. Kết quả chỉ gồm dữ liệu đã đủ
-                điều kiện công khai.
+                {pageContent?.excerpt || 'Tìm theo tên sản phẩm, mã model hoặc thương hiệu. Kết quả chỉ gồm dữ liệu đã đủ điều kiện công khai.'}
               </p>
             </div>
 
@@ -208,6 +208,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           )}
         </Container>
       </section>
+      {pageContent?.content_html && <Container><SanitizedHtmlContent html={pageContent.content_html} className="py-6" /></Container>}
+      <ExtraBlocksRenderer blocks={pageContent?.extra_blocks} />
     </section>
   );
 }

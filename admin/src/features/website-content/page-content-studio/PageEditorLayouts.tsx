@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Field } from '@/components/form/Field';
 import { ExtraBlocksCard } from './ExtraBlocksCard';
+import { CapabilityDocumentCard } from './CapabilityDocumentCard';
 import { PageLayoutPanel } from './PageLayoutPanel';
 import { apiClient } from '@/lib/api-client';
 import { endpoints } from '@/lib/api-endpoints';
@@ -41,6 +42,8 @@ export function SystemPageLayout(props: EditorLayoutProps) {
   }
   if (
     props.template.mode === 'products' ||
+    props.template.mode === 'product_tool' ||
+    props.template.mode === 'catalog_search' ||
     props.template.mode === 'capability_profile' ||
     props.template.mode === 'news_index'
   ) {
@@ -79,6 +82,7 @@ function AdminManagedLandingPageLayout(props: EditorLayoutProps) {
     <PageStudioWorkspace props={props} aside={<TemplateBlocksCard template={props.template} />}>
       <div className="space-y-4">
         <BasicContentCard {...props} />
+        {props.template.mode === 'capability_profile' && <CapabilityDocumentCard value={props.form.extra_blocks ?? ''} onChange={next => props.onFieldChange('extra_blocks', next)} readOnly={props.readOnly} />}
         <BodyEditorCard {...props} minHeight={260} />
         <MediaCard {...props} />
         <ExtraBlocksCard

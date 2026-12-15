@@ -29,6 +29,7 @@ export type PageContentType = (typeof PAGE_CONTENT_TYPES)[number];
  * Link shape (optional trên mọi item): { label?: string, target: string }
  */
 export interface ExtraBlocksPayload {
+  document?: import('./pageDocument').PageDocument | null;
   blocks: ExtraBlockItem[];
   layout?: PageContentLayout | null;
 }

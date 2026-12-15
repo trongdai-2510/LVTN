@@ -22,6 +22,10 @@ import {
   parseCategorySlugList
 } from '@/features/product-categories/product-category-routing';
 import { MAX_PUBLIC_PRODUCT_SEARCH_QUERY_LENGTH } from '@/features/product-search/publicProductSearchConstants';
+import { getPublicPageContentBySlugOrNull } from '@/lib/api/public-page-contents';
+import { ExtraBlocksRenderer } from '@/features/page-content/ExtraBlocksRenderer';
+import { SanitizedHtmlContent } from '@/components/content/SanitizedHtmlContent';
+import { Container } from '@/components/ui/Container';
 import { ProductListingClient } from '@/features/product-groups/ProductListingClient';
 import { getAllPublicBrands } from '@/lib/api/public-brands';
 import { getPublicProductCategories } from '@/lib/api/public-product-categories';
@@ -32,17 +36,10 @@ import type {
   PublicProductGroupsResponse
 } from '@/types/contracts/public-product-groups';
 
-export const metadata: Metadata = {
-  title: 'Danh sách sản phẩm | Song Thanh',
-  description: 'Tìm kiếm và lọc nhóm sản phẩm thiết bị điện, chiếu sáng và vật tư kỹ thuật tại Song Thanh.',
-  alternates: { canonical: '/san-pham/danh-sach' },
-  openGraph: {
-    type: 'website',
-    url: '/san-pham/danh-sach',
-    title: 'Danh sách sản phẩm | Song Thanh',
-    description: 'Tìm kiếm và lọc nhóm sản phẩm thiết bị điện, chiếu sáng và vật tư kỹ thuật tại Song Thanh.'
-  }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const page = await getPublicPageContentBySlugOrNull('danh-sach-san-pham').catch(() => null);
+  return { title: page?.seo_title || page?.title || 'Danh sách sản phẩm | Song Thanh', description: page?.seo_description || page?.excerpt || 'Tìm kiếm và lọc sản phẩm thiết bị điện, chiếu sáng và vật tư kỹ thuật.', alternates: { canonical: '/san-pham/danh-sach' } };
+}
 
 type ProductListingPageProps = {
   searchParams?: Promise<{
@@ -397,8 +394,11 @@ export default async function ProductListingPage({ searchParams }: ProductListin
     childCategoryFacetResponse?.facets.child_categories ??
       productGroupsResponse.facets.child_categories
   );
-  return (
+  const pageContent = await getPublicPageContentBySlugOrNull('danh-sach-san-pham').catch(() => null);
+  return (<>
     <ProductListingClient
+      managedTitle={pageContent?.title}
+      managedExcerpt={pageContent?.excerpt}
       banners={listingBannersResponse.items}
       brandDirectory={brandsResponse.items}
       categoryTree={categoryTree}
@@ -414,5 +414,7 @@ export default async function ProductListingPage({ searchParams }: ProductListin
       initialSpecFilters={currentSpecFiltersParam}
       initialStatus={currentStatus}
     />
-  );
+    {pageContent?.content_html && <Container><SanitizedHtmlContent html={pageContent.content_html} className="py-6" /></Container>}
+    <ExtraBlocksRenderer blocks={pageContent?.extra_blocks} />
+  </>);
 }

@@ -951,7 +951,7 @@ function validateContentForm(
     }
     if (
       verifyPublication &&
-      !(form.content_type === 'page' && form.slug === 'san-pham') &&
+      !(form.content_type === 'page' && SYSTEM_PAGE_TEMPLATES.some(template => template.slug === form.slug && ['products', 'product_tool', 'catalog_search'].includes(template.mode))) &&
       !hasMeaningfulPageContent(form.content_html, extraBlocks.blocks)
     ) {
       errors.publish_status = 'Trang cần có nội dung thực tế trước khi xuất bản; block rỗng không được tính là nội dung.';

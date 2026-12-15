@@ -3,6 +3,8 @@ import { HttpStatus } from '@nestjs/common';
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
 import { normalizeSafeNavigationTarget } from '../../common/navigation/safeNavigationTarget';
+import { WEBSITE_PAGES } from '../../../../shared/websitePages.cjs';
+import { normalizePageDocument } from './pageDocument';
 import {
   PAGE_CONTENT_DELETED_SCOPES,
   PAGE_CONTENT_PUBLISH_STATUSES,
@@ -109,9 +111,8 @@ export function normalizeExtraBlocks(value: unknown): ExtraBlocksPayload | undef
   if (typeof value !== 'object' || Array.isArray(value)) {
     throw validationError('extra_blocks must be an object with a "blocks" array.', { field: 'extra_blocks' });
   }
-  const payload = value as { blocks?: unknown; layout?: unknown };
-  const rawBlocks = payload.blocks;
-  if (typeof rawBlocks === 'undefined') return { blocks: [] };
+  const payload = value as { blocks?: unknown; layout?: unknown; document?: unknown };
+  const rawBlocks = payload.blocks === undefined ? [] : payload.blocks;
   if (!Array.isArray(rawBlocks)) {
     throw validationError('extra_blocks.blocks must be an array.', { field: 'extra_blocks.blocks' });
   }
@@ -134,7 +135,8 @@ export function normalizeExtraBlocks(value: unknown): ExtraBlocksPayload | undef
     });
   }
   const layout = normalizePageContentLayout(payload.layout);
-  return layout ? { blocks, layout } : { blocks };
+  const document = normalizePageDocument(payload.document);
+  return { blocks, ...(layout ? { layout } : {}), ...(document === undefined ? {} : { document }) };
 }
 
 function normalizePageContentLayout(value: unknown): PageContentLayout | null {
@@ -204,9 +206,8 @@ export function requiresManagedBodyForPublication(
   contentType: PageContentType | undefined,
   slug: string | undefined
 ): boolean {
-  // The catalog is a structured public page. Its category and product modules
-  // remain meaningful when the optional editorial introduction is empty.
-  return contentType !== 'page' || slug !== 'san-pham';
+  // Catalog and tool pages have structured content even without editorial copy.
+  return contentType !== 'page' || !(slug === 'san-pham' || WEBSITE_PAGES.some(page => (page.tool || page.editorial) && page.contentSlug === slug));
 }
 
 function normalizeBlockItem(raw: unknown, index: number): ExtraBlockItem {

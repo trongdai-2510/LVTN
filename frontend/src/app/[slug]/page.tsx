@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { websitePagePath } from '../../../../shared/websitePages.cjs';
 
 import {
   buildStaticPageMetadata,
@@ -78,6 +79,8 @@ export async function generateMetadata({ params }: StaticPageRouteProps): Promis
 
 export default async function StaticPageRoute({ params }: StaticPageRouteProps) {
   const { slug } = await params;
+  const canonicalPath = websitePagePath(slug);
+  if (canonicalPath !== `/${encodeURIComponent(slug)}`) permanentRedirect(canonicalPath);
 
   const bannerPlacement = SLUG_BANNER_PLACEMENTS[slug];
 

@@ -47,11 +47,12 @@ import {
 } from './contentReadiness';
 import { NewsCategoryManagerCard } from './NewsCategoryManagerCard';
 import { ContentInspector } from './ContentInspector';
+import { WebsiteManagementMap } from './WebsiteManagementMap';
 
 type RecordMap = Record<string, unknown>;
 type ContentLane = 'needs_work' | 'review' | 'approved' | 'published' | 'archived' | 'all';
 type ContentKindFilter = 'all' | 'system' | 'news' | 'custom';
-type ContentWorkspaceView = 'workflow' | 'system' | 'library';
+type ContentWorkspaceView = 'map' | 'workflow' | 'system' | 'library';
 type SystemDataState = {
   loading: boolean;
   error: string;
@@ -109,7 +110,6 @@ export function SystemPagesOverview({
   const lastWrittenSearch = useRef<string | null>(null);
   const pendingExternalQuery = useRef<string | null>(null);
   const skipUrlSync = useRef(false);
-  const systemData = useSystemPageData();
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
   const [lane, setLane] = useState<ContentLane>(() => parseContentLane(searchParams.get('lane')));
   const [reviewOnly, setReviewOnly] = useState(() => searchParams.get('review_status') === 'pending_review');
@@ -119,12 +119,13 @@ export function SystemPagesOverview({
   const [workspaceView, setWorkspaceView] = useState<ContentWorkspaceView>(() =>
     parseContentWorkspaceView(searchParams.get('view'))
   );
+  const systemData = useSystemPageData(workspaceView !== 'map');
   const [page, setPage] = useState(1);
   const [refreshKey, setRefreshKey] = useState(0);
   const [actionNotice, setActionNotice] = useState('');
   const debouncedQuery = useDebouncedValue(query, 300);
 
-  const library = usePageContentLibrary({ query: debouncedQuery, refreshKey, reviewOnly });
+  const library = usePageContentLibrary({ query: debouncedQuery, refreshKey, reviewOnly, enabled: workspaceView !== 'map' });
   const refreshLibrary = () => setRefreshKey((v) => v + 1);
   const systemRows = useMemo(() => buildSystemRows(systemData), [systemData]);
   const newsLandingRow = systemRows.find((row) => row.template.mode === 'news_index');
@@ -243,7 +244,7 @@ export function SystemPagesOverview({
     [systemData.pageContents]
   );
 
-  const isLoading = systemData.loading || library.loading;
+  const isLoading = workspaceView !== 'map' && (systemData.loading || library.loading);
 
   return (
     <section
@@ -252,6 +253,7 @@ export function SystemPagesOverview({
       data-page-content-ready={isLoading ? 'false' : 'true'}
     >
       <DashboardHeader
+        mapView={workspaceView === 'map'}
         loading={systemData.loading}
         systemCount={SYSTEM_PAGE_TEMPLATES.length}
         newsCount={newsCount}
@@ -288,7 +290,7 @@ export function SystemPagesOverview({
         }}
       />
 
-      {reviewOnly ? (
+      {reviewOnly && workspaceView !== 'map' ? (
         <div className="flex items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900" role="status">
           <span>Đang lọc: Chờ duyệt</span>
           <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={() => { setReviewOnly(false); setLane('needs_work'); setPage(1); }}>Bỏ lọc</button>
@@ -310,7 +312,7 @@ export function SystemPagesOverview({
         </div>
       ) : null}
 
-      {systemData.error ? (
+      {systemData.error && workspaceView !== 'map' ? (
         <Card>
           <div className="p-4">
             <ErrorState message={systemData.error} context="module-load" />
@@ -357,6 +359,7 @@ export function SystemPagesOverview({
         </div>
       ) : null}
 
+      {workspaceView === 'map' && <div id="content-workspace-map" role="tabpanel"><WebsiteManagementMap /></div>}
       {workspaceView === 'system' ? (
       <section id="content-workspace-system" role="tabpanel">
         <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -433,6 +436,7 @@ function ContentWorkspaceTabs({
     value: ContentWorkspaceView;
     label: string;
   }> = [
+    { value: 'map', label: 'Quản lý các trang' },
     {
       value: 'workflow',
       label: 'Hàng đợi xuất bản'
@@ -453,7 +457,7 @@ function ContentWorkspaceTabs({
       data-content-workspace-tabs="compact"
       aria-label="Khu vực quản lý nội dung"
     >
-      <div aria-label="Chọn khu vực nội dung" className="grid min-w-0 grid-cols-3 gap-1 lg:flex" role="tablist">
+      <div aria-label="Chọn khu vực nội dung" className="grid min-w-0 grid-cols-2 gap-1 sm:grid-cols-4 lg:flex" role="tablist">
         {items.map((item, index) => {
           const selected = value === item.value;
           return (
@@ -529,12 +533,14 @@ function ContentWorkspaceTabs({
 // ============================================================
 
 function DashboardHeader({
+  mapView,
   loading,
   systemCount,
   newsCount,
   customCount,
   canCreate
 }: {
+  mapView: boolean;
   loading: boolean;
   systemCount: number;
   newsCount: number;
@@ -548,10 +554,10 @@ function DashboardHeader({
           Trang nội dung
         </h1>
         <div className="mt-1.5 text-[13px] text-muted-foreground">
-          {loading ? (
+          {mapView ? <span>Tìm trang và mở đúng khu vực quản lý nội dung.</span> : loading ? (
             <span>Đang tải nội dung...</span>
           ) : (
-            <span>{systemCount} trang cố định <span aria-hidden="true">·</span> {newsCount} tin tức <span aria-hidden="true">·</span> {customCount} trang phụ</span>
+            <span>{systemCount} mẫu biên tập <span aria-hidden="true">·</span> {newsCount} tin tức <span aria-hidden="true">·</span> {customCount} trang phụ</span>
           )}
         </div>
       </div>
@@ -1091,7 +1097,8 @@ function LibraryItemMenu({
     }
   }
 
-  const menuImpact = isSystemPageContent(item)
+  const template = SYSTEM_PAGE_TEMPLATES.find(candidate => candidate.slug === item.slug);
+  const menuImpact = isSystemPageContent(item) && !['product_tool', 'catalog_search'].includes(template?.mode ?? '')
     ? ' Mục menu trỏ trực tiếp tới trang này cũng tạm ẩn.'
     : '';
   const confirmMeta: Record<PageItemAction, { title: string; description: string; label: string }> = {
@@ -1301,7 +1308,7 @@ function LibraryListSkeleton() {
 // Data hooks (unchanged)
 // ============================================================
 
-function useSystemPageData(): SystemDataState {
+function useSystemPageData(enabled: boolean): SystemDataState {
   const [state, setState] = useState<SystemDataState>({
     loading: true,
     error: '',
@@ -1315,6 +1322,7 @@ function useSystemPageData(): SystemDataState {
   });
 
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     async function load() {
       setState((current) => ({ ...current, loading: true, error: '' }));
@@ -1377,7 +1385,7 @@ function useSystemPageData(): SystemDataState {
     return () => {
       active = false;
     };
-  }, []);
+  }, [enabled]);
 
   return state;
 }
@@ -1385,17 +1393,20 @@ function useSystemPageData(): SystemDataState {
 function usePageContentLibrary({
   query,
   refreshKey,
-  reviewOnly
+  reviewOnly,
+  enabled
 }: {
   query: string;
   refreshKey: number;
   reviewOnly: boolean;
+  enabled: boolean;
 }) {
   const [data, setData] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     async function load() {
         setLoading(true);
@@ -1440,7 +1451,7 @@ function usePageContentLibrary({
     return () => {
       active = false;
     };
-  }, [query, refreshKey, reviewOnly]);
+  }, [query, refreshKey, reviewOnly, enabled]);
 
   return { data, loading, error };
 }
@@ -1529,7 +1540,7 @@ function parseContentKind(value: string | null): ContentKindFilter {
 }
 
 function parseContentWorkspaceView(value: string | null): ContentWorkspaceView {
-  return value === 'system' || value === 'library' ? value : 'workflow';
+  return value === 'map' || value === 'system' || value === 'library' ? value : 'workflow';
 }
 
 function isSystemPageContent(item: RecordMap) {

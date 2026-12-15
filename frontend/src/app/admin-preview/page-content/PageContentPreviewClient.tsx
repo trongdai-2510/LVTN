@@ -1,8 +1,9 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { ComparisonPage } from '@/features/product-comparison/ComparisonPage';
+import { SelectionPage } from '@/features/product-selection/SelectionPage';
 
 import { HtmlContent } from '@/components/content/HtmlContent';
 import { Container } from '@/components/ui/Container';
@@ -15,6 +16,7 @@ import { NewsListingPage } from '@/features/news/NewsListingPage';
 import { NewsArticlePage } from '@/features/news/NewsArticlePage';
 import { ExtraBlocksRenderer } from '@/features/page-content/ExtraBlocksRenderer';
 import { StaticPageContentPage } from '@/features/page-content/StaticPageContentPage';
+import { CapabilityDocument, capabilityPdf } from '@/features/page-content/CapabilityDocument';
 import { PartnerListingPage } from '@/features/partners/PartnerListingPage';
 import {
   type ProductCategoryProductSection
@@ -44,6 +46,8 @@ const PREVIEW_READY_MESSAGE_TYPE = 'song-thanh:page-content-preview:ready';
 type PreviewMode =
   | 'about'
   | 'products'
+  | 'product_tool'
+  | 'catalog_search'
   | 'capability_profile'
   | 'services'
   | 'projects'
@@ -59,6 +63,7 @@ export type PageContentPreviewDraft = PublicPageContentDetailResponse['page_cont
 };
 
 type PreviewSupportData = {
+  toolBanners?: { compare: PublicBannerListItem[]; selection: PublicBannerListItem[] };
   banners: PublicBannerListItem[];
   brands: PublicBrandListItem[];
   partners: PublicPartner[];
@@ -153,6 +158,26 @@ export function PageContentPreviewClient({
 
   if (mode === 'products') {
     return <ProductLandingPreviewPage draft={draft} supportData={supportData} />;
+  }
+  if (mode === 'product_tool') {
+    const tool = draft.slug === 'so-sanh-san-pham' ? 'compare' : 'selection';
+    const banners = supportData.toolBanners?.[tool] ?? [];
+    return <>
+      {banners.length > 0 && <HomeHeroBannerCarousel banners={banners} companyInfo={supportData.companyInfo} variant="page" ariaLabel="Banner trang công cụ" />}
+      <Suspense fallback={<p role="status">Đang tải công cụ…</p>}>
+        {tool === 'compare' ? <ComparisonPage title={draft.title} description={draft.excerpt} /> : <SelectionPage title={draft.title} description={draft.excerpt} />}
+      </Suspense>
+      {draft.content_html && <Container><HtmlContent sanitizedHtml={draft.content_html} className="prose-content py-6" /></Container>}
+      <ExtraBlocksRenderer blocks={draft.extra_blocks} />
+    </>;
+  }
+  if (mode === 'catalog_search') {
+    return <>
+      <Container><header className="py-8"><h1 className="type-page-title">{draft.title}</h1><p className="mt-3 text-body">{draft.excerpt}</p></header>
+        <p className="rounded-md border border-borderSoft p-4 text-sm leading-6 text-body">Đây là bản xem trước nội dung biên tập. Danh sách sản phẩm, bộ lọc và kết quả tìm kiếm được lấy từ dữ liệu công khai khi mở trang website.</p>
+        {draft.content_html && <HtmlContent sanitizedHtml={draft.content_html} className="py-6" />}</Container>
+      <ExtraBlocksRenderer blocks={draft.extra_blocks} />
+    </>;
   }
 
   if (mode === 'capability_profile') {
@@ -294,6 +319,8 @@ function normalizePreviewMode(value: unknown): PreviewMode | undefined {
   return [
     'about',
     'products',
+    'product_tool',
+    'catalog_search',
     'capability_profile',
     'services',
     'projects',
@@ -382,21 +409,6 @@ function ProductLandingPreviewPage({
   );
 }
 
-const CAPABILITY_PAGE_DIMENSIONS = [
-  [1055, 1491],
-  [1055, 1491],
-  [1055, 1491],
-  [1024, 1536],
-  [1086, 1448],
-  [1024, 1536],
-  [1086, 1448],
-  [1024, 1536],
-  [1024, 1536],
-  [1024, 1536],
-  [1024, 1536],
-  [1024, 1536]
-] as const;
-
 function CapabilityProfilePreviewPage({
   banners,
   companyInfo,
@@ -437,7 +449,7 @@ function CapabilityProfilePreviewPage({
                 {title}
               </h1>
               <p className="mt-5 max-w-[62ch] text-[17px] leading-[1.65] text-body">{excerpt}</p>
-              <CapabilityDownloadLink />
+              <CapabilityDownloadLink href={capabilityPdf(draft.extra_blocks.document)} />
             </div>
           </Container>
         </section>
@@ -460,48 +472,27 @@ function CapabilityProfilePreviewPage({
               <p className="type-eyebrow text-primary">Tài liệu PDF</p>
               <h2 className="mt-1 text-[24px] font-bold leading-8 text-secondary">{title}</h2>
             </div>
-            <CapabilityDownloadLink compact />
+            <CapabilityDownloadLink compact href={capabilityPdf(draft.extra_blocks.document)} />
           </Container>
         </section>
       ) : null}
 
       <section id="xem-ho-so">
         <Container className="grid gap-6 px-6 py-10 md:grid-cols-2 lg:gap-8 lg:px-8 lg:py-14" size="wide">
-          {CAPABILITY_PAGE_DIMENSIONS.map(([width, height], index) => {
-            const pageNumber = index + 1;
-            const src = `/assets/ho-so-nang-luc/ho-so-nang-luc-song-thanh-page-${String(pageNumber).padStart(2, '0')}.webp`;
-            return (
-              <article
-                className="overflow-hidden rounded-sm border border-borderBlue bg-white shadow-soft"
-                key={pageNumber}
-              >
-                <div className="flex items-center justify-between border-b border-borderBlue bg-white px-4 py-3">
-                  <h2 className="type-body-sm font-bold text-secondary">Trang {String(pageNumber).padStart(2, '0')}</h2>
-                  <a className="type-caption font-semibold text-primary" href={src} rel="noreferrer" target="_blank">Mở ảnh</a>
-                </div>
-                <Image
-                  alt={`Hồ sơ năng lực Song Thanh - Trang ${pageNumber}`}
-                  className="h-auto w-full bg-white"
-                  height={height}
-                  loading={pageNumber <= 4 ? 'eager' : 'lazy'}
-                  src={src}
-                  width={width}
-                />
-              </article>
-            );
-          })}
+          <div className="md:col-span-2"><CapabilityDocument document={draft.extra_blocks.document} /></div>
         </Container>
       </section>
     </div>
   );
 }
 
-function CapabilityDownloadLink({ compact = false }: { compact?: boolean }) {
+function CapabilityDownloadLink({ compact = false, href }: { compact?: boolean; href: string | null }) {
+  if (!href) return null;
   return (
     <a
       className={`${compact ? '' : 'mt-7 '}inline-flex min-h-12 items-center justify-center rounded-xs bg-primary px-6 type-button-lg text-white shadow-action transition hover:bg-primaryStrong`}
       download
-      href="/assets/ho-so-nang-luc/ho-so-nang-luc-song-thanh.pdf"
+      href={href}
     >
       Tải PDF
     </a>

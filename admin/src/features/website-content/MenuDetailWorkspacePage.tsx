@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { BannerDestinationPicker } from './BannerDestinationPicker';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArchiveRestore,
@@ -574,13 +575,14 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
 
                   {currentLinkType !== 'group' ? (
                     <Field label={linkTargetConfig.label} error={itemFieldErrors.link_target}>
+                      {currentLinkType === 'internal' ? <BannerDestinationPicker inputId="menu-item-page" value={itemForm.link_target} onChange={value => updateItemField('link_target', value)} readOnly={!canSaveItem} allowExternal={false} error={itemFieldErrors.link_target} /> :
                       <Input
                         className={itemFieldErrors.link_target ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : ''}
                         placeholder={linkTargetConfig.placeholder}
                         value={itemForm.link_target}
                         readOnly={!canSaveItem}
                         onChange={(event) => updateItemField('link_target', event.target.value)}
-                      />
+                      />}
                     </Field>
                   ) : null}
 

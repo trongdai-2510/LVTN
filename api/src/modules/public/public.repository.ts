@@ -1568,6 +1568,24 @@ export class PublicRepository {
       }),
     };
   }
+  async listPublicTagPages(params: { q: string | null; page: number; page_size: number }) {
+    const publicGroups = this.createPublicProductGroupScopeQuery({
+      q: null, category_filter_ids: null, brand_ids: null, status_filters: [],
+    }).select('group_record.id');
+    const query = this.knexService.db('tag as tag_record')
+      .whereNull('tag_record.deleted_at').where('tag_record.status', 'active')
+      .whereExists(this.knexService.db('product_group_tag as tag_link').select(this.knexService.db.raw('1'))
+        .whereRaw('?? = ??', ['tag_link.tag_id', 'tag_record.id']).whereNull('tag_link.deleted_at')
+        .whereIn('tag_link.product_group_id', publicGroups));
+    if (params.q) {
+      const patterns = publicSearchPatterns(params.q);
+      query.andWhere(builder => builder.whereILike('tag_record.name', patterns.textPattern).orWhereILike('tag_record.slug', patterns.slugPattern));
+    }
+    const count = await query.clone().count<{ total: string }[]>('* as total');
+    const items: Array<{ name: string; slug: string }> = await query.select('tag_record.name', 'tag_record.slug')
+      .orderBy('tag_record.name').orderBy('tag_record.id').offset((params.page - 1) * params.page_size).limit(params.page_size);
+    return { items, total: Number(count[0].total) };
+  }
   async publicTagMap(productIds: string[]): Promise<Map<string, Array<{ id: string; name: string; slug: string; icon_key: string | null; tone_key: string | null }>>> {
     const map = new Map<string, Array<{ id: string; name: string; slug: string; icon_key: string | null; tone_key: string | null }>>();
     if (!productIds.length) return map;

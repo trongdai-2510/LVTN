@@ -18,6 +18,7 @@ import type { PublicBannerListResponse, PublicBrandDetailResponse, PublicBrandLi
 import { normalizePublicQuoteQuantity } from "./publicQuote";
 import { buildPublicMenuTree, hiddenSystemPageTargets, SYSTEM_PAGE_SLUGS } from "./publicMenuTree";
 import { PublicRepository } from "./public.repository";
+import { websitePagePath } from '../../../../shared/websitePages.cjs';
 import type { PublicPartnerListResponse } from "./public.types";
 import type { PublicCertificateListResponse } from "./public.types";
 import { normalizePublicSlugFilterTokens, normalizePublicStatusFilterTokens, normalizePublicSpecFilterTokens, parsePublicSpecFilterToken, type PublicParsedSpecFilterSelection, buildPublicQuickSpecFallbackMap, buildPublicSpecFacetGroups, buildPublicSpecFilterToken, mergeSelectedPublicSpecFacetGroups, assertPublicFilterTokenCount } from './publicFacetHelpers';
@@ -588,7 +589,7 @@ export class PublicService {
           href:
             item.slug === "trang-chu" || item.slug === "home"
               ? "/"
-              : `/${encodeURIComponent(item.slug)}`,
+              : websitePagePath(item.slug),
           group_name: null,
           group_slug: null,
           variant_name: null,
