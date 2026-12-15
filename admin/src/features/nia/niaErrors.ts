@@ -3,6 +3,7 @@ import { ApiClientError } from '@/lib/api-client';
 export function niaErrorText(error: unknown) {
   if (!(error instanceof ApiClientError)) return 'Chưa thể hoàn tất thao tác. Hãy thử lại.';
   const messages: Record<string,string> = {
+    NIA_UNVERIFIED_SOURCE:'NIA chưa kiểm chứng được nguồn của câu trả lời. Các bước đã lưu vẫn được giữ lại; hãy kiểm tra lại kết quả trong cuộc trao đổi.',
     NIA_STALE_PROPOSAL:'Dữ liệu đã thay đổi từ lúc xem trước. Nhờ NIA kiểm tra lại và tạo thay đổi mới.',
     NIA_PROPOSAL_EXPIRED:'Thay đổi này đã hết hạn hoặc bị hủy. Nhờ NIA kiểm tra và chuẩn bị lại.',
     PRODUCT_REVISION_STALE:'Bản đang công bố đã thay đổi. Mở bản sửa để đối chiếu với dữ liệu mới trước khi gửi lại.',

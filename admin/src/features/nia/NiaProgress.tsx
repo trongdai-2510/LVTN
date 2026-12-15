@@ -19,7 +19,7 @@ export function NiaProgress({flow,busy,perform,refresh,onNotice}:{flow:NiaWorkfl
         {flow.plan.hypotheses.length>0 && <details><summary>Những điểm cần xác minh</summary><ul>{flow.plan.hypotheses.map((item,index)=><li key={index}><span>{readablePlanText(item.question,flow.evidence)}</span><small>{item.status==='supported'?'Có nguồn hỗ trợ':item.status==='rejected'?'Nguồn không hỗ trợ':'Chưa đủ bằng chứng'}</small></li>)}</ul></details>}
       </details>}
       {flow.status==='awaiting_confirmation'&&<p className={styles.meta}>Các thay đổi đang chờ bạn xác nhận; chưa được áp dụng.</p>}
-      {flow.resumable && <button type="button" disabled={busy} onClick={()=>void perform(async()=>{await apiClient.post(`/song-thanh/nia/workflows/${flow.id}/resume`);await refresh();onNotice('Đã tiếp tục từ kết quả được lưu.');})}>Tiếp tục công việc</button>}
+      {flow.resumable && <button type="button" disabled={busy} onClick={()=>void perform(async()=>{await apiClient.post(`/song-thanh/nia/workflows/${flow.id}/resume`);await refresh();onNotice('Đã tiếp tục từ kết quả được lưu.');})}>{flow.error_code==='NIA_UNVERIFIED_SOURCE'?'Kiểm tra lại kết quả':'Tiếp tục công việc'}</button>}
     </>}
   </div>;
 }

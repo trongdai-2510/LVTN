@@ -179,13 +179,47 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
       assert.notEqual(execution.call_id,providerId);
     });
 
-    await suite.test('charged model usage remains durable when its result fails source verification', async () => {
-      script([{ calls: [], result: { kind: 'draft', answer: 'Unverified claim', source_ids: [randomUUID()] }, usage: { input_tokens: 31, output_tokens: 9 } }]);
+    await suite.test('unverified answers get one reply-only repair, keep charged usage and can resume legacy failures', async () => {
+      const invalid={ calls: [], result: { kind: 'draft' as const, answer: 'Unverified claim', source_ids: [randomUUID()] }, usage: { input_tokens: 31, output_tokens: 9 } };
+      script([invalid,request=>{assert.deepEqual(request.tools,[]);assert.equal(request.requireToolCall,false);return invalid;}]);
       const sent = await service.send(await conversation(), actor, 'QA invalid source', randomUUID());
-      assert.equal(sent.status, 'failed');
+      assert.equal(sent.status, 'paused');
       const stored = await row(sent.workflow_id);
       assert.equal(stored.error_code, 'NIA_UNVERIFIED_SOURCE');
-      assert.deepEqual(stored.usage, { input_tokens: 31, output_tokens: 9 });
+      assert.equal(stored.result,null);assert.equal(stored.checkpoint.reply_only,true);assert.deepEqual(stored.checkpoint.answer_validation,{invalid_sources:1,invalid_records:0});
+      assert.deepEqual(stored.usage, { input_tokens: 62, output_tokens: 18 });
+      const checkpoint={...stored.checkpoint};delete checkpoint.reply_only;
+      await db('nia_workflow').where({id:sent.workflow_id}).update({status:'failed',checkpoint});
+      assert.equal((await service.detail(stored.conversation_id,actor)).workflows[0].resumable,true);
+      script([request=>{assert.deepEqual(request.tools,[]);return finish(request);}]);
+      assert.equal((await service.resume(sent.workflow_id,actor)).status,'completed');
+      assert.equal((await row(sent.workflow_id)).checkpoint.reply_only,false);
+    });
+    await suite.test('repairing a final answer cannot repeat a committed note or accept an unread record ID',async()=>{
+      class Rollback extends Error{}
+      await assert.rejects(db.transaction(async trx=>{
+        Object.defineProperty(connection,'db',{configurable:true,value:trx});
+        try{
+          const id=await conversation(),question='Thêm ghi chú nội bộ kiểm tra nguồn cuối lượt';
+          const before=Number((await trx('quote_internal_note').where({quote_id:quote}).count('* as count').first())!.count);
+          script([call('prepare_action',{resource:'quote',target_id:quote,operation:'note',value:question}),request=>{
+            const source=request.input.filter(value=>(value as {type?:string}).type==='function_call_output').map(value=>JSON.parse((value as {output:string}).output)).find(value=>value.tool_name==='prepare_action');
+            return call('action_apply',{id:source.data.proposal_id,request_quote:question});
+          },{calls:[],result:{kind:'draft',answer:`Unverified record ${randomUUID()}`,source_ids:[]},usage},request=>{assert.deepEqual(request.tools,[]);return finish(request);}]);
+          const sent=await service.send(id,actor,question,randomUUID(),{resource:'quote',id:quote},'extended');
+          const stored=await trx('nia_workflow').where({id:sent.workflow_id}).first();assert.equal(sent.status,'completed',String(stored.error_code));
+          assert.equal(Number((await trx('quote_internal_note').where({quote_id:quote}).count('* as count').first())!.count),before+1);
+          assert.equal(Number((await trx('nia_tool_execution').where({workflow_id:sent.workflow_id,tool_name:'action_apply'}).count('* as count').first())!.count),1);
+          assert.equal(stored.checkpoint.answer_validation.invalid_records,1);
+          throw new Rollback();
+        }finally{Reflect.deleteProperty(connection,'db');}
+      }),Rollback);
+    });
+    await suite.test('a provider that calls a mutation during reply-only repair is paused without preparing it',async()=>{
+      script([{calls:[],result:{kind:'draft',answer:'Bad reference',source_ids:[randomUUID()]},usage},request=>{assert.deepEqual(request.tools,[]);return call('prepare_action',{resource:'quote',target_id:quote,operation:'note',value:'Not allowed in reply repair'});}]);
+      const sent=await service.send(await conversation(),actor,'Kiểm tra kết quả',randomUUID());assert.equal(sent.status,'paused');
+      assert.equal((await row(sent.workflow_id)).error_code,'NIA_UNVERIFIED_SOURCE');
+      assert.equal(Number((await db('nia_tool_execution').where({workflow_id:sent.workflow_id,tool_name:'prepare_action'}).count('* as count').first())!.count),0);
     });
     await suite.test('a simple request passes its prepared action and authenticated identity to guarded execution',async()=>{
       const id=await conversation(),question='Ghi giúp tôi một ghi chú cho yêu cầu đang mở';

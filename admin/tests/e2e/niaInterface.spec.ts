@@ -160,6 +160,15 @@ test('long legacy answers open with a short lead and preserve the full explanati
  f.detail.workflows[0].result={kind:'source',answer:'Còn 2 tệp cần xác nhận.',details:answer,source_ids:['source-1']};await page.reload();await expect(page.getByText('Còn 2 tệp cần xác nhận.',{exact:true})).toBeVisible();await expect(page.getByText(answer,{exact:true})).toBeHidden();await page.getByText('Chi tiết kết quả xử lý',{exact:true}).click();await expect(page.getByText(answer,{exact:true})).toBeVisible();
 });
 
+test('source verification failures explain the failed step and resume the answer without sending the task again',async({page})=>{
+ const f=await mockAdmin(page);await page.goto('/admin/nia');await page.getByLabel('Nội dung cần hỗ trợ').fill('Kiểm tra công việc còn lại');await page.getByRole('button',{name:'Gửi NIA',exact:true}).click();await expect.poll(()=>f.detail.workflows.length).toBe(1);
+ const flow=f.detail.workflows[0];Object.assign(flow,{status:'failed',result:null,error_code:'NIA_UNVERIFIED_SOURCE',resumable:true});await page.reload();
+ const failure=page.getByRole('alert').filter({hasText:'chưa kiểm chứng được nguồn của câu trả lời'});
+ await expect(failure).toBeVisible();await expect(page.getByRole('button',{name:'Gửi lại câu này',exact:true})).toHaveCount(0);await expect(page.getByLabel('Lịch sử công việc')).not.toContainText('NIA_UNVERIFIED_SOURCE');
+ await page.route('**/workflows/*/resume',route=>{Object.assign(flow,{status:'completed',error_code:null,resumable:false,result:{kind:'source',answer:'Đã kiểm chứng lại kết quả từ dữ liệu đã đọc.',source_ids:['source-1']}});return route.fulfill({json:{ok:true,data:{status:'completed'}}});});
+ await page.getByRole('button',{name:'Kiểm tra lại kết quả',exact:true}).click();await expect(page.getByText('Đã kiểm chứng lại kết quả từ dữ liệu đã đọc.',{exact:true})).toBeVisible();await expect(failure).toHaveCount(0);expect(f.calls.filter(call=>call.path.endsWith('/messages'))).toHaveLength(1);expect(f.unexpected).toEqual([]);
+});
+
 for (const surface of ['full', 'quick'] as const) {
   test(`sent message clears the composer while AI is still processing: ${surface}`, async ({ page }) => {
     const fixture = await mockAdmin(page);

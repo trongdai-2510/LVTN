@@ -15,6 +15,7 @@ import styles from './nia.module.css';
 
 const root = '/song-thanh/nia';
 function failureMessage(code: string) {
+  if(code==='NIA_UNVERIFIED_SOURCE')return 'NIA đã đọc dữ liệu nhưng chưa kiểm chứng được nguồn của câu trả lời. Kết quả đã lưu được giữ lại; chọn “Kiểm tra lại kết quả” để tiếp tục phần trả lời.';
   if (code === 'NIA_BUDGET_EXCEEDED') return 'NIA đã dừng vì chạm hạn mức xử lý và giữ lại tiến độ. Bạn có thể tiếp tục từ phần đã làm; nếu vẫn dừng ngay, quản trị viên cần kiểm tra hạn mức dịch vụ.';
   if (code === 'NIA_CONTEXT_LIMIT') return 'Nguồn dữ liệu quá lớn để đọc trong một lượt. NIA cần chia nhỏ phạm vi kiểm tra.';
   if(code==='PRODUCT_REVISION_COMMIT_FAILED')return 'Chưa công bố được bản sửa vì kết quả lưu chưa đầy đủ. Bước công bố đã được hủy; bản đang công bố giữ nguyên.';

@@ -39,6 +39,7 @@ const instructions = [
   'Keep variants and technical sources separate. Never confuse PF with W, infer IP rating, or derive facts from model names. Conflicting or missing sources remain unverified. Saved notes are not current verified technical evidence.',
   'Retrieve only needed records/fields. Bounded results may omit data; absence in an excerpt is not proof it does not exist. Honor pagination and truncation. Use metrics tools only for aggregate questions. Missing evidence means insufficient.',
   'source_ids must be evidence_id values actually read. All newly written content is a draft. Answer in readable plain Vietnamese without tables, code or bold unless requested.',
+  'source_ids lấy đúng trường evidence_id ngoài cùng của từng kết quả công cụ đã đọc. Không dùng ID của sản phẩm, tệp, đợt nhập, bản sửa hoặc mã model làm ID nguồn. Khi được yêu cầu kiểm chứng lại câu trả lời, chỉ viết lại dựa trên nguồn được cung cấp, không thực hiện thêm thao tác nghiệp vụ.',
   'Khi trả lời cuối cùng, chỉ xuất một đối tượng JSON gồm đúng kind, answer, source_ids. kind là draft hoặc insufficient, answer là chuỗi tiếng Việt, source_ids là mảng evidence_id đã đọc hoặc [] cho lời chào. Không có văn bản ngoài JSON.'
 ].join('\n');
 
