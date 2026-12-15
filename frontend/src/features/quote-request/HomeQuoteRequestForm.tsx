@@ -4,7 +4,6 @@ import { prepareRecaptcha } from '../../../../shared/recaptcha';
 import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 
 import {
-  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -54,10 +53,6 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const hasVisibleError = useMemo(
-    () => Object.values(fieldErrors).some(Boolean),
-    [fieldErrors]
-  );
 
   function handleChange(
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -155,22 +150,13 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
     >
       {successMessage ? (
         <SuccessState
-          description="Đội ngũ Song Thanh sẽ liên hệ lại qua thông tin bạn vừa cung cấp."
-          title={successMessage}
+          title={successMessage} onClose={() => setSuccessMessage(null)}
         />
       ) : null}
 
       {errorMessage ? (
         <ErrorState
-          description="Kiểm tra lại thông tin bắt buộc hoặc thử lại sau."
-          title={errorMessage}
-        />
-      ) : null}
-
-      {hasVisibleError ? (
-        <ErrorState
-          description="Họ tên, số điện thoại và email là bắt buộc. Số điện thoại phải gồm 10 chữ số và bắt đầu bằng số 0."
-          title="Vui lòng hoàn thiện thông tin trước khi gửi."
+          title={errorMessage} onClose={() => setErrorMessage(null)}
         />
       ) : null}
 

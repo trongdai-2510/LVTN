@@ -4,9 +4,13 @@ Cập nhật ngày 15/12/2026.
 
 ## So sánh cùng danh mục
 
-Danh sách có tối đa ba lựa chọn. Danh mục của lựa chọn đầu tiên xác định phạm vi; mọi lựa chọn sau phải có đúng `category_id` đó. Cùng danh mục cha hoặc cùng thương hiệu không đủ. Model dùng danh mục của nhóm sản phẩm chứa nó.
+Danh sách có tối đa ba lựa chọn. Phạm vi là **danh mục chính đang hiển thị trên website**: dùng danh mục cha của nhóm sản phẩm, hoặc chính danh mục nếu không có cha. Ví dụ DÂY ĐIỆN và CÁP ĐIỆN đều thuộc DÂY DẪN nên so sánh được; DÂY DẪN không ghép với ĐÈN LED hay ỐNG. Không so tên hoặc thương hiệu để suy ra quan hệ danh mục.
 
-UI tìm trong danh mục đang so sánh và lọc lại đúng ID (catalog có thể trả cả danh mục con). API kiểm tra lần nữa; khác danh mục trả HTTP 409 `COMPARISON_CATEGORY_MISMATCH`. Thêm/thay model chỉ ghi nhận sau khi API xác nhận; lỗi giữ lựa chọn cũ. Danh sách cũ có lẫn loại thiết bị sẽ báo rõ và cho xóa để chọn lại. Khi đang kiểm tra, bảng không cho thao tác bằng dữ liệu cũ.
+API trả `comparison_category_id`/`comparison_category_name` cho danh mục chính, đồng thời giữ `category_id`/`category_name` của danh mục con. UI tìm trong danh mục chính đó, cho phép các danh mục con cùng cha. API kiểm tra lần nữa; khác nhóm chính trả HTTP 409 `COMPARISON_CATEGORY_MISMATCH`. Thêm/thay chỉ ghi nhận sau khi API xác nhận; lỗi giữ lựa chọn cũ. Khi đang kiểm tra, bảng khóa thao tác dùng dữ liệu cũ.
+
+Khóa chống trùng là `scope:id`, không phải mã hiển thị. Trước khi chọn model, UI kiểm tra hồ sơ trả về đúng ID sản phẩm và model thuộc chính sản phẩm đó. Sản phẩm có 0/1 model được thêm ngay với trạng thái đang xử lý trên nút; chỉ nhiều model mới mở hộp chọn. Thông báo cũ được xóa ở đầu thao tác mới; lỗi không đi kèm thông báo thành công cũ. Đóng hộp chọn sẽ hủy lần thêm còn đang chờ, không ghi nhận phản hồi đến muộn.
+
+Thông báo thao tác dùng popup chung `NotificationPopup`: icon, nội dung chính và nút xử lý; không có đoạn hướng dẫn phụ. Liên hệ và báo giá dùng cùng giao diện thành công/lỗi. Khi đang ở một hộp thoại (tìm sản phẩm hoặc báo giá), nội dung được thay ngay trong hộp thoại đó để tránh chồng popup. Lỗi gửi báo giá giữ nguyên bản nháp; đóng thông báo trả về form để thử lại.
 
 ## 1. Dữ liệu lấy từ đâu?
 

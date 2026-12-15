@@ -29,7 +29,7 @@ export class ProductComparisonService {
     const references=comparisonReferences(input);
     const run=async(trx:Knex.Transaction)=>{
       const bound={db:trx} as unknown as KnexService,publicRepository=new PublicRepository(bound),technical=new TechnicalSpecRepository(bound);
-      const items:Array<{scope:'variant'|'group';id:string;product_group_id:string;product_variant_id:string|null;model_code:string|null;variant_name:string|null;name:string;slug:string;category_id:string;category_name:string|null;brand_name:string|null;thumbnail_file:Awaited<ReturnType<PublicRepository['activeFileMap']>> extends Map<string,infer T>?T|null:never;scope_label:string;source_complete:boolean}>=[];
+      const items:Array<{scope:'variant'|'group';id:string;product_group_id:string;product_variant_id:string|null;model_code:string|null;variant_name:string|null;name:string;slug:string;category_id:string;category_name:string|null;comparison_category_id:string;comparison_category_name:string|null;brand_name:string|null;thumbnail_file:Awaited<ReturnType<PublicRepository['activeFileMap']>> extends Map<string,infer T>?T|null:never;scope_label:string;source_complete:boolean}>=[];
       const unavailable:Array<Reference&{reason:string}>=[],columns:ComparisonColumn[]=[];
       for(const reference of references){
         const variant=reference.scope==='variant'?await trx('product_variant').where({id:reference.id}).first('id','product_group_id','model_code','variant_name'):null;
@@ -41,7 +41,7 @@ export class ProductComparisonService {
           const hasModels=await trx('product_variant').where({product_group_id:groupId,status:'active',review_status:'approved',publish_status:'published'}).whereNull('deleted_at').first('id');
           if(hasModels)throw new AppError({code:'COMPARISON_VARIANT_REQUIRED',message:'Nhóm này có model công khai. Hãy chọn đúng model trước khi so sánh.',statusCode:409});
         }
-        const group=await trx('product_group as g').leftJoin('product_category as c','c.id','g.category_id').leftJoin('brand as b','b.id','g.brand_id').where('g.id',groupId).first('g.id','g.name','g.slug','g.category_id','g.brand_id','c.name as category_name','b.name as brand_name','g.thumbnail_file_id');
+        const group=await trx('product_group as g').leftJoin('product_category as c','c.id','g.category_id').leftJoin('product_category as p','p.id','c.parent_id').leftJoin('brand as b','b.id','g.brand_id').where('g.id',groupId).first('g.id','g.name','g.slug','g.category_id','g.brand_id','c.name as category_name',trx.raw('coalesce(p.id,c.id) as comparison_category_id'),trx.raw('coalesce(p.name,c.name) as comparison_category_name'),'b.name as brand_name','g.thumbnail_file_id');
         assertComparisonCategory(items[0], group);
         let facts:ComparisonEvidence[],complete=true;
         if(variant){
@@ -62,7 +62,7 @@ export class ProductComparisonService {
         }
         if(facts.length>500){facts=facts.slice(0,500);complete=false;}
         const files=await publicRepository.activeFileMap([group.thumbnail_file_id]);
-        items.push({...reference,product_group_id:groupId,product_variant_id:variant?.id??null,model_code:variant?.model_code??null,variant_name:variant?.variant_name??null,name:group.name,slug:group.slug,category_id:group.category_id,category_name:group.category_name,brand_name:group.brand_name,thumbnail_file:files.get(group.thumbnail_file_id)??null,scope_label:variant?'Thông tin model đã chọn':'Thông tin chung – chưa có mã cụ thể',source_complete:complete});
+        items.push({...reference,product_group_id:groupId,product_variant_id:variant?.id??null,model_code:variant?.model_code??null,variant_name:variant?.variant_name??null,name:group.name,slug:group.slug,category_id:group.category_id,category_name:group.category_name,comparison_category_id:group.comparison_category_id,comparison_category_name:group.comparison_category_name,brand_name:group.brand_name,thumbnail_file:files.get(group.thumbnail_file_id)??null,scope_label:variant?'Thông tin model đã chọn':'Thông tin chung – chưa có mã cụ thể',source_complete:complete});
         columns.push({group_id:groupId,variant_id:variant?.id??null,facts});
       }
       return{items,rows:comparisonRows(columns),unavailable,cross_category_warning:null,notice:items.some(item=>!item.source_complete)?'Có quá nhiều nguồn; bảng hiện bị giới hạn. Xem dữ liệu gốc và liên hệ kỹ thuật trước khi lựa chọn.':null};

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Notice } from '@/components/ui/Notice';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
@@ -252,15 +253,15 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
         setError(
           error instanceof PublicApiError &&
             error.code === 'SELECTION_CONFIG_STALE'
-            ? 'Bộ câu hỏi đã đổi. Đọc lại cấu hình trước khi đối chiếu; những câu trả lời đã nhập vẫn được giữ để bạn kiểm tra.'
+            ? 'Bộ câu hỏi đã đổi.'
             : error instanceof PublicApiError &&
                 error.code === 'SELECTION_SCOPE_TOO_LARGE'
-              ? 'Phạm vi có hơn 2.000 model. Chọn danh mục cụ thể hơn hoặc nhập tên/model để đối chiếu đầy đủ.'
+              ? 'Phạm vi có hơn 2.000 model.'
               : error instanceof PublicApiError && error.status === 429
-                ? 'Bạn đã đối chiếu nhiều lần. Chờ một phút rồi thử lại; câu trả lời vẫn được giữ.'
+                ? 'Bạn đã đối chiếu quá nhiều lần.'
                 : error instanceof PublicApiError && error.status === 400
-                  ? 'Câu trả lời chưa hợp lệ với cấu hình hiện hành. Kiểm tra giá trị, khoảng số và đơn vị.'
-                  : 'Chưa đối chiếu được lúc này. Câu trả lời vẫn được giữ; hãy thử lại.',
+                  ? 'Câu trả lời chưa hợp lệ.'
+                  : 'Chưa đối chiếu được yêu cầu.',
         );
       }
     } finally {
@@ -457,23 +458,17 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
       </nav>
       <SelectionHowItWorks mode={profile?.profile.mode} />
       {categoryError && (
-        <div role="alert" className={styles.error}>
-          {categoryError}
+        <Notice tone="error" title={categoryError}>
           <button
             type="button"
             onClick={() => setCategoryRetry((value) => value + 1)}
           >
             Tải lại danh mục
           </button>
-        </div>
+        </Notice>
       )}
       {error && (
-        <div
-          role="alert"
-          aria-label="Lỗi đối chiếu yêu cầu"
-          className={styles.error}
-        >
-          {error}
+        <Notice tone="error" label="Lỗi đối chiếu yêu cầu" title={error}>
           {stale ? (
             <button
               type="button"
@@ -486,7 +481,7 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
               Thử lại
             </button>
           ) : null}
-        </div>
+        </Notice>
       )}
       <div className={styles.selectionStage}>
         {step === 'category' ? (
@@ -525,19 +520,18 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
               </div>
             )}
             {profileError && (
-              <div role="alert" className={styles.error}>
-                {profileError}
+              <Notice tone="error" title={profileError}>
                 <button
                   type="button"
                   onClick={() => setProfileRetry((value) => value + 1)}
                 >
                   Đọc lại cấu hình
                 </button>
-              </div>
+              </Notice>
             )}
             {profile && (
               <div className={styles.needsWorkspace}>
-                {profile.profile.mode === 'basic' && <p role="status" className="mb-4 rounded-lg bg-blue-50 p-4 text-sm leading-6">Danh mục này hiện chỉ có tra cứu theo dữ liệu công khai. Chưa có bộ câu hỏi và quy tắc đủ để đánh giá phù hợp kỹ thuật. Có thể chọn sản phẩm để trao đổi nhu cầu với kỹ thuật.</p>}
+                {profile.profile.mode === 'basic' && <Notice title="Danh mục này hiện chỉ có tra cứu theo dữ liệu công khai." />}
                 <form
                   className={styles.needsForm}
                   aria-busy={loading}
@@ -602,9 +596,7 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
                       </span>
                     </label>
                     {unitNotice && (
-                      <p role="status" className={styles.notice}>
-                        {unitNotice}
-                      </p>
+                      <Notice title={unitNotice} />
                     )}
                     <div className={styles.formActions}>
                       <button
@@ -710,7 +702,7 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
                     )}
                   </div>
                 )}
-                {result.mode === 'guided' && result.counts.pass === 0 && <div role="status" className="mb-4 rounded-lg bg-amber-50 p-4 text-sm leading-6">Chưa có model được xác nhận đáp ứng đầy đủ điều kiện bắt buộc. Model “Cần kiểm tra thêm” chưa đủ dữ liệu để kết luận; model “Không đáp ứng” không được coi là lựa chọn phù hợp. Chỉnh nhu cầu hoặc chọn “Trao đổi / báo giá” để gửi yêu cầu cho kỹ thuật.</div>}
+                {result.mode === 'guided' && result.counts.pass === 0 && <Notice tone="warning" title="Chưa có model được xác nhận đáp ứng đầy đủ điều kiện bắt buộc." />}
                 <div className={styles.listHeading}>
                   <p role="status">
                     {result.pagination.total} model

@@ -8,6 +8,9 @@
 .grecaptcha-badge { visibility: hidden; }
 html { scrollbar-gutter: stable; }
 html:has(dialog[data-product-search][open]) { overflow: hidden; }
+[data-quote-dialog]:has([data-feedback-embedded]) { max-width: 380px; border-radius: 12px; }
+[data-quote-dialog]:has([data-feedback-embedded]) [data-quote-header] { display: none; }
+[data-quote-content]:has([data-feedback-embedded]) > :not([data-quote-feedback-host]) { display: none; }
 
 @layer base {
   * {

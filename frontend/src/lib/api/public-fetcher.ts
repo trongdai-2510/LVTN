@@ -29,16 +29,16 @@ export class PublicApiError extends Error {
     details: unknown
   ) {
     super(code === 'PUBLIC_REQUEST_DUPLICATE'
-      ? 'Yêu cầu này đã được tiếp nhận. Vui lòng đợi một phút trước khi gửi lại cùng nội dung.'
+      ? 'Yêu cầu đã được tiếp nhận.'
       : code === 'RECAPTCHA_REJECTED'
-      ? 'Chưa thể xác minh yêu cầu. Vui lòng thử gửi lại. Thông tin đã nhập vẫn được giữ.'
+      ? 'Chưa xác minh được yêu cầu.'
       : code === 'RECAPTCHA_UNAVAILABLE'
-        ? 'Dịch vụ xác minh đang bận. Vui lòng thử gửi lại sau. Thông tin đã nhập vẫn được giữ.'
+        ? 'Dịch vụ xác minh đang bận.'
       : status === 429
-        ? 'Bạn đã gửi quá nhiều lần. Vui lòng đợi một phút rồi thử lại.'
+        ? 'Bạn đã gửi quá nhiều yêu cầu.'
       : status === 0
-      ? 'Không thể kết nối hệ thống lúc này. Vui lòng thử lại sau.'
-      : 'Không thể hoàn tất yêu cầu lúc này. Vui lòng kiểm tra thông tin và thử lại.');
+      ? 'Không kết nối được hệ thống.'
+      : 'Chưa thể hoàn tất yêu cầu.');
     this.name = 'PublicApiError';
     this.status = status;
     this.code = code;

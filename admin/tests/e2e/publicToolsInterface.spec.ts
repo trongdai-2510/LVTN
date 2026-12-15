@@ -410,6 +410,73 @@ async function chooseNeeds(page: Page) {
     .selectOption('IP44');
 }
 
+for (const width of [320, 1440]) {
+  test(`quote notifications reuse one popup, keep drafts on error and show icon-only feedback at ${width}px`, async ({ page }) => {
+    const f = await fixture(page, refs(1));
+    await page.setViewportSize({ width, height: 900 });
+    await page.route('https://www.google.com/recaptcha/api.js?**', route => route.fulfill({ contentType: 'text/javascript', body: 'window.grecaptcha={ready:function(cb){cb()},execute:function(){return Promise.resolve("qa-fixture-token")}};' }));
+    let fail = true, submits = 0;
+    await page.route('**/public/quote-requests', route => {
+      submits++;
+      return route.fulfill(fail ? { status: 503, json: { ok: false, error: { code: 'QA_UNAVAILABLE', message: 'Fixture unavailable' } } }
+        : { json: { ok: true, data: { id: 'fixture-quote' } } });
+    });
+    await page.goto('/san-pham/so-sanh');
+    await expect(page.getByRole('region', { name: 'Bảng so sánh thông số', exact: true })).toHaveAttribute('aria-busy', 'false');
+    await page.getByRole('table').getByRole('button', { name: 'Yêu cầu báo giá', exact: true }).click();
+    const quote = page.getByRole('dialog', { name: 'Danh sách yêu cầu', exact: true });
+    await quote.waitFor({ state: 'visible', timeout: 10000 }).catch(() => { throw new Error(`Quote dialog failed: ${JSON.stringify(f.errors)}`); });
+    await quote.locator('#quote-full-name').fill('Khách kiểm tra');
+    await quote.locator('#quote-phone').fill('0901234567');
+    await quote.locator('#quote-email').fill('fixture@example.invalid');
+    await quote.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
+    await expect(quote.getByRole('alert', { name: 'Chưa thể hoàn tất yêu cầu.' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(quote.locator('[data-feedback-embedded] svg')).toHaveCount(1);
+    await expect(quote.getByText('Kiểm tra lại thông tin bắt buộc hoặc thử lại sau.', { exact: true })).toHaveCount(0);
+    await quote.getByRole('button', { name: 'Đã hiểu', exact: true }).click();
+    await expect(quote.locator('#quote-full-name')).toHaveValue('Khách kiểm tra');
+    await expect(quote.locator('#quote-email')).toHaveValue('fixture@example.invalid');
+    fail = false;
+    await quote.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
+    await expect(quote.getByRole('status', { name: 'Yêu cầu đã được ghi nhận.' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await page.screenshot({ path: path.join(artifacts, `quote-popup-${width}.png`) });
+    expect((await new AxeBuilder({ page }).include('[data-quote-dialog]').withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await quote.getByRole('button', { name: 'Đã hiểu', exact: true }).click();
+    await expect(quote).toHaveCount(0);
+    expect(submits).toBe(2);
+  });
+}
+
+for (const variantCount of [0, 1]) {
+  test(`a product with ${variantCount} public models is added without flashing a model dialog`, async ({ page }) => {
+    await fixture(page);
+    await page.addInitScript(() => {
+      const show = HTMLDialogElement.prototype.showModal;
+      (window as unknown as { modelDialogOpens: number }).modelDialogOpens = 0;
+      HTMLDialogElement.prototype.showModal = function () {
+        if (this.querySelector('h2')?.textContent === 'Chọn biến thể') (window as unknown as { modelDialogOpens: number }).modelDialogOpens++;
+        return show.call(this);
+      };
+    });
+    await page.route(`**/public/product-groups/${group.slug}`, async route => {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return route.fulfill({ json: { ok: true, data: { product_group: group, variants: variants.slice(0, variantCount) } } });
+    });
+    await page.goto('/san-pham/so-sanh');
+    await page.getByRole('button', { name: 'Thêm model', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Tìm tên sản phẩm hoặc mã model' }).fill('ổ cắm');
+    await page.getByRole('button', { name: 'Chọn model của Ổ cắm máy tính', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Chọn biến thể', exact: true })).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('song-thanh:compare-items') || '[]')))
+      .toEqual([{ scope: variantCount ? 'variant' : 'group', id: variantCount ? ids[0] : groupId }]);
+    await expect(page.getByRole('dialog', { name: 'Chọn biến thể', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { modelDialogOpens: number }).modelDialogOpens)).toBe(0);
+  });
+}
+
 test('comparison preserves the current category when API rejects a different-category addition', async ({ page }) => {
   await fixture(page, refs());
   await page.route('**/public/product-comparison/resolve', async route => {
@@ -423,9 +490,89 @@ test('comparison preserves the current category when API rejects a different-cat
   const dialog = page.getByRole('dialog', { name: 'Chọn model so sánh' });
   await dialog.getByRole('textbox').fill('S18');
   await dialog.getByRole('button', { name: codes[2], exact: true }).click();
-  await expect(page.getByText(/Chỉ so sánh model cùng danh mục/).first()).toBeVisible();
+  await expect(dialog.getByRole('alert', { name: 'Khác danh mục đang so sánh' })).toBeVisible();
+  await expect(dialog.getByRole('status', { name: 'Đã thêm vào so sánh' })).toHaveCount(0);
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('song-thanh:compare-items') || '[]'));
   expect(saved).toEqual(refs());
+});
+
+test('comparison search includes sibling categories under the selected website main category', async ({ page }) => {
+  await fixture(page, refs(1));
+  const sibling = { ...group, id: 'a1000000-0000-4000-8000-000000000002', name: 'Cáp điện cùng mục Dây dẫn', slug: 'cap-dien-cung-muc', category_id: 'a2000000-0000-4000-8000-000000000002', category_level_1_id: categoryId };
+  const unrelated = { ...sibling, id: 'a1000000-0000-4000-8000-000000000003', name: 'Đèn LED khác mục', category_level_1_id: 'a2000000-0000-4000-8000-000000000003' };
+  await page.route('**/public/product-groups?**', route => route.fulfill({ json: { ok: true, data: { items: [sibling, unrelated] } } }));
+  await page.goto('/san-pham/so-sanh');
+  await expect(page.getByRole('table')).toBeVisible();
+  await page.getByRole('button', { name: 'Thêm model', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chọn model so sánh', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Chọn model của ' + sibling.name })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Chọn model của ' + unrelated.name })).toHaveCount(0);
+});
+
+test('closing the model picker cancels a pending addition instead of saving a late response', async ({ page }) => {
+  await fixture(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const requestStarted = new Promise<void>(resolve => { started = resolve; });
+  await page.route('**/public/product-comparison/resolve', async route => {
+    started(); await held;
+    try { await route.fallback(); } catch { /* The browser has canceled this read-only request. */ }
+  });
+  await page.goto('/san-pham/so-sanh');
+  await page.getByRole('button', { name: 'Thêm model', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Tìm tên sản phẩm hoặc mã model' }).fill('ổ cắm');
+  await page.getByRole('button', { name: 'Chọn model của Ổ cắm máy tính', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Chọn biến thể', exact: true });
+  await picker.getByRole('button').filter({ hasText: codes[0] }).click();
+  await requestStarted;
+  const canceled = page.waitForEvent('requestfailed', { predicate: request => request.url().includes('/product-comparison/resolve') });
+  await picker.getByRole('button', { name: 'Đóng chọn model' }).click();
+  await canceled; release();
+  await expect(picker).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('song-thanh:compare-items') || '[]'))).toEqual([]);
+});
+
+for (const width of [320, 1440]) {
+  test(`model choices and error feedback remain clear and accessible at ${width}px`, async ({ page }) => {
+    const f = await fixture(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.route('**/public/product-comparison/resolve', route => {
+      if (route.request().postDataJSON().items.length > 1) return route.fulfill({ status: 409, json: { ok: false, error: { code: 'COMPARISON_CATEGORY_MISMATCH', message: 'Different main category' } } });
+      return route.fallback();
+    });
+    await page.goto('/san-pham/so-sanh');
+    await page.getByRole('button', { name: 'Thêm model', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Tìm tên sản phẩm hoặc mã model' }).fill('ổ cắm');
+    await page.getByRole('dialog', { name: 'Chọn model so sánh', exact: true }).getByRole('button', { name: codes[0], exact: true }).click();
+    await expect(page.getByRole('status', { name: 'Đã thêm vào so sánh', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Chọn model của Ổ cắm máy tính', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Chọn biến thể', exact: true });
+    await expect(picker.getByRole('button', { name: 'Đóng chọn model' })).toBeFocused();
+    await picker.getByRole('button').filter({ hasText: codes[1] }).click();
+    await expect(picker.getByRole('alert', { name: 'Khác danh mục đang so sánh' })).toBeVisible();
+    await expect(picker.getByRole('status', { name: 'Đã thêm vào so sánh' })).toHaveCount(0);
+    await page.screenshot({ path: path.join(artifacts, `model-picker-error-${width}.png`) });
+    const box = (await picker.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(900);
+    expect((await new AxeBuilder({ page }).include('dialog[open]').withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+  });
+}
+
+test('a detail response for another product cannot be saved as this product or reported as a duplicate', async ({ page }) => {
+  await fixture(page);
+  await page.route(`**/public/product-groups/${group.slug}`, route => route.fulfill({ json: { ok: true, data: { product_group: { ...group, id: 'a1000000-0000-4000-8000-000000000099' }, variants } } }));
+  await page.goto('/san-pham/so-sanh');
+  await page.getByRole('button', { name: 'Thêm model', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Tìm tên sản phẩm hoặc mã model' }).fill('ổ cắm');
+  await page.getByRole('button', { name: 'Chọn model của Ổ cắm máy tính', exact: true }).click();
+  await expect(page.getByRole('alert', { name: 'Thông tin sản phẩm đã thay đổi' })).toBeVisible();
+  await expect(page.getByText('Mã này đã được chọn', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('song-thanh:compare-items') || '[]'))).toEqual([]);
 });
 
 test('slow comparison refresh keeps the mounted table and its position', async ({
@@ -658,7 +805,7 @@ test('model picker replaces one slot and restores keyboard focus', async ({
     .getByRole('button', { name: 'Chọn model của Ổ cắm máy tính', exact: true })
     .click();
   const picker = page.getByRole('dialog', {
-    name: 'Chọn model để so sánh',
+    name: 'Chọn biến thể',
     exact: true,
   });
   await expect(picker).toBeVisible();
@@ -673,6 +820,8 @@ test('model picker replaces one slot and restores keyboard focus', async ({
       ).map((ref: { id: string }) => ref.id),
     )
     .toEqual([ids[2], ids[1]]);
+  const confirmation = page.getByRole('dialog', { name: 'Đã thay sản phẩm so sánh', exact: true });
+  await confirmation.getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Thêm model', exact: true }),
   ).toBeFocused();
@@ -1113,6 +1262,7 @@ test('direct model chips select several models without moving the comparison tab
     )
     .toEqual([ids[3], ids[2], ids[0]]);
   await expect(replace).not.toBeVisible();
+  await page.getByRole('dialog', { name: 'Đã thay sản phẩm so sánh', exact: true }).getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Bảng so sánh thông số', exact: true }),
   ).toBeFocused();

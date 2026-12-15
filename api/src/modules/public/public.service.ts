@@ -659,6 +659,8 @@ export class PublicService {
         slug: productGroup.slug,
         category_id: productGroup.category_id,
         category_name: productGroup.category_name,
+        category_level_1_id: productGroup.category_level_1_id,
+        category_level_1_name: productGroup.category_level_1_name,
         brand_id: productGroup.brand_id,
         brand_name: productGroup.brand_name,
         short_description: productGroup.short_description,

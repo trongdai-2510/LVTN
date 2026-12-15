@@ -16,14 +16,16 @@ import { ProductGuideHeader } from '@/features/product-tools/ProductGuideHeader'
 import { ProductToolIcon } from '@/features/product-tools/ProductToolIcon';
 import styles from '@/features/product-tools/productTools.module.css';
 import { useComparison } from './ComparisonProvider';
+import { ComparisonFeedback } from './ComparisonFeedback';
+import { Notice } from '@/components/ui/Notice';
 import { comparisonKey } from './comparisonState';
 import type { ComparisonItem } from './comparison.types';
 
 export function ComparisonPage({ title = 'So sánh các model', description }: { title?: string; description?: string | null }) {
   const comparison = useComparison(),
     { openQuoteRequest } = useSiteShell();
-  const activeCategory = comparison.result?.items[0]?.category_id;
-  const activeCategoryName = comparison.result?.items[0]?.category_name;
+  const activeCategory = comparison.result?.items[0]?.comparison_category_id ?? comparison.result?.items[0]?.category_id;
+  const activeCategoryName = comparison.result?.items[0]?.comparison_category_name ?? comparison.result?.items[0]?.category_name;
   const [differences, setDifferences] = useState(false),
     [sources, setSources] = useState(false),
     [specQuery, setSpecQuery] = useState(''),
@@ -44,6 +46,13 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
     request = useRef<AbortController | null>(null),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchVisible = searchOpen;
+  useEffect(() => {
+    if (searchOpen && !comparison.pickerOpen) searchInput.current?.focus({ preventScroll: true });
+  }, [searchOpen, comparison.pickerOpen]);
+  useEffect(() => {
+    comparison.setToolPanelOpen(searchOpen);
+    return () => comparison.setToolPanelOpen(false);
+  }, [searchOpen, comparison.setToolPanelOpen]);
   useEffect(() => {
     return () => {
       generation.current++;
@@ -94,7 +103,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
         { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]) },
       );
       if (current === generation.current && !abort.signal.aborted) {
-        setFound(response.items.filter(item => !activeCategory || item.category_id === activeCategory));
+        setFound(response.items.filter(item => !activeCategory || (item.category_level_1_id ?? item.category_id) === activeCategory));
         setFoundQuery(query.trim());
         setSearched(true);
       }
@@ -116,7 +125,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
     setRestoreWorkspaceFocus(true);
   }
   useEffect(() => {
-    if (!restoreWorkspaceFocus || searchOpen || comparison.pickerOpen) return;
+    if (!restoreWorkspaceFocus || searchOpen || comparison.pickerOpen || comparison.feedback) return;
     if (searchButton.current && !searchButton.current.disabled) {
       searchButton.current.focus({ preventScroll: true });
       setRestoreWorkspaceFocus(false);
@@ -143,6 +152,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
     comparison.loading,
     comparison.result,
     comparison.references,
+    comparison.feedback,
   ]);
   useEffect(() => {
     const panel = searchDialog.current;
@@ -153,11 +163,14 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
     } else panel.close();
   }, [searchOpen]);
   function closeSearch() {
+    if (comparison.pickerOpen) comparison.cancelPicker();
+    comparison.dismissFeedback();
     setSearchOpen(false);
     setReplaceKey(undefined);
     requestAnimationFrame(focusWorkspace);
   }
   function openSearch(key?: string) {
+    comparison.dismissFeedback();
     setReplaceKey(key);
     setSearchOpen(true);
   }
@@ -211,7 +224,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
   return (
     <section className={styles.page}>
       <ProductGuideHeader active="compare" title={title} description={description} />
-      <p className="mb-4 text-sm leading-6 text-body">Chỉ so sánh tối đa 3 model thuộc cùng một danh mục cụ thể.{activeCategoryName ? ` Đang so sánh: ${activeCategoryName}.` : ' Chọn model đầu tiên để xác định danh mục.'} Muốn so sánh loại khác, hãy xóa danh sách hiện tại.</p>
+      <p className="mb-4 text-sm leading-6 text-body">So sánh tối đa 3 sản phẩm thuộc cùng danh mục chính trên website.{activeCategoryName ? ` Đang so sánh: ${activeCategoryName}.` : ' Chọn sản phẩm đầu tiên để xác định danh mục.'} Có thể chọn các danh mục con trong cùng nhóm.</p>
       <div className={styles.compareTopline}>
         <div>
           <ProductToolIcon name="compare" size={23} />
@@ -235,8 +248,8 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
         onClose={() => setRestoreWorkspaceFocus(true)}
         data-product-search
         ref={searchDialog}
-        className={styles.searchDialog}
-        aria-label={replaceKey ? 'Thay model so sánh' : 'Chọn model so sánh'}
+        className={comparison.pickerOpen ? styles.modelPicker : styles.searchDialog}
+        aria-label={comparison.pickerOpen ? 'Chọn biến thể' : replaceKey ? 'Thay model so sánh' : 'Chọn model so sánh'}
         onCancel={(event) => {
           event.preventDefault();
           closeSearch();
@@ -254,7 +267,8 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
           }
         }}
       >
-        <div className={styles.searchWorkspace}>
+        <div data-comparison-model-host="true" />
+        {!comparison.pickerOpen && <div className={styles.searchWorkspace}>
           <form
             className={styles.searchPanel}
             aria-label="Tìm model so sánh"
@@ -263,7 +277,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
               void search();
             }}
           >
-            {comparison.error && <p role="alert" className="mb-3 text-sm leading-6 text-red-700">{comparison.error}</p>}
+            {comparison.feedback && <ComparisonFeedback message={comparison.feedback} onDismiss={comparison.dismissFeedback} />}
             <h2>
               {replaceKey ? 'Thay model' : 'Thêm model'}
               <span className={styles.pickerCount}>
@@ -308,9 +322,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
               }
             </div>
             {searchError && (
-              <p role="alert" className={styles.error}>
-                {searchError}
-              </p>
+              <Notice title={searchError} tone="error" />
             )}
             <div role="status" className={styles.searchState}>
               {searching
@@ -338,13 +350,13 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
                         <button
                           type="button"
                           className={styles.textButton}
-                          disabled={searching || foundQuery !== query.trim()}
+                          disabled={comparison.loading || searching || foundQuery !== query.trim()}
                           aria-label={'Chọn model của ' + group.name}
                           onClick={() =>
                             comparison.chooseGroup(group, replaceKey)
                           }
                         >
-                          Xem model
+                          {comparison.preparingGroupId === group.id ? 'Đang kiểm tra…' : 'Xem model'}
                           <ProductToolIcon name="arrow" size={16} />
                         </button>
                       </div>
@@ -364,7 +376,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
                                   type="button"
                                   aria-pressed={selected}
                                   disabled={
-                                    searching ||
+                                    comparison.loading || searching ||
                                     foundQuery !== query.trim() ||
                                     (selected && Boolean(replaceKey)) ||
                                     (!selected &&
@@ -394,7 +406,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
               </p>
             )}
           </form>
-        </div>
+        </div>}
       </dialog>
       {comparison.loading && !items.length && (
         <div role="status" className={styles.skeleton}>
@@ -660,18 +672,6 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
             </p>
           </details>
         </>
-      )}
-      {comparison.error && (
-        <div
-          role="alert"
-          aria-label="Không tải được so sánh"
-          className={styles.error}
-        >
-          {comparison.error}
-          <button type="button" onClick={comparison.refresh}>
-            Thử tải lại
-          </button>
-        </div>
       )}
       <footer className={styles.pageFooter}>
         {comparison.references.length > 0 && (

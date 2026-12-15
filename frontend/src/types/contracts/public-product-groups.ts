@@ -171,6 +171,8 @@ export interface PublicProductGroupDetailResponse {
     slug: string;
     category_id: string;
     category_name: string | null;
+    category_level_1_id?: string;
+    category_level_1_name?: string | null;
     brand_id: string | null;
     brand_name: string | null;
     short_description: string | null;

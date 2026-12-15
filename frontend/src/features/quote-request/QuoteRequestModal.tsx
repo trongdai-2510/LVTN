@@ -83,6 +83,7 @@ export function QuoteRequestModal() {
     >
       <div
         ref={panelRef}
+        data-quote-dialog="true"
         aria-modal="true"
         aria-labelledby={titleId}
         className="flex max-h-[92dvh] w-full max-w-[920px] flex-col overflow-hidden rounded-[20px] bg-surface shadow-[0_24px_70px_rgba(11,28,48,0.24)]"
@@ -90,7 +91,7 @@ export function QuoteRequestModal() {
         role="dialog"
         tabIndex={-1}
       >
-        <div className="flex shrink-0 items-center justify-between gap-5 border-b border-borderSoft px-5 py-4 sm:px-7">
+        <div data-quote-header="true" className="flex shrink-0 items-center justify-between gap-5 border-b border-borderSoft px-5 py-4 sm:px-7">
           <h2 id={titleId} className="text-xl font-semibold tracking-tight text-secondary sm:text-2xl">Danh sách yêu cầu</h2>
           <button
             aria-label="Đóng danh sách yêu cầu"
@@ -104,7 +105,8 @@ export function QuoteRequestModal() {
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div data-quote-content="true" className="min-h-0 flex-1 overflow-y-auto">
+          <div data-quote-feedback-host="true" />
           <QuoteRequestForm />
         </div>
       </div>

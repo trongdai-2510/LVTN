@@ -3,7 +3,7 @@
 import { prepareRecaptcha } from '../../../../shared/recaptcha';
 import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
 import { ErrorState } from '@/components/states/ErrorState';
 import { SuccessState } from '@/components/states/SuccessState';
@@ -65,7 +65,6 @@ export function QuoteRequestForm() {
   const formRef = useRef<HTMLFormElement>(null);
   const submitLockRef = useRef(false);
   const emptyCloseRef = useRef<HTMLButtonElement>(null);
-  const successCloseRef = useRef<HTMLButtonElement>(null);
   const {
     clearQuoteRequestItems,
     closeQuoteRequest,
@@ -85,9 +84,6 @@ export function QuoteRequestForm() {
   function selectionDraft(item:QuoteRequestItem){return Object.prototype.hasOwnProperty.call(selectionDrafts,item.key)?selectionDrafts[item.key]:item.selection_context;}
   function editSelection(item:QuoteRequestItem,index:number,field:'label'|'value',value:string){const context=selectionDraft(item);if(!context)return;setSelectionDrafts(previous=>({...previous,[item.key]:{...context,requirements:context.requirements.map((row,rowIndex)=>rowIndex===index?{...row,[field]:value}:row)}}));setSelectionConfirmed(previous=>({...previous,[item.key]:false}));}
 
-  useEffect(() => {
-    if (successMessage) successCloseRef.current?.focus();
-  }, [successMessage]);
 
   function quantityDraft(item: QuoteRequestItem) {
     return quantityDrafts[item.key] ?? String(item.quantity);
@@ -265,7 +261,7 @@ export function QuoteRequestForm() {
 
       setErrorMessage(
         error instanceof PublicApiError && error.code === 'PUBLIC_API_UNAVAILABLE'
-          ? 'Mất kết nối. Bản nháp vẫn được giữ để bạn gửi lại.'
+          ? 'Mất kết nối.'
           : error instanceof Error
             ? error.message
             : 'Không thể gửi yêu cầu lúc này.'
@@ -289,27 +285,7 @@ export function QuoteRequestForm() {
         : 'border-slate-300'
     ].join(' ');
 
-  if (successMessage) {
-    return (
-      <div className="space-y-5 px-5 py-6 sm:px-7">
-        <SuccessState
-          description="Song Thanh sẽ phản hồi qua thông tin liên hệ bạn đã cung cấp."
-          title={successMessage}
-        />
-
-        <div className="flex justify-end">
-          <button
-            className="type-button inline-flex h-12 items-center justify-center rounded-xs px-6 text-primary transition-colors hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-            onClick={closeQuoteRequest}
-            ref={successCloseRef}
-            type="button"
-          >
-            Đóng
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (successMessage) return <SuccessState embedded title={successMessage} onClose={closeQuoteRequest} />;
 
   if (quote_request_items.length === 0) {
     return (
@@ -337,9 +313,8 @@ export function QuoteRequestForm() {
     <form noValidate onSubmit={handleSubmit} onFocusCapture={prepareRecaptcha} aria-busy={isSubmitting} ref={formRef}>
       {errorMessage ? (
         <div className="px-5 pt-5 sm:px-7">
-          <ErrorState
-            description="Kiểm tra lại thông tin bắt buộc hoặc thử lại sau."
-            title={errorMessage}
+          <ErrorState embedded
+            title={errorMessage} onClose={() => setErrorMessage(null)}
           />
         </div>
       ) : null}

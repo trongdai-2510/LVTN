@@ -141,6 +141,8 @@ interface PublicProductGroupDetailRow {
   slug: string;
   category_id: string;
   category_name: string | null;
+  category_level_1_id: string;
+  category_level_1_name: string | null;
   brand_id: string | null;
   brand_name: string | null;
   brand_slug: string | null;
@@ -2538,6 +2540,8 @@ export class PublicRepository {
         `${groupAlias}.slug`,
         `${groupAlias}.category_id`,
         `${categoryAlias}.name as category_name`,
+        this.knexService.db.raw('coalesce(??, ??) as category_level_1_id', [`${parentAlias}.id`, `${categoryAlias}.id`]),
+        this.knexService.db.raw('coalesce(??, ??) as category_level_1_name', [`${parentAlias}.name`, `${categoryAlias}.name`]),
         `${groupAlias}.brand_id`,
         `${brandAlias}.name as brand_name`,
         `${brandAlias}.slug as brand_slug`,

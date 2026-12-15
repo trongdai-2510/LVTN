@@ -1506,58 +1506,35 @@
 .trayActions > span {
   font-size: 13px;
 }
-.modelPicker {
-  position: fixed;
-  inset: 0;
-  width: calc(100% - 32px);
-  max-width: 600px;
-  max-height: 88dvh;
-  margin: auto;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-border-soft);
-  border-radius: 16px;
-  background: var(--color-bg-surface);
-  color: var(--color-text-strong);
-  box-shadow: 0 24px 80px #0b1c3033;
-}
-.modelPicker::backdrop {
-  background: #0b1c3070;
-}
-.modelChoice {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  min-height: 84px;
-  width: 100%;
-  padding: 16px 48px 16px 12px;
-  border-radius: 8px;
-  text-align: left;
-  font-size: 15px;
-  line-height: 1.7;
-}
-.modelChoice > svg {
-  position: absolute;
-  right: 14px;
-  top: 24px;
-  color: var(--color-brand-primary);
-}
-.modelChoice[aria-pressed='true'] {
-  color: var(--color-brand-primary-strong);
-  background: var(--color-brand-primary-soft);
-}
-.modelChoice:hover {
-  background: var(--color-bg-subtle);
-}
-.modelPicker :is(button, input):focus-visible {
-  outline: 2px solid var(--color-brand-primary);
-  outline-offset: 2px;
-}
-.modelPicker input {
-  font-size: 16px;
-}
+.modelPicker { --tool-blue: var(--color-brand-primary); --tool-paper: var(--color-bg-surface); --tool-ink: var(--color-text-strong); --tool-line: var(--color-border-default); position: fixed; inset: 0; width: min(520px, calc(100% - 32px)); max-height: min(80dvh, 640px); margin: auto; padding: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--color-bg-surface); color: var(--color-text-strong); box-shadow: 0 16px 60px #0b1c3026; }
+.modelPicker::backdrop { background: #0b1c3038; }
+.modelPicker[open], .modelPicker > [data-comparison-model-host] { display: flex; flex-direction: column; min-height: 0; }
+.modelPickerContent { display: flex; flex-direction: column; min-height: 0; width: 100%; }
+.pickerHeader { display: flex; align-items: center; gap: 10px; flex: none; padding: 18px 20px 8px; }
+.pickerHeader > svg { flex: none; color: var(--color-brand-primary); }
+.pickerHeader h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
+.pickerClose { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 6px; color: var(--color-text-muted); }
+.pickerClose:hover { background: var(--color-bg-page); }
+.pickerProductName { flex: none; margin: 0; padding: 0 20px 16px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.pickerBody { min-height: 0; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; }
+.pickerSearch { display: block; margin-bottom: 10px; }
+.pickerSearch > span:last-child { display: flex; align-items: center; gap: 8px; padding-inline: 12px; border: 1px solid var(--color-border-default); border-radius: 6px; }
+.pickerSearch input { min-height: 44px; min-width: 0; width: 100%; font-size: 16px; background: transparent; }
+.pickerSearch:focus-within > span:last-child { outline: 2px solid var(--color-brand-primary); outline-offset: 2px; }
+.modelPicker .pickerSearch input:focus-visible { outline: none; }
+.modelChoices { margin: 0; padding: 0; list-style: none; }
+.modelChoices > li + li { border-top: 1px solid var(--color-border-default); }
+.modelChoice { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 56px; padding: 12px 8px; text-align: left; }
+.modelChoice > strong { min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.modelChoiceState { display: flex; align-items: center; gap: 8px; flex: none; color: var(--color-brand-primary); font-size: 12px; }
+.modelChoice:hover:not(:disabled), .modelChoice[aria-pressed='true'] { background: var(--color-bg-page); }
+.modelChoice:disabled { opacity: .55; cursor: not-allowed; }
+.modelChoice[aria-pressed='true']:disabled { opacity: 1; }
+.pickerEmpty { padding: 20px 0; color: var(--color-text-muted); font-size: 14px; }
+.pickerFooter { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 12px; margin-top: 8px; padding: 14px 20px; border-top: 1px solid var(--color-border-default); }
+.pickerFooter > span { color: var(--color-text-muted); font-size: 12px; }
+.pickerFooter > button { min-height: 44px; padding: 8px 24px; border-radius: 6px; font-size: 14px; }
+.modelPicker :is(button, input):focus-visible { outline: 2px solid var(--color-brand-primary); outline-offset: 2px; }
 @media (max-width: 1100px) {
   .page {
     padding-inline: 28px;
@@ -2278,15 +2255,6 @@
   .trayModels button {
     min-width: 36px;
     min-height: 44px;
-  }
-  .modelPicker {
-    top: auto;
-    bottom: 0;
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    max-height: 92dvh;
-    border-radius: 16px 16px 0 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,5 @@
 'use client';
+import { Notice } from '@/components/ui/Notice';
 
 import Link from 'next/link';
 import { ProductTools } from '@/features/product-comparison/ProductTools';
@@ -792,8 +793,7 @@ export function ProductListingClient({
               <div className="relative min-h-[400px]" aria-busy={isUpdating}>
                 {showPendingFeedback ? <div className="absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden rounded-full bg-[#dceafa]" role="status" aria-label="Đang cập nhật sản phẩm"><span className="block h-full w-1/3 animate-pulse bg-primary motion-reduce:animate-none" /></div> : null}
                 {failedRequest ? (
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-error/30 bg-white px-4 py-3 text-sm text-secondary" role="alert">
-                    <span>Không cập nhật được kết quả. Danh sách bên dưới là lần tải trước.</span>
+                  <Notice tone="error" title="Không cập nhật được kết quả">
                     <button
                       className="min-h-11 rounded-sm px-3 font-semibold text-primary hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       onClick={() => void loadListingFromHref(failedRequest.href, failedRequest.options)}
@@ -801,7 +801,7 @@ export function ProductListingClient({
                     >
                       Thử lại
                     </button>
-                  </div>
+                  </Notice>
                 ) : null}
                 <div>
                   <ProductGroupList

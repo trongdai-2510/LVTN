@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { prepareRecaptcha } from '../../../../shared/recaptcha';
 import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
 import { createPublicContactRequest } from '@/lib/api/public-contact-requests';
 import { ErrorState } from '@/components/states/ErrorState';
@@ -65,10 +65,6 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const hasVisibleError = useMemo(
-    () => Object.values(fieldErrors).some(Boolean),
-    [fieldErrors]
-  );
 
   function handleChange(
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -186,22 +182,13 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
 
         {successMessage ? (
           <SuccessState
-            description="Chúng tôi đã nhận thông tin và sẽ liên hệ lại sớm."
-            title={successMessage}
+            title={successMessage} onClose={() => setSuccessMessage(null)}
           />
         ) : null}
 
         {errorMessage ? (
           <ErrorState
-            description="Kiểm tra lại trường bắt buộc hoặc thử lại sau."
-            title={errorMessage}
-          />
-        ) : null}
-
-        {hasVisibleError ? (
-          <ErrorState
-            description="Họ và tên, số điện thoại và nội dung liên hệ là các trường bắt buộc."
-            title="Vui lòng hoàn thiện thông tin trước khi gửi."
+            title={errorMessage} onClose={() => setErrorMessage(null)}
           />
         ) : null}
 

@@ -4,11 +4,13 @@ import { assertComparisonCategory } from '../../src/modules/product-selection/co
 import { compareSelectionCandidates, selectionRequestedValue } from '../../src/modules/product-selection/selectionExplanation';
 import type { SelectionCriterion } from '../../src/modules/product-selection/selectionPolicy';
 
-test('only the same concrete category is comparable; related parent or sibling categories do not bypass it', () => {
-  const cable = { category_id: 'cable', category_name: 'Dây dẫn' };
+test('comparison follows the website main category, including sibling subcategories, without mixing different equipment groups', () => {
+  const cable = { category_id: 'wire', category_name: 'Dây điện', comparison_category_id: 'conductors', comparison_category_name: 'Dây dẫn' };
   assert.doesNotThrow(() => assertComparisonCategory(undefined, cable));
   assert.doesNotThrow(() => assertComparisonCategory(cable, { ...cable }));
-  for (const category_id of ['pipe', 'lamp', 'parent', 'cable-sibling', '']) {
+  assert.doesNotThrow(() => assertComparisonCategory(cable, { category_id: 'cable', comparison_category_id: 'conductors' }));
+  assert.doesNotThrow(() => assertComparisonCategory(cable, { category_id: 'conductors' }));
+  for (const category_id of ['pipe', 'lamp', 'other-main-category', '']) {
     assert.throws(() => assertComparisonCategory(cable, { category_id }), { code: 'COMPARISON_CATEGORY_MISMATCH' });
   }
 });
