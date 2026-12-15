@@ -102,6 +102,25 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: path.join(artifacts, name), fullPage: true });
 }
 
+test('one floating NIA launcher has the same position and controls on overview, work and media',async({page})=>{
+ const f=await mockAdmin(page,[...auth.permissions,'product_variant.read']);
+ await page.route('**/dashboard/analytics?**',route=>route.fulfill({json:{ok:true,data:{range:{mode:'days',year:2026,month:null,start_date:'2026-12-14',end_date:'2026-12-15',label:'20 ngày gần nhất'},traffic:{total:0,series:[{key:'2026-12-14',label:'14/12',view_count:0},{key:'2026-12-15',label:'15/12',view_count:0}]},top_products:[]}}}));
+ await page.route('**/operations/work?**',route=>route.fulfill({json:{ok:true,data:{items:[],capabilities:['media'],pagination:{page:1,page_size:20,total:0,page_count:1}}}}));
+ await page.emulateMedia({reducedMotion:'reduce'});
+ for(const width of [1440,390]){
+  await page.setViewportSize({width,height:900});let expected:unknown;
+  for(const route of ['dashboard','work','media']){
+   await page.goto(`/admin/${route}`);await page.mouse.move(0,0);
+   const launcher=page.getByRole('button',{name:'Mở NIA',exact:true});await expect(launcher).toHaveCount(1);await expect(launcher).toBeInViewport();await expect(page.getByRole('button',{name:'Hỏi NIA',exact:true})).toHaveCount(0);
+   const placement=await launcher.evaluate(element=>{const css=getComputedStyle(element);return{position:css.position,right:css.right,bottom:css.bottom,width:css.width,minHeight:css.minHeight};});
+   if(expected)expect(placement).toEqual(expected);else expected=placement;
+   await screenshot(page,`nia-shared-launcher-${route}-${width}.png`);
+   await launcher.click();const dialog=page.getByRole('dialog',{name:'NIA hỗ trợ nhanh',exact:true});await expect(dialog).toBeVisible();await expect(dialog.getByRole('button',{name:'Đóng NIA',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(launcher).toBeFocused();
+  }
+ }
+ expect(f.calls.filter(call=>call.method==='POST')).toEqual([]);expect(f.unexpected).toEqual([]);
+});
+
 for(const surface of ['full','quick'] as const) {
 test(`media work names the exact remaining files outside sources and keeps follow-up questions on the same work: ${surface}`,async({page})=>{
  const f=await mockAdmin(page,[...auth.permissions,'product_variant.read']);f.useLive();

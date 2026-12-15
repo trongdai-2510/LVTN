@@ -86,10 +86,7 @@
 @media(max-width:600px) { .workspace .composer textarea { font-size:16px; }.workspace:not(.compact) .timeline { padding:20px 16px; }.workspace:not(.compact) .composerWrap { padding:12px; }.deskIntro > [role=img] { --songbot-size:64px; } }
 .mobileDeskTabs { display:none; }
 @media(max-width:800px) { .workspace:not(.compact) { display:flex; flex-direction:column; height:calc(100dvh - 144px); min-height:420px; overflow:hidden; }.mobileDeskTabs { display:flex; flex:none; gap:8px; padding:0 16px; border-bottom:1px solid var(--border); }.mobileDeskTabs button { min-height:44px; padding:10px 12px; font-size:12px; border-bottom:2px solid transparent; color:var(--muted-foreground); }.mobileDeskTabs button[aria-pressed=true] { border-color:var(--primary); color:var(--primary); }.workspace:not(.compact) .deskRail,.workspace:not(.compact) .chatMain { flex:1; min-height:0; height:auto; max-height:none; }.workspace[data-desk=true]:not(.compact) .chatMain,.workspace[data-desk=false]:not(.compact) .deskRail { display:none; } }
-.launcher[data-media-page] { bottom:calc(112px + env(safe-area-inset-bottom)); }
-@media(max-width:600px) { .launcher[data-media-page] { bottom:calc(184px + env(safe-area-inset-bottom)); } }
 @media(max-width:1023px) { .workspace:not(.compact) { height:calc(100dvh - 224px); min-height:0; } }
-.launcher[hidden] { display:none; }
 
 .taskProgress { margin: 12px 0; padding-block: 10px; font-size: 0.875rem; }
 .taskProgress summary { cursor: pointer; font-weight: 600; padding-block: 8px; }

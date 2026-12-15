@@ -19,7 +19,7 @@ import { MediaReviewWorkspace } from './MediaReviewWorkspace';
 import { MediaAnalysisQueue, MEDIA_AI_JOB_CREATED_EVENT, type MediaAnalysisJob } from './MediaAnalysisQueue';
 import { mediaBatchLabel } from './mediaBatchLabel';
 import {OperationsEventHistory} from '@/features/operations/OperationsEventHistory';
-import { MEDIA_ASSISTANT_OPEN_EVENT, MEDIA_BATCH_SELECTED_EVENT, MEDIA_BATCH_SELECTION_KEY, MEDIA_BATCH_UPDATED_EVENT, type LocalAiStatus, type MediaAttachment, type MediaBatch, type MediaBatchDetail } from './mediaAssistantTypes';
+import { MEDIA_BATCH_SELECTED_EVENT, MEDIA_BATCH_SELECTION_KEY, MEDIA_BATCH_UPDATED_EVENT, type LocalAiStatus, type MediaAttachment, type MediaBatch, type MediaBatchDetail } from './mediaAssistantTypes';
 
 const batchEndpoint = endpoints.songThanh.mediaBatches;
 
@@ -364,7 +364,6 @@ export function MediaAssistantPage() {
       <h1 id="media-assistant-title" className="text-xl font-semibold text-text sm:text-2xl">Ảnh &amp; tài liệu</h1>
       <div className="flex flex-wrap gap-2">
         {detail && <button type="button" disabled={busy} onClick={startNewBatch} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-50">Lượt mới</button>}
-        {canUseAi&&<button type="button" data-media-assistant-trigger onClick={() => window.dispatchEvent(new CustomEvent(MEDIA_ASSISTANT_OPEN_EVENT, { detail: detail?.batch.id }))} className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold text-primary">Hỏi NIA</button>}
       </div>
     </header>
     {Boolean(error)&&!(detail&&hasFiles&&view==='files') && <ErrorMessagePanel error={error} compact revealOnMount={false} />}

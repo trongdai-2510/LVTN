@@ -695,7 +695,7 @@ function ProductBusinessDetailContent({
               ) : null}
             </div>
 
-              <div className="border-t border-border bg-panel px-5 py-4 shadow-[0_-8px_18px_rgb(15_23_42_/_0.04)] md:sticky md:bottom-0 md:z-10">
+              <div data-page-actions className="border-t border-border bg-panel px-5 py-4 shadow-[0_-8px_18px_rgb(15_23_42_/_0.04)] md:sticky md:bottom-0 md:z-10">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-muted-foreground">
                     {!canSave ? 'Biểu mẫu đang ở chế độ chỉ đọc.' : null}

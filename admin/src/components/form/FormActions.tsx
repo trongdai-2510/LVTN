@@ -22,7 +22,7 @@ export function FormActions({
   onRestore?: () => void;
 }) {
   return (
-    <div className="sticky bottom-0 z-10 border-t border-border bg-panel px-5 py-3 shadow-[0_-8px_18px_rgb(15_23_42_/_0.04)]">
+    <div data-page-actions className="sticky bottom-0 z-10 border-t border-border bg-panel px-5 py-3 shadow-[0_-8px_18px_rgb(15_23_42_/_0.04)]">
       <div className="flex flex-col gap-2">
         {feedback}
         <div className="flex flex-wrap items-center justify-between gap-3">

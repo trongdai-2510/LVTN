@@ -11,7 +11,6 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { useAuthState } from '@/features/auth/useAuthState';
-import {AssistantMascot} from '@/features/mediaAssistant/AssistantMascot';
 import {DashboardReports} from './DashboardReports';
 import {DashboardPriority} from './DashboardPriority';
 import { extractItems, extractPagination } from '@/features/shared/extract';
@@ -178,7 +177,6 @@ export default function DashboardPage() {
         {hasWorkAccess && <button type="button" aria-pressed={view === 'reports'} onClick={() => setView('reports')}>Báo cáo chi tiết</button>}
       </div>{lastUpdated && <span className={styles.updatedTime}>Cập nhật {formatTime(lastUpdated)}</span>}</div>
         <div className={styles.pageActions}>
-          {permissions.includes('ai.use') && <Button type="button" variant="secondary" onClick={() => window.dispatchEvent(new Event('song-thanh-media-assistant-open'))}><AssistantMascot state="idle" size={28} paused/>Hỏi NIA</Button>}
           <Button type="button" variant="ghost" aria-label="Làm mới" onClick={() => { setPriorityRefresh((value) => value + 1); void Promise.all([loadAnalytics(), loadOperations()]); }} disabled={loading}><RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} /><span className={styles.refreshLabel}>Làm mới</span></Button>
         </div>
       </header>

@@ -193,6 +193,6 @@ test('a clear overview shows an honest empty state without large empty panels', 
   await expect(page.getByRole('heading', { name: 'Yêu cầu cần theo dõi' })).toHaveCount(0);
 });
 
-test('overview opens NIA from its header without a floating robot covering report values and restores focus',async({page})=>{
- const f=await dashboardFixture(page);await page.goto('/admin/dashboard');await page.getByRole('button',{name:'Báo cáo chi tiết',exact:true}).click();await expect(page.getByRole('button',{name:'Mở NIA',exact:true})).toHaveCount(0);const trigger=page.getByRole('button',{name:'Hỏi NIA',exact:true});await trigger.click();const dialog=page.getByRole('dialog',{name:'NIA hỗ trợ nhanh'});await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'Đóng NIA',exact:true}).click();await expect(trigger).toBeFocused();expect(f.writes).toEqual([]);
+test('overview uses the shared floating NIA launcher in both report modes and restores focus',async({page})=>{
+ const f=await dashboardFixture(page);await page.goto('/admin/dashboard');const trigger=page.getByRole('button',{name:'Mở NIA',exact:true});await expect(trigger).toHaveCount(1);await expect(trigger).toBeInViewport();await expect(page.getByRole('button',{name:'Hỏi NIA',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'Báo cáo chi tiết',exact:true}).click();await expect(trigger).toHaveCount(1);await trigger.click();const dialog=page.getByRole('dialog',{name:'NIA hỗ trợ nhanh'});await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'Đóng NIA',exact:true}).click();await expect(trigger).toBeFocused();expect(f.writes).toEqual([]);
 });

@@ -30,6 +30,7 @@ export function AdminShell({
         <Topbar user={state.user} permissions={state.permissions} hydrated={state.hydrated} />
         <main
           id="admin-main-content"
+          data-nia-enabled={state.permissions.includes('ai.use')||undefined}
           tabIndex={-1}
           className="min-h-[calc(100dvh-var(--topbar-height))] px-4 py-5 pb-[calc(env(safe-area-inset-bottom)+88px)] focus:outline-none lg:px-6 xl:px-8"
         >

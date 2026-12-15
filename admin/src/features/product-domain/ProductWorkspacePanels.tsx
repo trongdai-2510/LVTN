@@ -124,7 +124,7 @@ export function VariantCreatePanel({
         </VariantModalSection>
       </div>
 
-      <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-border bg-panel/95 px-5 py-3 shadow-[0_-10px_28px_rgba(15,23,42,0.06)] backdrop-blur">
+      <div data-page-actions className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-border bg-panel/95 px-5 py-3 shadow-[0_-10px_28px_rgba(15,23,42,0.06)] backdrop-blur">
         <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
           Hủy
         </Button>
@@ -440,7 +440,7 @@ export function VariantEditorPanel({
         <TechnicalFactsPanel variantId={variantId} refreshKey={JSON.stringify([variant.updated_at, attributes])} />
       </div>
 
-      <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-border bg-panel/95 px-5 py-3 shadow-[0_-10px_28px_rgba(15,23,42,0.06)] backdrop-blur">
+      <div data-page-actions className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-border bg-panel/95 px-5 py-3 shadow-[0_-10px_28px_rgba(15,23,42,0.06)] backdrop-blur">
         {canArchive ? (
           <Button
             type="button"

@@ -44,7 +44,7 @@ for (const width of [1440, 320]) {
     await expect(page.getByRole('heading', { name: 'Kéo ảnh hoặc PDF vào đây' })).toBeVisible();
     await expect(page.getByLabel('Chọn ảnh hoặc PDF', { exact: true })).toBeAttached();
     await expect(page.getByRole('button', { name: 'Chọn tệp' })).toBeVisible();
-    await page.getByRole('button', { name: 'Hỏi NIA', exact: true }).click();
+    await page.getByRole('button', { name: 'Mở NIA', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'NIA hỗ trợ nhanh' });
     await dialog.getByRole('button', { name: 'Trao đổi', exact: true }).click();
     await expect(dialog.getByLabel('Nội dung cần hỗ trợ')).toBeVisible();

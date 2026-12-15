@@ -139,7 +139,7 @@ test('NIA quote evidence links/selects the parent request ID instead of a line i
 test('NIA mobile launcher: keyboard close restores focus, shared history and no horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/admin/dashboard');
-  const launcher = page.getByRole('button', { name: 'Hỏi NIA', exact: true });
+  const launcher = page.getByRole('button', { name: 'Mở NIA', exact: true });
   await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'NIA hỗ trợ nhanh' });
   await expect(dialog).toBeVisible();
