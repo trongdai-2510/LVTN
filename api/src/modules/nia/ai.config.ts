@@ -31,7 +31,7 @@ export function parseAiConfig(env: NodeJS.ProcessEnv): AiConfig {
   }
   return {
     provider, liveEnabled: env.AI_LIVE_REQUESTS_ENABLED !== 'false',
-    apiKey: (env.OPENAI_API_KEY ?? '').trim(), model: (env.OPENAI_MODEL ?? 'gemini-3.8-flash').trim(),
+    apiKey: (env.OPENAI_API_KEY ?? '').trim(), model: (env.OPENAI_MODEL ?? 'gpt-5.6-luna').trim(),
     baseUrl: `${base.origin}/v1`,
     timeoutMs: aiInteger(env, 'AI_TIMEOUT_MS', 120_000, 1000, 120_000),
     maxOutputTokens: aiInteger(env, 'AI_MAX_OUTPUT_TOKENS', 4000, 64, 8000),

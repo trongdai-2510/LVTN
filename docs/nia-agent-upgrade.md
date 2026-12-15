@@ -1,6 +1,6 @@
 # Vận hành NIA
 
-NIA dùng API tương thích OpenAI Responses qua APIVN. API key và model chỉ được cấu hình ở backend trong `api/.env`. `AI_PROVIDER=openai` là provider vận hành; đặt `AI_LIVE_REQUESTS_ENABLED=false` để tạm dừng gọi AI. Không có provider dự phòng hoặc lời gọi kiểm tra kết nối tự động lúc khởi động.
+NIA dùng API tương thích OpenAI Responses qua APIVN, mặc định `gpt-5.6-luna` đã được kiểm tra gọi công cụ và đọc kết quả. API key và model chỉ được cấu hình ở backend trong `api/.env`. `AI_PROVIDER=openai` là provider vận hành; đặt `AI_LIVE_REQUESTS_ENABLED=false` để tạm dừng gọi AI. Không có provider dự phòng hoặc lời gọi kiểm tra kết nối tự động lúc khởi động.
 
 ## Nhiệm vụ và thay đổi dữ liệu
 
@@ -31,12 +31,13 @@ Thay đổi sản phẩm cũ có thể được đối chiếu ngay tại trang 
 Các giá trị mặc định nằm trong [api/.env.example](../api/.env.example):
 
 - Lượt nhanh: 6 vòng, 12 công cụ, 20.000 token, 60 giây. Đầu ra mỗi lời gọi tối đa 4.000 token, gồm cả phần suy luận của model; phản hồi bị cắt được báo riêng và không thực thi phần chưa hoàn chỉnh.
-- Nhiệm vụ nhiều bước: 16 vòng, 48 công cụ, 250.000 token, 600 giây mỗi lượt xử lý. Người dùng chủ động tiếp tục sẽ có thêm một lượt với giới hạn tương ứng, giữ tiến độ và ledger tích lũy. Mỗi lời gọi nhà cung cấp chờ tối đa 120 giây; không tự gửi lại lời gọi có phí.
+- Nhiệm vụ nhiều bước: 16 vòng, 48 công cụ, 250.000 token, 600 giây mỗi lượt xử lý. Người dùng chủ động tiếp tục sẽ có thêm một lượt với giới hạn tương ứng, giữ tiến độ và ledger tích lũy. Mỗi lời gọi nhà cung cấp chờ tối đa 120 giây.
 - Tài khoản/ngày: 2.000.000 token; hệ thống/ngày: 5.000.000; hệ thống/tháng: 50.000.000. Mặc định tối đa 3 lời gọi đồng thời. Các biến môi trường được ưu tiên nếu đã cấu hình.
 - Usage lấy từ nhà cung cấp. Khi chưa rõ usage do lỗi, phần dự trữ vẫn được tính vào hạn mức.
+- Mỗi lượt xử lý tự thử lại tối đa một lần nếu phản hồi sai định dạng hoặc lỗi kết nối API tạm thời. Chỉ gửi lại bước sinh phản hồi với cùng ngữ cảnh; mỗi lời gọi được ghi riêng vào ledger và vẫn chịu hạn mức. Không thực hiện lại nghiệp vụ đã lưu, không tự đổi model, không thử lại lỗi quyền, hủy, giới hạn đầu ra hoặc giới hạn dịch vụ. Lỗi còn tiếp diễn giữ checkpoint để tiếp tục.
 - `AI_VISION_ENABLED=false` mặc định. Chỉ bật khi model đã được kiểm chứng hỗ trợ ảnh. PDF có thể trích xuất văn bản cục bộ trước khi phân tích.
 
-Sau khi thay cấu hình, khởi động lại backend. Launcher trong `scripts/dev` giữ nguyên cấu hình môi trường và không ghi đè khóa hoặc model.
+Sau khi thay cấu hình, khởi động lại backend. Với bản cài đã đặt `OPENAI_MODEL=gemini-3.8-flash`, sửa thành `OPENAI_MODEL=gpt-5.6-luna`; biến môi trường đã đặt sẽ ưu tiên hơn mặc định trong mã. Launcher trong `scripts/dev` giữ nguyên cấu hình môi trường và không ghi đè khóa hoặc model.
 
 ## Migration và kiểm thử
 
@@ -50,11 +51,13 @@ Nghiệm thu ngày 13/12/2026 đạt 766 unit backend, 38 tích hợp NIA, 8 ngh
 
 Ngày 14/12/2026: bộ kiểm tra tập trung và hồi quy đạt 459 ca, gồm phân quyền hiện tại, ngữ cảnh công việc sau khi thu hồi quyền, chống thực hiện trùng, tiếp tục sau giới hạn vòng, nguồn sau khi tự cập nhật, chặn gán nhầm mã media và giải quyết thay đổi sản phẩm cũ. Kiểm tra giao diện Tổng quan/NIA/sản phẩm/báo cáo đạt 57 ca; 5 ca unit hướng dẫn hoàn thiện sản phẩm đạt. Các bộ con không cộng vào tổng hồi quy backend.
 
-Ngày 15/12/2026: 490 kiểm tra backend tập trung đạt, gồm lưu/xuất bản sản phẩm không có biến thể, giữ nguồn thông số, chặn ghi đè phiên bản cũ, quy trình duyệt, ảnh trùng và phạm vi xử lý toàn bộ công việc. Kiểm tra giá riêng đạt 2 ca; 8 unit quản trị, 12 E2E giao diện sản phẩm, 1 E2E giải thích kết quả xử lý ảnh và 14 E2E trên backend/DB QA thật đạt. E2E xác nhận sản phẩm không có biến thể lưu, tải lại và xuất bản mã/thông số riêng; cập nhật 15 model qua duyệt vẫn hoạt động. API/Admin/public typecheck thành công.
+Ngày 15/12/2026: 491 kiểm tra backend tập trung đạt, gồm lưu/xuất bản sản phẩm không có biến thể, giữ nguồn thông số, chặn ghi đè phiên bản cũ, quy trình duyệt, ảnh trùng, phạm vi xử lý toàn bộ công việc và tự phục hồi phản hồi API mà không lặp thay đổi đã lưu. Kiểm tra giá riêng đạt 2 ca; 8 unit quản trị, 12 E2E giao diện sản phẩm, 1 E2E giải thích kết quả xử lý ảnh và 14 E2E trên backend/DB QA thật đạt. E2E xác nhận sản phẩm không có biến thể lưu, tải lại và xuất bản mã/thông số riêng; cập nhật 15 model qua duyệt vẫn hoạt động. API/Admin/public typecheck và API build thành công.
 
 Thử đúng câu “làm hết công việc còn lại ở Tổng quan” qua APIVN trên tài khoản Super Admin thật: xử lý 333 tệp đủ căn cứ của đợt 13/11/2026. Kiểm tra lại từng kết quả lưu xác nhận cả 333 dùng ảnh đã có, SHA-256 và model khớp, không thêm ảnh trùng. Đợt này còn 18 tệp thiếu mã; đợt 12/11/2026 còn 16 tệp thiếu mã. Hàng chờ bản sửa sản phẩm vẫn bằng 0. Hai công việc media còn mở; không đánh dấu hoàn tất khi chưa xác định đúng mã cho 34 tệp này.
 
-Kiểm tra sau đó ghi nhận kết nối/model APIVN hiện tại có lúc chỉ trả văn bản dù được yêu cầu gọi hàm; kiểm tra tối thiểu riêng qua Responses, Chat Completions và Gemini gốc đều không nhận được lời gọi hàm. Chưa nghiệm thu độ ổn định của trợ lý với kết nối này. Cần khôi phục khả năng gọi công cụ ở dịch vụ/model; không tự chuyển model hoặc gửi lại lời gọi có phí trong vận hành.
+Kiểm tra sau đó ghi nhận đường `gemini-3.8-flash` của APIVN có lúc chỉ trả văn bản dù được yêu cầu gọi hàm; kiểm tra tối thiểu riêng qua Responses, Chat Completions và Gemini gốc đều không nhận được lời gọi hàm. Đã chuyển cấu hình vận hành sang `gpt-5.6-luna` trên cùng APIVN và cùng khóa, sau khi xác nhận model này gọi hàm và đọc đúng kết quả trả về. Không cần thêm bộ chuyển đổi API hoặc tự chuyển model khi lỗi.
+
+Kiểm tra thật với model mới: câu “làm hết công việc còn lại ở Tổng quan” đọc hai đợt ảnh, chạy đối chiếu, báo đúng 16 + 18 tệp thiếu mã và hỏi một tên tệp cụ thể; không lỗi gọi công cụ, không ghi nhận hai đợt đã hoàn tất. Hội thoại cũ bị kẹt tiếp tục được từ checkpoint và giữ phần đã làm. Trên DB QA biệt lập, NIA nhận câu giao việc tự nhiên, chuẩn bị rồi thực hiện lưu đúng một ghi chú nội bộ, trả lời đúng nội dung đã lưu; toàn bộ dữ liệu thử được rollback sau kiểm tra. Kiểm thử hồi phục giả lập lỗi API sau bước đã lưu xác nhận việc thử lại không tạo ghi chú thứ hai. Kết quả này xác nhận chu trình đọc–gọi công cụ–lưu–kiểm tra lại, không phải cam kết nhà cung cấp luôn sẵn sàng.
 
 Đã công bố lại thành công bản sửa ảnh `01_SCUE.webp` được xác nhận trước đó; kiểm tra dữ liệu lưu có đúng một liên kết ảnh SCUE2 và một file usage còn hiệu lực. Lỗi thư viện cũ thiếu file usage được sửa tại repository dùng chung.
 

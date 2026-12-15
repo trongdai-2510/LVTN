@@ -6,7 +6,7 @@ import { AiGateway } from './ai.provider';
 import { NiaActions } from './nia.actions';
 import { collectRecordIds, fingerprint, minimize, NiaPolicy, requirePermissions, uuid } from './nia.policy';
 import { discoverTool, domainForTool, parsePlan, planTool, taskLimits, toolDomains, type NiaPlan, type ToolDomain } from './nia.runtime';
-import type { AiCall } from './ai.provider';
+import type { AiCall, AiResponse } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
 import {workSources} from '../operations/operationsRules';
 import {isWholeWorkRequest,workCoverageGaps,workMissingInformation} from './nia.work-coverage';
@@ -193,6 +193,7 @@ export class NiaService implements OnModuleDestroy {
     let plan = flow.plan;
     let memoryIds=cp.memory_ids ?? [];
     let recoverableErrors = 0;
+    let providerRetries = 0;
     let completionReviewed=false;
     let coverageReviews=0;
     let previousCoverage='';
@@ -287,8 +288,17 @@ export class NiaService implements OnModuleDestroy {
           const remaining = tokenCap-usage.input_tokens-usage.output_tokens;
           const callSignal=AbortSignal.any([signal,AbortSignal.timeout(Math.max(1,limits.durationMs-(Date.now()-startedAt)))]);
           const requireToolCall=['dashboard','operations'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)&&workCoverageGaps(evidence).length>0;
-          const response = await this.ai.respond({input,tools:catalog,signal:callSignal,actorId,workflowId:flow.id,requireToolCall,remainingTokens:remaining,maxOutputTokens:Math.min(4000,remaining),
-            currentUser:{display_name:actor.display_name,roles:actor.roles,can_review_publication:actor.roles.includes('super_admin')}});
+          let response:AiResponse;
+          try{
+            response = await this.ai.respond({input,tools:catalog,signal:callSignal,actorId,workflowId:flow.id,requireToolCall,remainingTokens:remaining,maxOutputTokens:Math.min(4000,remaining),
+              currentUser:{display_name:actor.display_name,roles:actor.roles,can_review_publication:actor.roles.includes('super_admin')}});
+          }catch(error){
+            if(!callSignal.aborted&&providerRetries===0&&['AI_MALFORMED','AI_API_ERROR'].includes(this.code(error))){
+              // Retry only model generation; each attempt is separately metered before any business action.
+              providerRetries++;rounds++;apiCalls++;await checkpoint();continue;
+            }
+            throw error;
+          }
           rounds++; apiCalls++;
           usage.input_tokens += response.usage.input_tokens; usage.output_tokens += response.usage.output_tokens;
           // Persist charged tokens even if parsing/next tool/verification subsequently fails.
@@ -433,7 +443,7 @@ export class NiaService implements OnModuleDestroy {
       throw aiError('NIA_TOOL_LIMIT','Nhiệm vụ đã đạt số vòng cho phép.');
     } catch(error) {
       const code = abort.signal.aborted?'AI_CANCELLED':signal.aborted?'AI_TIMEOUT':this.code(error);
-      const paused = this.active.get(flow.id)?.pause || ['NIA_TOOL_LIMIT','NIA_BUDGET_EXCEEDED','AI_TIMEOUT','AI_MALFORMED','AI_OUTPUT_LIMIT','AI_TOOL_CALL_MISSING','NIA_WORK_REMAINING'].includes(code);
+      const paused = this.active.get(flow.id)?.pause || ['NIA_TOOL_LIMIT','NIA_BUDGET_EXCEEDED','AI_TIMEOUT','AI_API_ERROR','AI_MALFORMED','AI_OUTPUT_LIMIT','AI_TOOL_CALL_MISSING','NIA_WORK_REMAINING'].includes(code);
       await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status:paused?'paused':abort.signal.aborted?'cancelled':'failed',error_code:code,usage,finished_at:this.connection.db.fn.now()});
     } finally { if(this.active.get(flow.id)?.abort===abort)this.active.delete(flow.id); }
     return {workflow_id:flow.id,status:(await this.connection.db('nia_workflow').where({id:flow.id}).first('status')).status,replayed:false};

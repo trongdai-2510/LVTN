@@ -75,11 +75,35 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
 
     await suite.test('an unreadable provider reply pauses and resumes the saved task without repeating its question',async()=>{
       for(const errorCode of ['AI_MALFORMED','AI_OUTPUT_LIMIT']){
-      const id=await conversation(),question='Kiểm tra công việc còn lại';script([()=>{throw aiError(errorCode,'Unreadable provider reply');}]);
+      const id=await conversation(),question='Kiểm tra công việc còn lại';const fault=()=>{throw aiError(errorCode,'Unreadable provider reply');};script(errorCode==='AI_MALFORMED'?[fault,fault]:[fault]);
       const sent=await service.send(id,actor,question,randomUUID(),{resource:'quote',id:quote});assert.equal(sent.status,'paused');
       assert.equal((await service.detail(id,actor)).workflows[0].resumable,true);
       script([request=>{assert.equal(request.input.filter(value=>{const item=value as {role?:string;content?:unknown};return item.role==='user'&&item.content===question;}).length,1);return finish(request);}]);
       assert.equal((await service.resume(sent.workflow_id,actor)).status,'completed');
+      }
+    });
+    await suite.test('one transient provider failure retries the same question once without repeating a committed note',async()=>{
+      class Rollback extends Error{}
+      for(const code of ['AI_MALFORMED','AI_API_ERROR']){
+        await assert.rejects(db.transaction(async trx=>{
+        Object.defineProperty(connection,'db',{configurable:true,value:trx});
+        try{
+        const id=await conversation(),question=`Thêm ghi chú nội bộ: thử lại dịch vụ ${code}`;
+        const before=Number((await trx('quote_internal_note').where({quote_id:quote}).count('* as count').first())!.count);
+        script([call('prepare_action',{resource:'quote',target_id:quote,operation:'note',value:question}),request=>{
+          const output=request.input.filter(value=>(value as {type?:string}).type==='function_call_output').map(value=>JSON.parse((value as {output:string}).output)).find(value=>value.tool_name==='prepare_action');
+          assert.ok(output?.data.proposal_id);return call('action_apply',{id:output.data.proposal_id,request_quote:question});
+        },()=>{throw aiError(code,'Transient provider failure');},request=>{
+          assert.equal(request.input.filter(value=>(value as {role?:string;content?:unknown}).role==='user'&&(value as {content?:unknown}).content===question).length,1);
+          return finish(request,'Đã lưu đúng một ghi chú.');
+        }]);
+        const sent=await service.send(id,actor,question,randomUUID(),{resource:'quote',id:quote},'extended');assert.equal(sent.status,'completed',String((await trx('nia_workflow').where({id:sent.workflow_id}).first()).error_code));
+        assert.equal(Number((await trx('quote_internal_note').where({quote_id:quote}).count('* as count').first())!.count),before+1);
+        assert.equal(Number((await trx('nia_tool_execution').where({workflow_id:sent.workflow_id,tool_name:'action_apply',status:'completed'}).count('* as count').first())!.count),1);
+        assert.equal((await trx('nia_workflow').where({id:sent.workflow_id}).first()).checkpoint.api_calls,4);
+        }finally{Reflect.deleteProperty(connection,'db');}
+        throw new Rollback();
+        }),Rollback);
       }
     });
     await suite.test('whole-work completion reads both batches instead of treating one blocked batch as the entire queue',async()=>{
@@ -403,6 +427,7 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
   } finally {
     gateway.respond = originalRespond; tools.execute = originalExecute; restoreEnvironment();
     service.onModuleDestroy();
+    try{
     await db('nia_memory').whereIn('owner_id', [actor, other]).delete();
     await db('nia_ai_call').whereIn('actor_id', [actor, other]).delete();
     await db('nia_conversation').whereIn('owner_id', [actor, other]).delete();
@@ -412,6 +437,6 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
     await db('admin_role_permission').where({ admin_role_id: role }).delete();
     await db('admin_user').whereIn('id', [actor, other]).delete();
     await db('admin_role').where({ id: role }).delete();
-    await app.close();
+    }finally{await app.close();}
   }
 });

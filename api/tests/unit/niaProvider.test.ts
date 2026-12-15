@@ -22,7 +22,7 @@ test('a single JSON markdown wrapper from the relay is normalized while its cont
 
 test('APIVN connection defaults use real API and normalize a backend-only OpenAI-compatible base URL',()=>{
   const config=parseAiConfig({});assert.equal(config.provider,'openai');assert.equal(config.liveEnabled,true);
-  assert.equal(Reflect.get(config,'baseUrl'),'https://apivn.vn/v1');assert.equal(config.model,'gemini-3.8-flash');
+  assert.equal(Reflect.get(config,'baseUrl'),'https://apivn.vn/v1');assert.equal(config.model,'gpt-5.6-luna');
   assert.equal(Reflect.get(parseAiConfig({OPENAI_BASE_URL:'https://apivn.vn/v1/'}),'baseUrl'),'https://apivn.vn/v1');
   for(const base of ['http://apivn.vn/v1','https://secret@apivn.vn/v1','https://apivn.vn/v1?key=secret','https://apivn.vn/v1#secret','https://apivn.vn/v1/responses','not-a-url'])assert.throws(()=>parseAiConfig({OPENAI_BASE_URL:base}),{code:'AI_CONFIG_INVALID'});
 });
