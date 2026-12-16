@@ -14,6 +14,8 @@ import { cn } from '@/lib/cn';
 import { type PageContentTemplate } from './pageContentTemplates';
 import { type FormErrors, type RecordMap } from './pageEditorShared';
 import { getTemplateZones } from './pageEditorHelpers';
+import {PageUrlField} from './PageUrlField';
+import {pageTitleSlug} from '../../../../../shared/pageContentUrl.cjs';
 
 export type EditorLayoutProps = {
   template: PageContentTemplate;
@@ -42,6 +44,9 @@ export function BasicContentCard({
   form,
   fieldErrors,
   readOnly,
+  record,
+  publicUrl,
+  isCreate,
   onFieldChange
 }: EditorLayoutProps) {
   return (
@@ -66,23 +71,7 @@ export function BasicContentCard({
             onChange={(event) => onFieldChange('title', event.target.value)}
           />
         </Field>
-        <Field label="Đường dẫn trên website" htmlFor="page-content-slug" error={fieldErrors.slug}>
-          <div className={cn('flex items-stretch overflow-hidden rounded-sm border bg-panel', fieldErrors.slug ? 'border-red-300' : 'border-border')}>
-            <span className="border-r border-border bg-muted px-2 py-2 font-mono text-xs text-muted-foreground">
-              {template.mode === 'news' ? '/tin-tuc/' : '/'}
-            </span>
-            <input
-              id="page-content-slug"
-              aria-label="Đường dẫn trên website"
-              maxLength={255}
-              className="h-11 min-w-0 flex-1 bg-panel px-2 text-sm text-text outline-none md:h-10"
-              placeholder={template.slug || 'duong-dan-trang'}
-              value={form.slug ?? ''}
-              readOnly={readOnly || template.group === 'system'}
-              onChange={(event) => onFieldChange('slug', event.target.value)}
-            />
-          </div>
-        </Field>
+        <PageUrlField value={form.slug??''} publicUrl={publicUrl} contentType={form.content_type||'page'} locked={template.group==='system'} readOnly={readOnly} recordId={typeof record.id==='string'?record.id:undefined} error={fieldErrors.slug} onChange={value=>onFieldChange('slug',value)} onUseTitle={()=>{if(isCreate){onFieldChange('slug','');onFieldChange('title',form.title??'');}else onFieldChange('slug',pageTitleSlug(form.title));}}/>
         <Field label="Mô tả ngắn" error={fieldErrors.excerpt}>
           <Textarea
             id="page-content-excerpt"

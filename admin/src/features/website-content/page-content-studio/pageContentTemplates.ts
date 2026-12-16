@@ -1,5 +1,6 @@
 'use client';
 import { WEBSITE_PAGES, websitePagePath } from '../../../../../shared/websitePages.cjs';
+import {pageContentUrl} from '../../../../../shared/pageContentUrl.cjs';
 
 export type PageContentMode =
   | 'about'
@@ -795,7 +796,8 @@ export function getTemplateBlocks(template: PageContentTemplate) {
 }
 
 export function buildPublicPath(form: Record<string, string>) {
-  const slug = form.slug?.trim();
+  const parsed=pageContentUrl(form.slug,form.content_type);
+  const slug = parsed.error?'':parsed.slug;
   if (!slug) return '';
   if ((form.content_type || 'page') === 'news') return `/tin-tuc/${slug}`;
   return websitePagePath(slug);

@@ -216,6 +216,26 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
         }finally{Reflect.deleteProperty(connection,'db');}
       }),Rollback);
     });
+    await suite.test('NIA creates one CMS draft with the saved URL and repeated tool calls cannot create a second page',async()=>{
+      class Rollback extends Error{}
+      await assert.rejects(db.transaction(async trx=>{
+        Object.defineProperty(connection,'db',{configurable:true,value:trx});
+        try{
+          const admin=await trx('admin_user as u').join('admin_user_role as ur','ur.admin_user_id','u.id').join('admin_role as r','r.id','ur.admin_role_id').where({'r.code':'super_admin','u.status':'active'}).whereNull('u.deleted_at').first('u.id');assert.ok(admin);
+          const chat=await service.create(admin.id,'QA create page'),slug=`qa-nia-page-${randomUUID()}`,question='Tạo trang nháp để kiểm tra đường dẫn, không xuất bản.';
+          const args={title:'QA page created by NIA',slug:`https://songthanh.vn/${slug}?from=test`,excerpt:'Bản nháp kiểm tra',content_html:'<p>Nội dung bản nháp.</p><script>alert(1)</script>',request_quote:question};
+          script([discover('content'),call('content_create_draft',args),call('content_create_draft',args),request=>finish(request,'Đã tạo bản nháp và lưu đường dẫn.')]);
+          const sent=await service.send(chat.id,admin.id,question,randomUUID(),{resource:'content'},'extended');assert.equal(sent.status,'completed',String((await trx('nia_workflow').where({id:sent.workflow_id}).first()).error_code));
+          const rows=await trx('page_content').where({slug});assert.equal(rows.length,1);assert.equal(rows[0].review_status,'draft');assert.equal(rows[0].publish_status,'unpublished');assert.doesNotMatch(rows[0].content_html,/script|alert\(/);
+          const receipt=await trx('nia_action_proposal').where({conversation_id:chat.id,status:'completed'}).first();assert.equal(receipt.result.page_content_id,rows[0].id);assert.equal(receipt.result.public_path,`/${slug}`);
+          script([discover('content'),call('content_create_draft',args),request=>({...finish(request,'Đường dẫn đã được dùng. Bạn chọn đường dẫn khác?'),result:{...finish(request).result!,kind:'insufficient',answer:'Đường dẫn đã được dùng. Bạn chọn đường dẫn khác?'}})]);
+          const conflict=await service.send(chat.id,admin.id,question,randomUUID(),{resource:'content'},'extended');assert.equal(conflict.status,'partial');assert.equal((await trx('page_content').where({slug})).length,1);
+          const forbiddenChat=await service.create(actor,'QA cannot create page');script([discover('content'),call('content_create_draft',args)]);
+          const forbidden=await service.send(forbiddenChat.id,actor,question,randomUUID(),{resource:'content'},'extended');assert.equal(forbidden.status,'failed');assert.equal((await trx('nia_workflow').where({id:forbidden.workflow_id}).first()).error_code,'AUTH_FORBIDDEN');assert.equal((await trx('page_content').where({slug})).length,1);
+          throw new Rollback();
+        }finally{Reflect.deleteProperty(connection,'db');}
+      }),Rollback);
+    });
     await suite.test('an in-app file answer saves its chosen target once, refreshes the remaining file and replays a lost response safely',async()=>{
       class Rollback extends Error{}
       await assert.rejects(db.transaction(async trx=>{

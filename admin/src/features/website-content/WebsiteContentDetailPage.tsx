@@ -38,6 +38,7 @@ import { cn } from '@/lib/cn';
 import { type FileUsageGroup } from '@/lib/file-workflow';
 import { formatDate, formatValue } from '@/lib/formatters';
 import { scrollToFirstError } from '@/lib/form-focus';
+import {pageContentUrl} from '../../../../shared/pageContentUrl.cjs';
 import type { AdminErrorContext } from '@/lib/admin-error-messages';
 import {
   RecordMap,
@@ -98,6 +99,7 @@ export function WebsiteContentDetailPage({
   const [loading, setLoading] = useState(!isCreate);
   const [saving, setSaving] = useState(false);
   const mutationInFlightRef = useRef(false);
+  const slugEdited=useRef(false);
   const [error, setError] = useState<unknown>(null);
   const [errorContext, setErrorContext] = useState<'module-load' | 'module-save' | 'module-action'>('module-load');
   const [resultDialog, setResultDialog] = useState<ActionResultDialogState | null>(null);
@@ -127,6 +129,7 @@ export function WebsiteContentDetailPage({
         kind === 'page-content' ? findPageContentTemplate(initialTemplateId) : null;
       const baseForm = defaultContentForm(kind, fields);
       const nextForm = template ? { ...baseForm, ...buildTemplatePatch(template) } : baseForm;
+      slugEdited.current=template?.group==='system';
       setRecord({});
       setForm(nextForm);
       setBaselineForm(nextForm);
@@ -165,7 +168,9 @@ export function WebsiteContentDetailPage({
   async function save(event: FormEvent, formOverride?: Record<string, string>) {
     event.preventDefault();
     if (!canSave || mutationInFlightRef.current) return;
-    const nextForm = formOverride ?? form;
+    const submitted=formOverride??form;
+    const parsed=kind==='page-content'?pageContentUrl(submitted.slug,submitted.content_type):null;
+    const nextForm=parsed?.slug&&!parsed.error?{...submitted,slug:parsed.slug}:submitted;
     const nextFieldErrors = validateContentForm(
       kind,
       nextForm,
@@ -326,9 +331,10 @@ export function WebsiteContentDetailPage({
   }
 
   function updateField(key: string, value: string) {
+    if(key==='slug')slugEdited.current=Boolean(value.trim());
     setForm((current) => {
       const next = { ...current, [key]: value };
-      if (key === 'title' && isCreate && kind === 'page-content' && !current.slug?.trim()) {
+      if (key === 'title' && isCreate && kind === 'page-content' && !slugEdited.current) {
         next.slug = toSlug(value);
       }
       return next;

@@ -33,6 +33,7 @@ import { PageContentService } from '../page-content/page-content.service';
 import { PageContentRepository } from '../page-content/page-content.repository';
 import {ProductRevisionService} from '../product-group/productRevision.service';
 import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
+import {pageContentUrl,pageTitleSlug} from '../../../../shared/pageContentUrl.cjs';
 export interface MediaLink { batch_id: string; product_group_id: string; product_variant_id: string | null; kind: 'image' | 'document' }
 export interface ImportAction { decision?: string; note?: string; preview_id?: string; expected_version?: number; selected_keys?: string[] }
 export interface ActionSpec {
@@ -97,6 +98,31 @@ export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permission
 @Injectable()
 export class NiaActions {
   constructor(private readonly connection: KnexService, private readonly policy: NiaPolicy) {}
+
+  async createPageDraft(args:Record<string,unknown>,actorId:string,conversationId:string,key:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
+    return this.connection.db.transaction(async trx=>{
+      guard.signal.throwIfAborted();
+      const flow=await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('question');
+      if(!flow)throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
+      if(typeof args.request_quote!=='string'||args.request_quote.length<3||args.request_quote.length>500||!flow.question.includes(args.request_quote))throw aiError('NIA_ACTION_INVALID','Chỉ tạo trang theo yêu cầu hiện tại của người dùng.',400);
+      if(Object.keys(args).some(name=>!['title','slug','excerpt','content_html','request_quote'].includes(name))||typeof args.title!=='string'||!args.title.trim()||args.title.length>255||typeof args.slug!=='string'||typeof args.excerpt!=='string'||args.excerpt.length>2000||typeof args.content_html!=='string'||args.content_html.length>12000)throw aiError('VALIDATION_ERROR','Cần tên trang, đường dẫn và nội dung bản nháp hợp lệ.',400);
+      const actor=await this.policy.actor(actorId,trx),required=['ai.use','page_content.read','page_content.create'];requirePermissions(actor,required);
+      await this.conversation(trx,conversationId,actorId);
+      const {request_quote,...requested}=args,signature=fingerprint(requested);
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))',[`nia-page:${actorId}:${uuid(key)}`]);
+      const prior=await trx<Proposal>('nia_action_proposal').where({actor_id:actorId,idempotency_key:key}).first();
+      if(prior){if(prior.conversation_id!==conversationId||prior.fingerprint!==signature)throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã yêu cầu đã dùng cho trang khác.',409);return {...prior.result as Record<string,unknown>,replayed:true};}
+      const parsed=pageContentUrl(args.slug);
+      if(parsed.error||parsed.reserved||!parsed.slug&&pageContentUrl(pageTitleSlug(args.title)).reserved)throw aiError('VALIDATION_ERROR',parsed.error??'Đường dẫn này thuộc trang hệ thống; cần mở trang hiện có để biên tập.',400);
+      const connection={db:trx}as unknown as KnexService;
+      const service=new PageContentService(new PageContentRepository(connection),new LogicUserReferenceRepository(connection));
+      const created=(await service.createPageContent({title:args.title,slug:parsed.slug||undefined,content_type:'page',excerpt:args.excerpt,content_html:args.content_html,review_status:'draft',publish_status:'unpublished'},actor)).page_content;
+      const result={id:created.id,page_content_id:created.id,title:created.title,slug:created.slug,public_path:`/${created.slug}`,state:'draft',required_permissions:required};
+      await trx('nia_action_proposal').insert({id:randomUUID(),conversation_id:conversationId,actor_id:actorId,idempotency_key:key,spec:{resource:'content',target_id:created.id,operation:'draft',value:created.content_html??''},fingerprint:signature,required_permissions:JSON.stringify(required),preview:{field:'Trang mới',before:'Chưa có trang',after:`${created.title}\nĐường dẫn: /${created.slug}`,warning:'Đã lưu bản nháp; chưa xuất bản lên website.'},status:'completed',result,executed_at:trx.fn.now()});
+      guard.signal.throwIfAborted();
+      return result;
+    });
+  }
 
   async applyMediaMatches(batchId:string,actorId:string,conversationId:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
     guard.signal.throwIfAborted();
