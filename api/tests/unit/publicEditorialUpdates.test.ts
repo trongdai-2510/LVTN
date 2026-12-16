@@ -45,7 +45,9 @@ test('published product edits create an immutable revision for both editor and S
     submitRevision: async (_id: string, mutation: Record<string, unknown>) => { saved.push(mutation); return { id, status: 'pending_review' }; },
     findAdminById: async () => current,
     publicPriceSummary: async () => ({}),
-    dependencyCounts: async () => ({})
+    dependencyCounts: async () => ({}),
+    modelCodes: async () => [],
+    specifications: async () => []
   };
   const service = new ProductGroupService(repository as unknown as ProductGroupRepository);
 

@@ -92,6 +92,18 @@ test('search tools ask for keywords without encouraging invented record IDs', ()
   setup.assertUntouched();
 });
 
+test('page writes require their live workflow and page permissions, never the read-tool shortcut',async()=>{
+  const setup=harness([...all,'page_content.create','page_content.update']);
+  for(const name of ['content_create_draft','content_save']){
+    assert.ok(setup.tools.catalog(setup.actor).some(tool=>tool.name===name));
+    await assert.rejects(setup.tools.execute(name,{},id,id),{code:'NIA_ACTION_INVALID'});
+  }
+  setup.actor.permissions=all;
+  assert.ok(!setup.tools.catalog(setup.actor).some(tool=>tool.name==='content_save'));
+  await assert.rejects(setup.tools.execute('content_save',{},id,id),{code:'AUTH_FORBIDDEN'});
+  setup.assertUntouched();
+});
+
 test('resolving old changes is available only to Super Admin and cannot run as a direct tool read',async()=>{
   const setup=harness(all);
   assert.ok(!setup.tools.catalog(setup.actor).some(tool=>tool.name==='product_revision_resolve'));

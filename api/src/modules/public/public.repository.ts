@@ -212,6 +212,7 @@ interface PublicPageContentRow {
   excerpt: string | null;
   content_html: string | null;
   featured_image_file_id: string | null;
+  seo_og_image_file_id: string | null;
   seo_title: string | null;
   seo_description: string | null;
   news_category_id: string | null;
@@ -1268,6 +1269,7 @@ export class PublicRepository {
         `${alias}.excerpt`,
         `${alias}.content_html`,
         `${alias}.featured_image_file_id`,
+        `${alias}.seo_og_image_file_id`,
         `${alias}.seo_title`,
         `${alias}.seo_description`,
         `${alias}.news_category_id`,

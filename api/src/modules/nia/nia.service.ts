@@ -442,20 +442,21 @@ export class NiaService implements OnModuleDestroy {
                 }
                 source = {evidence_id:randomUUID(),tool_name:call.name,arguments:call.arguments,required_permissions:['ai.use'],read_at:new Date().toISOString(),fingerprint:fingerprint(plan),data:{saved:true},kind:'draft'};
               } else {
-                if(['action_apply','product_revision_resolve','media_apply_matches','content_create_draft'].includes(call.name)&&(typeof call.arguments.request_quote!=='string'||call.arguments.request_quote.trim().length<3||!flow.question.includes(call.arguments.request_quote)))throw aiError('NIA_ACTION_INVALID','Chỉ được thực hiện theo câu giao việc hiện tại của người dùng.',400);
+                if(['action_apply','product_revision_resolve','media_apply_matches','content_create_draft','content_save'].includes(call.name)&&(typeof call.arguments.request_quote!=='string'||call.arguments.request_quote.trim().length<3||!flow.question.includes(call.arguments.request_quote)))throw aiError('NIA_ACTION_INVALID','Chỉ được thực hiện theo câu giao việc hiện tại của người dùng.',400);
                 if(call.name==='product_revision_resolve'&&!evidence.some(source=>source.tool_name==='product_revision_resolution'&&(source.data as {current_fingerprint?:string}).current_fingerprint===call.arguments.expected_fingerprint&&(source.data as {revision_id?:string}).revision_id===call.arguments.revision_id))throw aiError('NIA_UNVERIFIED_TARGET','Cần đọc đối chiếu của đúng thay đổi trước khi xử lý.',400);
+                if(call.name==='content_save'&&!evidence.some(source=>source.tool_name==='content_get_draft'&&(source.data as {page_content?:{id?:string}}).page_content?.id===call.arguments.id))throw aiError('NIA_UNVERIFIED_TARGET','Cần đọc trang trước khi lưu.',400);
                 const known = collectRecordIds(evidence.map(item=>item.data));
                 if(cp.media_reply?.selection){known.add(cp.media_reply.selection.product_group_id);if(cp.media_reply.selection.product_variant_id)known.add(cp.media_reply.selection.product_variant_id);}
                 if (flow.context.id) known.add(String(flow.context.id));
                 const requestedIds = collectRecordIds(call.arguments);
                 if(call.name==='product_revision_resolution')requestedIds.add(uuid(call.arguments.q));
                 if ([...requestedIds].some(id=>!known.has(id))) throw aiError('NIA_UNVERIFIED_TARGET','Hãy tìm bản ghi bằng tên/model hoặc đọc nguồn trước khi dùng ID.',400);
-                source = await this.boundedTool(call.name,call.arguments,actorId,flow.conversation_id,signal,callKey(flow.id,isProposalTool(call.name)||call.name==='content_create_draft'?fingerprint({name:call.name,args:call.name==='content_create_draft'?{...call.arguments,request_quote:undefined}:call.arguments}):call.call_id),{workflowId:flow.id,leaseId:flow.lease_id,signal});
+                source = await this.boundedTool(call.name,call.arguments,actorId,flow.conversation_id,signal,callKey(flow.id,isProposalTool(call.name)||['content_create_draft','content_save'].includes(call.name)?fingerprint({name:call.name,args:['content_create_draft','content_save'].includes(call.name)?{...call.arguments,request_quote:undefined}:call.arguments}):call.call_id),{workflowId:flow.id,leaseId:flow.lease_id,signal});
               }
               await recordExecution({id:source.evidence_id,workflow_id:flow.id,call_id:executionCallId,tool_name:call.name,arguments:minimize(call.arguments),required_permissions:JSON.stringify(source.required_permissions),fingerprint:source.fingerprint,status:'completed',output:source,proposal_id:isProposalTool(call.name)?(source.data as {proposal_id:string}).proposal_id:null});
               if (!controls.has(call.name)) evidence.push(source);
               input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(source)});
-              if(['action_apply','product_revision_resolve','media_apply_matches'].includes(call.name)) {
+              if(['action_apply','product_revision_resolve','media_apply_matches','content_save'].includes(call.name)) {
                 await verify(true);
                 // Refresh existing messages instead of copying the entire source history after every chunk.
                 const currentSources=new Map(evidence.map(item=>[item.evidence_id,item]));
@@ -478,7 +479,7 @@ export class NiaService implements OnModuleDestroy {
             } catch(error) {
               const code = this.code(error);
               const safePrepareFailure=isProposalTool(call.name) && ['NIA_ACTION_INVALID','NIA_STALE_PROPOSAL','NIA_IMPORT_CREATION_REVIEW_REQUIRED','IMPORT_NOT_READY'].includes(code);
-              const pageCreateFailure=call.name==='content_create_draft'&&['PAGE_CONTENT_SLUG_CONFLICT','VALIDATION_ERROR'].includes(code);
+              const pageCreateFailure=['content_create_draft','content_save'].includes(call.name)&&['PAGE_CONTENT_SLUG_CONFLICT','PAGE_CONTENT_VERSION_CONFLICT','PAGE_CONTENT_CONFLICT','VALIDATION_ERROR','NIA_ACTION_INVALID'].includes(code);
               const unverifiedMedia=call.name==='action_apply'&&code==='NIA_MEDIA_TARGET_UNVERIFIED';
               const unreadProposal=call.name==='action_apply'&&code==='NIA_UNVERIFIED_TARGET';
               const recoverable = pageCreateFailure||call.name==='product_revision_resolve'&&['PRODUCT_REVISION_STALE','PRODUCT_REVISION_REVIEW_REQUIRED'].includes(code)||unverifiedMedia || unreadProposal || safePrepareFailure || (!isProposalTool(call.name) && !this.tools.isPreparation(call.name) && ['NOT_FOUND','VALIDATION_ERROR','NIA_CONTEXT_LIMIT','NIA_UNVERIFIED_TARGET','NIA_PLAN_INVALID','NIA_UNVERIFIED_SOURCE','NIA_TOOL_TIMEOUT'].includes(code));
@@ -540,7 +541,7 @@ export class NiaService implements OnModuleDestroy {
   async runTool(id: string, actorId: string, name: string, args: Record<string, unknown>) {
     await this.policy.actor(actorId);
     await this.actions.conversation(this.connection.db, id, actorId);
-    if (isProposalTool(name)||['action_apply','product_revision_resolve','media_apply_matches'].includes(name)) throw aiError('NIA_ACTION_INVALID', 'Dùng luồng đề xuất để chuẩn bị thao tác ghi.', 400);
+    if (isProposalTool(name)||['action_apply','product_revision_resolve','media_apply_matches','content_create_draft','content_save'].includes(name)) throw aiError('NIA_ACTION_INVALID', 'Dùng luồng đề xuất để chuẩn bị thao tác ghi.', 400);
     const source = await this.boundedTool(name, args, actorId);
     return this.connection.db.transaction(async (trx) => {
       const workflowId = randomUUID();

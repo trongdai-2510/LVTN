@@ -1073,6 +1073,7 @@ export class PublicService {
     );
     const fileMap = await this.publicRepository.activeFileMap([
       pageContent.featured_image_file_id,
+      pageContent.seo_og_image_file_id,
       ...extraBlockImageIds,
     ]);
 
@@ -1088,6 +1089,8 @@ export class PublicService {
         featured_image: pageContent.featured_image_file_id
           ? (fileMap.get(pageContent.featured_image_file_id) ?? null)
           : null,
+        seo_og_image_file_id: pageContent.seo_og_image_file_id ?? null,
+        seo_og_image: pageContent.seo_og_image_file_id ? (fileMap.get(pageContent.seo_og_image_file_id) ?? null) : null,
         seo_title: pageContent.seo_title,
         seo_description: pageContent.seo_description,
         published_at: pageContent.published_at ?? null,

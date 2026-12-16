@@ -34,6 +34,7 @@ import { PageContentRepository } from '../page-content/page-content.repository';
 import {ProductRevisionService} from '../product-group/productRevision.service';
 import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
 import {pageContentUrl,pageTitleSlug} from '../../../../shared/pageContentUrl.cjs';
+import {websitePagePath} from '../../../../shared/websitePages.cjs';
 export interface MediaLink { batch_id: string; product_group_id: string; product_variant_id: string | null; kind: 'image' | 'document' }
 export interface ImportAction { decision?: string; note?: string; preview_id?: string; expected_version?: number; selected_keys?: string[] }
 export interface ActionSpec {
@@ -98,6 +99,44 @@ export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permission
 @Injectable()
 export class NiaActions {
   constructor(private readonly connection: KnexService, private readonly policy: NiaPolicy) {}
+
+  async savePageContent(args:Record<string,unknown>,actorId:string,conversationId:string,key:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
+    const fields={title:255,excerpt:2000,content_html:24000,seo_title:255,seo_description:512};
+    const imageFields=['featured_image_file_id','seo_og_image_file_id'];
+    if(Object.keys(args).some(name=>!['id','expected_updated_at','publish','request_quote',...Object.keys(fields),...imageFields].includes(name))||typeof args.publish!=='boolean'||typeof args.expected_updated_at!=='string'||!Number.isFinite(Date.parse(args.expected_updated_at)))throw aiError('VALIDATION_ERROR','Cần đọc lại trang trước khi lưu nội dung.',400);
+    for(const [name,max] of Object.entries(fields))if(args[name]!==null&&(typeof args[name]!=='string'||(args[name]as string).length>max))throw aiError('VALIDATION_ERROR',`Nội dung trường ${name} chưa hợp lệ.`,400);
+    for(const name of imageFields)if(args[name]!==null)uuid(args[name]);
+    const id=uuid(args.id);
+    return this.connection.db.transaction(async trx=>{
+      guard.signal.throwIfAborted();
+      const flow=await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('question');
+      if(!flow)throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
+      if(typeof args.request_quote!=='string'||args.request_quote.trim().length<3||args.request_quote.length>500||!flow.question.includes(args.request_quote))throw aiError('NIA_ACTION_INVALID','Chỉ lưu trang theo yêu cầu hiện tại của người dùng.',400);
+      const actor=await this.policy.actor(actorId,trx),required=['ai.use','page_content.read','page_content.update'];
+      requirePermissions(actor,required);await this.conversation(trx,conversationId,actorId);
+      const {request_quote,...requested}=args,signature=fingerprint(requested);
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))',[`nia-page:${actorId}:${uuid(key)}`]);
+      const prior=await trx<Proposal>('nia_action_proposal').where({actor_id:actorId,idempotency_key:key}).first();
+      if(prior){if(prior.conversation_id!==conversationId||prior.fingerprint!==signature)throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã yêu cầu đã dùng cho nội dung khác.',409);return {...prior.result as Record<string,unknown>,replayed:true};}
+      const current=await trx('page_content').where({id}).whereNull('deleted_at').forUpdate().first();
+      if(!current)throw aiError('NOT_FOUND','Không tìm thấy trang đang hoạt động.',404);
+      const privileged=hasPrivilegedWorkflowAuthority(actor);
+      if(current.publish_status==='published'&&(!privileged||!args.publish))throw aiError('NIA_ACTION_INVALID','Trang đang hiển thị. Cần người có quyền xuất bản kiểm tra và lưu thay đổi.',409);
+      const connection={db:trx}as unknown as KnexService;
+      const service=new PageContentService(new PageContentRepository(connection),new LogicUserReferenceRepository(connection));
+      const changes=Object.fromEntries([...Object.keys(fields),...imageFields].filter(name=>args[name]!==null).map(name=>[name,args[name]]));
+      const review_status=args.publish?(privileged?'approved':'pending_review'):'draft';
+      const publish_status=args.publish&&privileged?'published':'unpublished';
+      const saved=(await service.updatePageContent(id,{...changes,expected_updated_at:args.expected_updated_at as string,review_status,publish_status},actor)).page_content;
+      const state=saved.publish_status==='published'?'published':saved.review_status==='pending_review'?'pending_review':'draft';
+      const changed_fields=Object.keys(changes).filter(name=>current[name]!==saved[name as keyof typeof saved]);
+      const images={before:{featured_image_file_id:current.featured_image_file_id,seo_og_image_file_id:current.seo_og_image_file_id},after:{featured_image_file_id:saved.featured_image_file_id,seo_og_image_file_id:saved.seo_og_image_file_id}};
+      const result={page_content_id:id,title:saved.title,slug:saved.slug,public_path:saved.content_type==='news'?`/tin-tuc/${saved.slug}`:websitePagePath(saved.slug),state,review_status:saved.review_status,publish_status:saved.publish_status,updated_at:saved.updated_at,changed_fields,images,required_permissions:required};
+      await trx('nia_action_proposal').insert({id:randomUUID(),conversation_id:conversationId,actor_id:actorId,idempotency_key:key,spec:{resource:'content',target_id:id,operation:'draft',value:saved.content_html??''},fingerprint:signature,required_permissions:JSON.stringify(required),preview:{field:'Trang nội dung',before:current.title,after:`${saved.title}\nĐường dẫn: ${result.public_path}`,warning:state==='published'?'Đã xuất bản lên website.':state==='pending_review'?'Đã gửi Super Admin duyệt.':'Đã lưu bản nháp.'},status:'completed',result,executed_at:trx.fn.now()});
+      guard.signal.throwIfAborted();
+      return result;
+    });
+  }
 
   async createPageDraft(args:Record<string,unknown>,actorId:string,conversationId:string,key:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
     return this.connection.db.transaction(async trx=>{

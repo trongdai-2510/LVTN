@@ -13,6 +13,7 @@ import { NiaBudget } from '../../src/modules/nia/nia.budget';
 import { NiaService } from '../../src/modules/nia/nia.service';
 import { NiaTools } from '../../src/modules/nia/nia.tools';
 import {MediaIntakeService} from '../../src/modules/mediaIntake/mediaIntakeService';
+import {PublicService} from '../../src/modules/public/public.service';
 
 const usage = { input_tokens: 7, output_tokens: 3 };
 const call = (name: string, args: Record<string, unknown>, callId:string = randomUUID()): AiResponse => ({ calls: [{ call_id: callId, name, arguments: args }], result: null, usage });
@@ -232,6 +233,34 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
           const conflict=await service.send(chat.id,admin.id,question,randomUUID(),{resource:'content'},'extended');assert.equal(conflict.status,'partial');assert.equal((await trx('page_content').where({slug})).length,1);
           const forbiddenChat=await service.create(actor,'QA cannot create page');script([discover('content'),call('content_create_draft',args)]);
           const forbidden=await service.send(forbiddenChat.id,actor,question,randomUUID(),{resource:'content'},'extended');assert.equal(forbidden.status,'failed');assert.equal((await trx('nia_workflow').where({id:forbidden.workflow_id}).first()).error_code,'AUTH_FORBIDDEN');assert.equal((await trx('page_content').where({slug})).length,1);
+          throw new Rollback();
+        }finally{Reflect.deleteProperty(connection,'db');}
+      }),Rollback);
+    });
+    await suite.test('NIA saves full page content and publishes through CMS once; stale writes and ordinary writers cannot publish',async()=>{
+      class Rollback extends Error{}
+      await assert.rejects(db.transaction(async trx=>{
+        Object.defineProperty(connection,'db',{configurable:true,value:trx});
+        try{
+          const admin=await trx('admin_user as u').join('admin_user_role as ur','ur.admin_user_id','u.id').join('admin_role as r','r.id','ur.admin_role_id').where({'r.code':'super_admin','u.status':'active'}).whereNull('u.deleted_at').first('u.id');assert.ok(admin);
+          const pageId=randomUUID(),slug=`qa-nia-publish-${randomUUID()}`,version=new Date(Date.now()-60000).toISOString(),oldImage=randomUUID(),newImage=randomUUID();
+          await trx('file_metadata').insert([oldImage,newImage].map(id=>({id,original_filename:`${id}.png`,stored_path:`qa/${id}.png`,file_size:10,mime_type:'image/png',storage_location:'local',purpose:'product_image'})));
+          await trx('page_content').insert({id:pageId,title:'Trang kiểm tra',slug,content_type:'page',review_status:'draft',publish_status:'unpublished',content_html:'<p>Bản cũ.</p>',featured_image_file_id:oldImage,updated_at:version});
+          const chat=await service.create(admin.id,'QA publish page'),question='Hoàn thiện và xuất bản trang đang mở.';
+          const html='<h2>Nội dung minh họa</h2><p>'+('Nội dung kiểm tra CMS. '.repeat(150))+'</p><h2>Các bước</h2><ol><li>Đọc mã model</li><li>Đối chiếu thông số</li></ol><table><tbody><tr><th>Mục</th><th>Thông tin</th></tr><tr><td>Model</td><td>Mã trên nhãn</td></tr></tbody></table><p><a href="/san-pham">Sản phẩm</a></p><script>alert(1)</script>';
+          const args={id:pageId,expected_updated_at:version,title:null,excerpt:'Mô tả trang minh họa.',content_html:html,seo_title:'Hướng dẫn kiểm tra nội dung',seo_description:'Kiểm tra nội dung đầy đủ trước khi xuất bản.',featured_image_file_id:newImage,seo_og_image_file_id:newImage,publish:true,request_quote:question};
+          script([discover('content'),discover('media'),call('file_list',{q:newImage,limit:5}),call('file_metadata',{id:newImage,q:null,limit:5}),call('content_save',args),call('content_save',args),request=>{const outputs=request.input.filter(item=>(item as {type?:string}).type==='function_call_output').map(item=>JSON.parse((item as {output:string}).output));const receipt=outputs.find(item=>item.tool_name==='content_save');assert.ok(receipt.data.changed_fields.includes('featured_image_file_id'));assert.equal(receipt.data.images.before.featured_image_file_id,oldImage);assert.equal(receipt.data.images.after.featured_image_file_id,newImage);return finish(request,'Đã lưu nội dung và xuất bản trang.');}]);
+          const sent=await service.send(chat.id,admin.id,question,randomUUID(),{resource:'content',id:pageId},'extended');assert.equal(sent.status,'completed',String((await trx('nia_workflow').where({id:sent.workflow_id}).first()).error_code));
+          const saved=await trx('page_content').where({id:pageId}).first();assert.equal(saved.review_status,'approved');assert.equal(saved.publish_status,'published');assert.equal(saved.excerpt,args.excerpt);assert.equal(saved.seo_title,args.seo_title);assert.ok(saved.content_html.length>2000);assert.doesNotMatch(saved.content_html,/script|alert\(/);
+          const publicPage=(await app.get(PublicService).getPublicPageContent(slug)).page_content;assert.equal(publicPage.content_html,saved.content_html);assert.equal(publicPage.seo_description,args.seo_description);assert.equal(publicPage.seo_og_image?.id,newImage);
+          assert.equal((await trx('nia_action_proposal').where({conversation_id:chat.id})).length,1);
+          script([discover('content'),call('content_save',{...args,content_html:'<p>Không được ghi đè.</p>'}),request=>({...finish(request),result:{...finish(request).result!,kind:'insufficient',answer:'Trang đã thay đổi; cần đọc lại trước khi lưu.'}})]);
+          const stale=await service.send(chat.id,admin.id,question,randomUUID(),{resource:'content',id:pageId},'extended');assert.equal(stale.status,'partial');assert.equal((await trx('page_content').where({id:pageId}).first()).content_html,saved.content_html);
+          const permissionIds=await trx('admin_permission').whereIn('code',['page_content.read','page_content.update']).select('id');await trx('admin_role_permission').insert(permissionIds.map(permission=>({admin_role_id:role,admin_permission_id:permission.id})));
+          const pendingId=randomUUID(),pendingSlug=`qa-nia-review-${randomUUID()}`;await trx('page_content').insert({id:pendingId,title:'Trang chờ duyệt',slug:pendingSlug,content_type:'page',review_status:'draft',publish_status:'unpublished',content_html:'<p>Bản cũ.</p>',updated_at:version});
+          const writerChat=await service.create(actor,'QA writer page');script([discover('content'),call('content_save',{...args,id:pendingId,featured_image_file_id:null,seo_og_image_file_id:null}),request=>finish(request,'Đã gửi trang chờ Super Admin duyệt.')]);
+          const pending=await service.send(writerChat.id,actor,question,randomUUID(),{resource:'content',id:pendingId},'extended');assert.equal(pending.status,'completed');const pendingPage=await trx('page_content').where({id:pendingId}).first();assert.equal(pendingPage.review_status,'pending_review');assert.equal(pendingPage.publish_status,'unpublished');
+          await assert.rejects(app.get(PublicService).getPublicPageContent(pendingSlug),{code:'NOT_FOUND'});
           throw new Rollback();
         }finally{Reflect.deleteProperty(connection,'db');}
       }),Rollback);

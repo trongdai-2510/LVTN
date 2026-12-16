@@ -58,13 +58,13 @@ export function buildStaticPageMetadata(
   page: PublicPageContentDetailResponse['page_content']
 ): Metadata {
   const title = page.seo_title?.trim() || page.title;
-  const pageTitle = /song thanh/i.test(title) ? title : `${title} | Song Thanh`;
+  const pageTitle = /song\s+thanh/i.test(title.normalize('NFD').replace(/[\u0300-\u036f]/g,'')) ? title : `${title} | Song Thanh`;
 
   return buildSeoMetadata({
     title: pageTitle,
     description: page.seo_description?.trim() || page.excerpt,
     path: `/${page.slug}`,
-    image: resolvePublicFileSource(page.featured_image)
+    image: resolvePublicFileSource(page.seo_og_image) || resolvePublicFileSource(page.featured_image)
   });
 }
 
@@ -100,7 +100,7 @@ function getStaticPageContext(slug: string) {
   }
 
   return {
-    eyebrow: 'Thông tin Song Thanh',
+    eyebrow: null,
     parent: null
   };
 }
@@ -223,8 +223,8 @@ function PageHero({
           ].join(' ')}
         >
           <div>
-            <p className="type-eyebrow text-primary">{pageContext.eyebrow}</p>
-            <h1 className="mt-4 max-w-[18ch] text-balance font-display text-[38px] font-extrabold leading-[1.1] text-secondary sm:text-[46px] lg:text-[54px]">
+            {pageContext.eyebrow ? <p className="type-eyebrow text-primary">{pageContext.eyebrow}</p> : null}
+            <h1 className={`${pageContext.eyebrow ? 'mt-4 ' : ''}max-w-[18ch] text-balance font-display text-[38px] font-extrabold leading-[1.1] text-secondary sm:text-[46px] lg:text-[54px]`}>
               {page.title}
             </h1>
             {intro ? (
@@ -252,7 +252,7 @@ function PageHero({
               <Image
                 alt={page.title}
                 fill
-                className="object-cover border border-borderBlue"
+                className="object-contain border border-borderBlue"
                 loading="lazy"
                 sizes="(min-width: 1024px) 31vw, 100vw"
                 src={imageSource}
@@ -446,7 +446,7 @@ function GenericPage({
   pageContext: ReturnType<typeof getStaticPageContext>;
   sections: StaticPageSection[];
 }) {
-  const intro = getPageIntro(page, sections);
+  const intro = page.excerpt?.trim() || '';
 
   return (
     <div className={`overflow-x-hidden ${SURFACE} text-secondary`}>
@@ -461,7 +461,8 @@ function GenericPage({
       />
 
       <section className={SURFACE_SOFT} id="noi-dung">
-        <Container className="max-w-[1080px] px-6 py-12 lg:px-8 lg:py-16" size="wide">
+        <Container className="max-w-[1080px] space-y-5 px-6 py-12 lg:px-8 lg:py-16" size="wide">
+          {sections.length > 1 ? <ContentRail links={[]} sections={sections} /> : null}
           <PolicyArticle page={page} sections={sections} />
         </Container>
       </section>
@@ -506,7 +507,7 @@ export function StaticPageContentPage({
     return <ShippingPolicyPage banners={banners} email={email} page={page} hotline={hotline} />;
   }
 
-  if (isPolicySlug(slug) || sections.length > 1) {
+  if (isPolicySlug(slug)) {
     return (
       <PolicyPage
         imageSource={imageSource}

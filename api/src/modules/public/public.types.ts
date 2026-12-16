@@ -557,6 +557,8 @@ export interface PublicPageContentDetailResponse {
     content_html: string | null;
     featured_image_file_id: string | null;
     featured_image: PublicFileSummary | null;
+    seo_og_image_file_id?: string | null;
+    seo_og_image?: PublicFileSummary | null;
     seo_title: string | null;
     seo_description: string | null;
     published_at: Date | string | null;

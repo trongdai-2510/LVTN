@@ -18,6 +18,7 @@ export const resources: Record<NiaResource, { label: string; endpoint: string }>
 
 export const toolLabels: Record<string, string> = {
   content_create_draft:'Tạo trang nháp',
+  content_save:'Lưu nội dung trang',
   navigation_find: 'Tìm chức năng quản trị', permission_explain: 'Quyền truy cập của tôi',
   import_field_preview: 'Đối chiếu từng trường', import_pending_groups:'Nhóm đang chờ nhập', import_pending_variants:'Model đang chờ nhập',
   import_prepare_conflict:'Chuẩn bị xử lý xung đột',import_prepare_apply:'Chuẩn bị áp dụng lô nhập',media_apply_matches:'Kết quả xử lý đợt ảnh',media_prepare_link:'Chuẩn bị gán tệp',task_plan:'Kế hoạch công việc',tools_discover:'Chọn công cụ phù hợp',
