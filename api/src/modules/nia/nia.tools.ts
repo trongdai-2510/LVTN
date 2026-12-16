@@ -272,10 +272,10 @@ export class NiaTools {
             facts: result.facts.slice(0, 20), interpretation: 'Nguồn phải status verified và đúng model/ngữ cảnh hiện tại. Bản trích không đủ nguồn hoặc có xung đột không được dùng để kết luận lựa chọn.' };
           break;
         }
-        case 'contact_search': data = requestSearchResult(await this.contacts.listContacts(query)); break;
-        case 'contact_detail': data = await this.contacts.getContactDetail(requireId()); break;
-        case 'quote_search': data = requestSearchResult(await this.quotes.listQuotes(query)); break;
-        case 'quote_items': data = await this.quotes.getQuoteDetail(requireId()); break;
+        case 'contact_search': data = requestSearchResult(await this.contacts.listContacts(query, actor)); break;
+        case 'contact_detail': data = await this.contacts.getContactDetail(requireId(), actor); break;
+        case 'quote_search': data = requestSearchResult(await this.quotes.listQuotes(query, actor)); break;
+        case 'quote_items': data = await this.quotes.getQuoteDetail(requireId(), actor); break;
         case 'customer_search': {
           const result = await this.customers.list({ filters: { q: q ?? null, source_kind: 'all', deleted_scope: 'active' }, limit, offset: 0 });
           data = { items: result.items.map((item) => ({ id: item.id, full_name: item.full_name, company_name: item.company_name, updated_at: item.updated_at })), total: result.total };
@@ -303,7 +303,7 @@ export class NiaTools {
         case 'service_search': data = await this.services.listServices(query); break;
         case 'service_detail': data = await this.services.getServiceDetail(requireId()); break;
         case 'dashboard_metrics': data = await this.dashboard.getAnalytics({ mode: 'days' }); break;
-        case 'audit_search': data = await this.audit.listAuditLogs(query); break;
+        case 'audit_search': data = await this.audit.listAuditLogs(query,actor); break;
         case 'audit_detail': data = await this.audit.getAuditLogDetail(requireId(), actor); break;
         default: throw aiError('NIA_TOOL_UNKNOWN', 'Công cụ chưa được triển khai.', 400);
       }

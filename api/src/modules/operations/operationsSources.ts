@@ -12,7 +12,7 @@ export interface SourceView extends OperationsSource {title:string;route:string;
 type Database = Knex | Knex.Transaction;
 const iso=(value:unknown)=>value instanceof Date?value.toISOString():String(value??'');
 export function operationsActor(user:CurrentUser & {logic_user_id:number|null}):OperationsActor {
-  return{id:user.id,logic_user_id:user.logic_user_id,active:user.status==='active'&&user.roles.length===1,permissions:user.permissions,can_review_content:hasPrivilegedWorkflowAuthority(user),can_review_products:hasPrivilegedWorkflowAuthority(user)&&['product_group.read','product_group.update'].every(code=>user.permissions.includes(code))};
+  return{manages_requests:user.roles.includes('super_admin'),id:user.id,logic_user_id:user.logic_user_id,active:user.status==='active'&&user.roles.length===1,permissions:user.permissions,can_review_content:hasPrivilegedWorkflowAuthority(user),can_review_products:hasPrivilegedWorkflowAuthority(user)&&['product_group.read','product_group.update'].every(code=>user.permissions.includes(code))};
 }
 export async function loadSources(db:Database,module:NotificationSource,ids:readonly string[],lock=false):Promise<Map<string,SourceView>> {
   const result=new Map<string,SourceView>();if(!ids.length)return result;

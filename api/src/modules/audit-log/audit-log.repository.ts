@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { CurrentUser } from '../../common/auth/auth.types';
 import type { Knex } from 'knex';
 
 import { KnexService } from '../../db/knex.service';
@@ -18,7 +19,21 @@ interface ListFilters {
 export class AuditLogRepository {
   constructor(private readonly knexService: KnexService) {}
 
-  async list(params: { filters: ListFilters; limit: number; offset: number }): Promise<{ items: AuditLogListItem[]; total: number }> {
+  private scopeRequests(query:Knex.QueryBuilder,user?:CurrentUser|null) {
+    if(user?.roles.includes('super_admin'))return;
+    const db=this.knexService.db;
+    query.where(scope=>{
+      scope.whereNotIn('audit_log_record.entity_type',['contact_request','quote_request']);
+      for(const type of ['contact','quote']){
+        if(!user?.permissions.includes(type+'.read'))continue;
+        scope.orWhere(branch=>branch.where('audit_log_record.entity_type',type+'_request')
+          .whereExists(db(type+'_request as p').join('admin_user as u','u.logic_user_id','p.assigned_to')
+            .where('u.id',user.id).whereRaw('p.id::text=audit_log_record.entity_id::text')));
+      }
+    });
+  }
+
+  async list(params: { user?:CurrentUser; filters: ListFilters; limit: number; offset: number }): Promise<{ items: AuditLogListItem[]; total: number }> {
     const alias = 'audit_log_record';
     const db = this.knexService.db;
     const baseQuery = this.applyListFilters(
@@ -34,6 +49,7 @@ export class AuditLogRepository {
       alias,
       params.filters
     );
+    this.scopeRequests(baseQuery,params.user);
     const total = await this.countDistinct(baseQuery, `${alias}.id`);
     const items = (await baseQuery
       .clone()
@@ -53,7 +69,7 @@ export class AuditLogRepository {
     return { items, total };
   }
 
-  async findById(id: string): Promise<AuditLogDetail | null> {
+  async findById(id: string, user?:CurrentUser|null): Promise<AuditLogDetail | null> {
     const db = this.knexService.db;
     const row = await db({ audit_log_record: AUDIT_LOG_TABLE })
       .leftJoin(
@@ -62,6 +78,7 @@ export class AuditLogRepository {
           this.on(db.raw('audit_actor.id::text = audit_log_record.actor_id::text'));
         }
       )
+      .modify(q=>this.scopeRequests(q,user))
       .where('audit_log_record.id', id)
       .whereNull('audit_log_record.deleted_at')
       .first(

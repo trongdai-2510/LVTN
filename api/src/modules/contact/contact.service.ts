@@ -32,7 +32,8 @@ export class ContactService {
     private readonly logicUsers: LogicUserReferenceRepository
   ) {}
 
-  async listContacts(query: ContactListQueryDto) {
+  async listContacts(query: ContactListQueryDto, currentUser: CurrentUser) {
+    const restricted = !currentUser.roles.includes('super_admin');
     const pagination = getPaginationParams(query);
     const createdFromInput = normalizeOptionalLocalDate(
       'created_from',
@@ -49,7 +50,8 @@ export class ContactService {
       customer_id: query.customer_id === undefined ? null : assertUuid('customer_id', query.customer_id),
       q: normalizeOptionalSearch(query.q),
       status: normalizeStatusFilter(query.status),
-      assigned_to: normalizeOptionalAssignee(query.assigned_to),
+      assigned_to: restricted
+        ? await this.requireLogicUserId(currentUser) : normalizeOptionalAssignee(query.assigned_to),
       created_from: createdFrom,
       created_to: createdTo,
       deleted_scope: normalizeDeletedScope(query.deleted_scope)
@@ -62,7 +64,7 @@ export class ContactService {
 
     return {
       items: result.items,
-      assignee_options: await this.contactRepository.listAssigneeFilterOptions(),
+      assignee_options: restricted ? [] : await this.contactRepository.listAssigneeFilterOptions(),
       pagination: createPaginationMeta({ page: pagination.page, pageSize: pagination.pageSize, total: result.total }),
       filters: {
         customer_id: filters.customer_id,
@@ -76,11 +78,13 @@ export class ContactService {
     };
   }
 
-  async getContactDetail(contactId: string) {
+  async getContactDetail(contactId: string, currentUser: CurrentUser | null) {
+    this.requireActor(currentUser);
     const id = assertUuid('contact_id', contactId);
     const contact = await this.contactRepository.findById(id);
-    if (!contact) throw this.notFound('Contact request was not found.');
-    return this.buildDetail(contact);
+    const restricted = currentUser && !currentUser.roles.includes('super_admin');
+    if (!contact || (restricted && contact.assigned_to !== await this.requireLogicUserId(currentUser))) throw this.notFound('Contact request was not found.');
+    return this.buildDetail(contact, !restricted);
   }
 
   async updateStatus(contactId: string, input: ContactStatusDto, currentUser: CurrentUser | null) {
@@ -88,7 +92,7 @@ export class ContactService {
     const status = normalizeMutationStatus(input.status);
     const outcome = await this.contactRepository.updateStatus(id, status, { actor_id: this.requireActor(currentUser), expected_version: input.expected_version });
     this.assertActiveMutationOutcome(outcome);
-    return this.getContactDetail(id);
+    return this.getContactDetail(id, currentUser);
   }
 
   async updateAssignee(contactId: string, input: ContactAssigneeDto, currentUser: CurrentUser | null) {
@@ -102,7 +106,7 @@ export class ContactService {
       throw this.conflict('Người này cần quyền xem và cập nhật trạng thái liên hệ để được phân công.');
     }
     this.assertActiveMutationOutcome(outcome);
-    return this.getContactDetail(id);
+    return this.getContactDetail(id, currentUser);
   }
 
   async createInternalNote(
@@ -120,7 +124,7 @@ export class ContactService {
       { actor_id: this.requireActor(currentUser), request_key: requestKey(input.request_key) }
     );
     this.assertActiveMutationOutcome(outcome.status);
-    return this.getContactDetail(id);
+    return this.getContactDetail(id, currentUser);
   }
 
   async archiveContact(contactId: string, currentUser: CurrentUser | null) {
@@ -128,7 +132,7 @@ export class ContactService {
     const outcome = await this.contactRepository.archive(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Contact request was not found.');
     if (outcome === 'archived') throw this.conflict('Contact request is already archived.');
-    return this.getContactDetail(id);
+    return this.getContactDetail(id, currentUser);
   }
 
   async restoreContact(contactId: string, currentUser: CurrentUser | null) {
@@ -136,7 +140,7 @@ export class ContactService {
     const outcome = await this.contactRepository.restore(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Contact request was not found.');
     if (outcome === 'active') throw this.conflict('Contact request is not archived.');
-    return this.getContactDetail(id);
+    return this.getContactDetail(id, currentUser);
   }
 
   async permanentlyDeleteContact(contactId: string, currentUser: CurrentUser | null) {
@@ -150,11 +154,11 @@ export class ContactService {
     return { id, deleted: true };
   }
 
-  private async buildDetail(contact: ContactDetailRecord) {
+  private async buildDetail(contact: ContactDetailRecord, includeAssignees: boolean) {
     return {
       contact,
       internal_notes: await this.contactRepository.listInternalNotes(contact.id),
-      assignee_options: await this.contactRepository.listAssigneeOptions()
+      assignee_options: includeAssignees ? await this.contactRepository.listAssigneeOptions() : []
     };
   }
 

@@ -33,7 +33,8 @@ export class QuoteService {
     private readonly logicUsers: LogicUserReferenceRepository
   ) {}
 
-  async listQuotes(query: QuoteListQueryDto) {
+  async listQuotes(query: QuoteListQueryDto, currentUser: CurrentUser) {
+    const restricted = !currentUser.roles.includes('super_admin');
     const pagination = getPaginationParams(query);
     const createdFromInput = normalizeOptionalLocalDate(
       'created_from',
@@ -50,7 +51,8 @@ export class QuoteService {
       customer_id: query.customer_id === undefined ? null : assertUuid('customer_id', query.customer_id),
       q: normalizeOptionalSearch(query.q),
       status: normalizeStatusFilter(query.status),
-      assigned_to: normalizeOptionalAssignee(query.assigned_to),
+      assigned_to: restricted
+        ? await this.requireLogicUserId(currentUser) : normalizeOptionalAssignee(query.assigned_to),
       product_group_id: normalizeOptionalUuid('product_group_id', query.product_group_id),
       product_variant_id: normalizeOptionalUuid('product_variant_id', query.product_variant_id),
       created_from: createdFrom,
@@ -65,7 +67,7 @@ export class QuoteService {
 
     return {
       items: result.items,
-      assignee_options: await this.quoteRepository.listAssigneeFilterOptions(),
+      assignee_options: restricted ? [] : await this.quoteRepository.listAssigneeFilterOptions(),
       pagination: createPaginationMeta({ page: pagination.page, pageSize: pagination.pageSize, total: result.total }),
       filters: {
         customer_id: filters.customer_id,
@@ -81,11 +83,13 @@ export class QuoteService {
     };
   }
 
-  async getQuoteDetail(quoteId: string) {
+  async getQuoteDetail(quoteId: string, currentUser: CurrentUser | null) {
+    this.requireActor(currentUser);
     const id = assertUuid('quote_id', quoteId);
     const quote = await this.quoteRepository.findById(id);
-    if (!quote) throw this.notFound('Quote request was not found.');
-    return this.buildDetail(quote);
+    const restricted = currentUser && !currentUser.roles.includes('super_admin');
+    if (!quote || (restricted && quote.assigned_to !== await this.requireLogicUserId(currentUser))) throw this.notFound('Quote request was not found.');
+    return this.buildDetail(quote, !restricted);
   }
 
   async updateStatus(quoteId: string, input: QuoteStatusDto, currentUser: CurrentUser | null) {
@@ -93,7 +97,7 @@ export class QuoteService {
     const status = normalizeMutationStatus(input.status);
     const outcome = await this.quoteRepository.updateStatus(id, status, { actor_id: this.requireActor(currentUser), expected_version: input.expected_version });
     this.assertActiveMutationOutcome(outcome);
-    return this.getQuoteDetail(id);
+    return this.getQuoteDetail(id, currentUser);
   }
 
   async updateAssignee(quoteId: string, input: QuoteAssigneeDto, currentUser: CurrentUser | null) {
@@ -107,7 +111,7 @@ export class QuoteService {
       throw this.conflict('Người này cần quyền xem và cập nhật trạng thái báo giá để được phân công.');
     }
     this.assertActiveMutationOutcome(outcome);
-    return this.getQuoteDetail(id);
+    return this.getQuoteDetail(id, currentUser);
   }
 
   async archiveQuote(quoteId: string, currentUser: CurrentUser | null) {
@@ -115,7 +119,7 @@ export class QuoteService {
     const outcome = await this.quoteRepository.archive(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Quote request was not found.');
     if (outcome === 'archived') throw this.conflict('Quote request is already archived.');
-    return this.getQuoteDetail(id);
+    return this.getQuoteDetail(id, currentUser);
   }
 
   async restoreQuote(quoteId: string, currentUser: CurrentUser | null) {
@@ -123,7 +127,7 @@ export class QuoteService {
     const outcome = await this.quoteRepository.restore(id, { actor_id: this.requireActor(currentUser) });
     if (outcome === 'not_found') throw this.notFound('Quote request was not found.');
     if (outcome === 'active') throw this.conflict('Quote request is not archived.');
-    return this.getQuoteDetail(id);
+    return this.getQuoteDetail(id, currentUser);
   }
 
   async permanentlyDeleteQuote(quoteId: string, currentUser: CurrentUser | null) {
@@ -152,15 +156,15 @@ export class QuoteService {
       { actor_id: this.requireActor(currentUser), request_key: requestKey(input.request_key) }
     );
     this.assertActiveMutationOutcome(outcome.status);
-    return this.getQuoteDetail(id);
+    return this.getQuoteDetail(id, currentUser);
   }
 
-  private async buildDetail(quote: QuoteDetailRecord) {
+  private async buildDetail(quote: QuoteDetailRecord, includeAssignees: boolean) {
     return {
       quote,
       items: await this.quoteRepository.listItems(quote.id),
       internal_notes: await this.quoteRepository.listInternalNotes(quote.id),
-      assignee_options: await this.quoteRepository.listAssigneeOptions()
+      assignee_options: includeAssignees ? await this.quoteRepository.listAssigneeOptions() : []
     };
   }
 

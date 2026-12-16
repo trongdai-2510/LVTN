@@ -45,7 +45,7 @@ export function scopedNotifications(trx:Knex.Transaction, actor:OperationsActor)
             .where(sub=>sub.whereNot('n.type','interaction_recorded').orWhereRaw('?', [permission(`${module}_interaction.read`)]))
             .where(responsibility=>{
               if(permission(`${module}.update_status`) && actor.logic_user_id!=null) responsibility.orWhere(sub=>sub.where('n.strategy','assignee').where(`${alias}.assigned_to`,actor.logic_user_id));
-              if(permission(`${module}.assign`)) responsibility.orWhere(sub=>sub.where('n.strategy','dispatchers').whereRaw('n.recipient_ids @> ?::jsonb',[JSON.stringify([actor.id])]));
+              if(actor.manages_requests && permission(`${module}.assign`)) responsibility.orWhere(sub=>sub.where('n.strategy','dispatchers').whereRaw('n.recipient_ids @> ?::jsonb',[JSON.stringify([actor.id])]));
               responsibility.orWhereRaw('false');
             });
         });

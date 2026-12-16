@@ -11,12 +11,14 @@ const WEBSITE_PAGES = [
   { path: '/du-an', title: 'Dự án', banner: true, contentSlug: 'du-an' },
   { path: '/tin-tuc', title: 'Tin tức', banner: true, contentSlug: 'tin-tuc' },
   { path: '/doi-tac-thuong-hieu', title: 'Thương hiệu và đối tác', banner: true, contentSlug: 'doi-tac-thuong-hieu' },
+  { path: '/danh-gia-ho-tro', title: 'Đánh giá hỗ trợ', banner: false },
   { path: '/lien-he', title: 'Liên hệ', banner: true, contentSlug: 'lien-he' },
   { path: '/chinh-sach-van-chuyen', title: 'Chính sách vận chuyển', banner: true, contentSlug: 'chinh-sach-van-chuyen' },
   { path: '/tim-kiem', title: 'Tìm kiếm', banner: false, contentSlug: 'tim-kiem', editorial: 'search', template: 'search' }
 ];
 
 const WEBSITE_MANAGEMENT_SOURCES = {
+  followup: { label: 'Chăm sóc khách hàng', href: '/work', permission: 'contact.read', detail: 'Tạo liên kết đánh giá từ hồ sơ liên hệ hoặc báo giá đã xử lý.' },
   content: { label: 'Nội dung trang và SEO', href: '/page-contents', permission: 'page_content.read', detail: 'Tiêu đề, lời giới thiệu, hướng dẫn và khối nội dung bổ sung.' },
   document: { label: 'PDF và ảnh hồ sơ năng lực', href: '/page-contents', permission: 'page_content.read', detail: 'Thay PDF, chọn thêm/bỏ ảnh từng trang và sắp xếp thứ tự tài liệu.' },
   home: { label: 'Bố cục và nội dung trang chủ', href: '/home-page', permission: 'home_page.read', detail: 'Các phần hiển thị, thứ tự, sản phẩm và banner được chọn.' },
@@ -38,6 +40,7 @@ const WEBSITE_MANAGEMENT_SOURCES = {
 };
 
 const sourcesByPath = {
+  '/danh-gia-ho-tro': ['followup'],
   '/': ['home', 'banners', 'products', 'categories', 'brands', 'settings', 'menu'],
   '/san-pham': ['content', 'banners', 'categories', 'products', 'brands', 'menu'],
   '/san-pham/danh-sach': ['content', 'banners', 'products', 'categories', 'brands', 'tags', 'menu'],

@@ -21,7 +21,7 @@ export class CustomerMatchService{
     source=sourceType(source);id=requestKey(id);if(selectedCustomer)selectedCustomer=requestKey(selectedCustomer);
     return this.connection.db.transaction(async trx=>{
       const actor=await authorizeEffectiveActor(trx,actorId,[`${source}.read`,'customer.read']);
-      const parent=await trx(`${source}_request`).where({id}).forShare().first('id','customer_id','version','deleted_at');if(!parent)throw requestError('NOT_FOUND','Không tìm thấy yêu cầu.',404);
+      const parent=await trx(`${source}_request`).where({id}).forShare().first('id','customer_id','version','deleted_at','assigned_to');if(!parent||(!actor.roles.includes('super_admin')&&parent.assigned_to!==actor.logic_user_id))throw requestError('NOT_FOUND','Không tìm thấy yêu cầu.',404);
       const review=await trx('customer_match_review').where({[`${source}_id`]:id}).first('id','reason','status','created_at','candidates_truncated','resolved_by','resolved_at');
       const candidateIds=review?await trx('customer_match_candidate').where({review_id:review.id}).select('customer_id'):[];
       const ids=[...new Set<string>([...candidateIds.map(row=>row.customer_id).filter(Boolean),...(parent.customer_id?[parent.customer_id]:[]),...(selectedCustomer?[selectedCustomer]:[])])];
@@ -36,8 +36,8 @@ export class CustomerMatchService{
     const customerId=requestKey(input.customer_id),key=requestKey(input.request_key);
     const hash=operationHash(source,id,'customer_link_confirmed',{customer_id:customerId,profile_fingerprint:input.expected_profile_fingerprint,expected_version:input.expected_version,confirmed:true});
     return this.connection.db.transaction(async trx=>{
-      await authorizeEffectiveActor(trx,actorId,[`${source}.read`,'customer.read','customer_match.resolve']);
-      const parent=await trx(`${source}_request`).where({id}).forUpdate().first('customer_id','version','deleted_at');if(!parent)throw requestError('NOT_FOUND','Không tìm thấy yêu cầu.',404);
+      const actor=await authorizeEffectiveActor(trx,actorId,[`${source}.read`,'customer.read','customer_match.resolve']);
+      const parent=await trx(`${source}_request`).where({id}).forUpdate().first('customer_id','version','deleted_at','assigned_to');if(!parent||(!actor.roles.includes('super_admin')&&parent.assigned_to!==actor.logic_user_id))throw requestError('NOT_FOUND','Không tìm thấy yêu cầu.',404);
       if(parent.deleted_at)throw requestError('REQUEST_ARCHIVED','Không thể liên kết hồ sơ với yêu cầu đã lưu trữ.',409);
       const review=await trx('customer_match_review').where({[`${source}_id`]:id}).forUpdate().first('id','status');if(!review)throw requestError('NOT_FOUND','Yêu cầu không có đối chiếu hồ sơ đang chờ.',404);
       const mutation=await reserveRequestMutation(trx,actorId,key,hash,'customer_link_confirmed');

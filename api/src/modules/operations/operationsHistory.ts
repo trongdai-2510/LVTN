@@ -16,7 +16,7 @@ export class OperationsHistory{
     if(!notificationSources.includes(module as NotificationSource))throw new AppError({code:'VALIDATION_ERROR',message:'Phân hệ lịch sử chưa hợp lệ.',statusCode:400});before=requestTimelineCursor(before);const source=module as NotificationSource;
     return this.connection.db.transaction(async trx=>{
       const actor=await authorizeEffectiveActor(trx,actorId,source==='account'&&actorId===id?[]:sourceReadPermissions(source)),record=(await loadSources(trx,source,[id],true)).get(id);
-      if(!record)throw new AppError({code:'NOT_FOUND',message:'Không tìm thấy bản ghi nguồn.',statusCode:404});
+      if(!record||(['contact','quote'].includes(source)&&!actor.roles.includes('super_admin')&&record.assigned_to!==actor.logic_user_id))throw new AppError({code:'NOT_FOUND',message:'Không tìm thấy bản ghi nguồn.',statusCode:404});
       if(record.requires_variant_read&&!actor.permissions.includes('product_variant.read')||record.requires_import_read&&!actor.permissions.includes('import.read'))throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn chưa có đủ quyền đọc nguồn lịch sử này.',statusCode:403});
       const query=trx('business_event as e').leftJoin('admin_user as u','u.id','e.actor_id').where({'e.source_module':source,'e.source_record_id':id});if(before)query.where('e.sequence','<',before);if(['contact','quote'].includes(source)&&!actor.permissions.includes(`${source}_interaction.read`))query.whereNot('e.type','interaction_recorded');
       const events=await query.select('e.id','e.sequence','e.type','e.payload','e.occurred_at','u.display_name as actor_name').orderBy('e.sequence','desc').limit(51),items=events.slice(0,50).map(event=>({...event,payload:safePayload(event.payload??{},source==='account')}));

@@ -103,7 +103,11 @@ export class OperationsWork {
     let owner=trx.raw('null::integer'),creator=trx.raw('null::uuid'),title=trx.raw('??',['s.full_name']),version=trx.raw('s.version::text'),created='s.created_at',deleted='s.deleted_at',blocked:Knex.Raw=trx.raw('false');
     let owned:Knex.QueryBuilder|Knex.Raw=trx.raw('false'),available:Knex.QueryBuilder|Knex.Raw=trx.raw('false'),manageable:boolean|Knex.Raw=false;
     if(module==='contact'||module==='quote'){
-      owner=trx.raw('s.assigned_to');manageable=actor.permissions.includes(`${module}.assign`);
+      owner=trx.raw('s.assigned_to');manageable=!!actor.manages_requests&&actor.permissions.includes(`${module}.assign`);
+      if (!manageable) query.where(scope=>{
+        scope.where('s.assigned_to',actor.logic_user_id??-1);
+        if(actor.permissions.includes(`${module}.assign`))scope.orWhereNull('s.assigned_to');
+      });
       const eligible=new LogicUserReferenceRepository({db:trx} as unknown as KnexService).assignableLogicIds(`${module}.read`,`${module}.update_status`,trx);
       blocked=trx.raw('s.assigned_to is not null and s.assigned_to not in (?)',[eligible]);
       if(actor.logic_user_id!=null&&actor.permissions.includes(`${module}.update_status`)){
@@ -134,7 +138,6 @@ export class OperationsWork {
       restrictRevisionRead(query,trx,'s',actor.permissions.includes('product_variant.read'),actor.permissions.includes('import.read'));
       blocked=revisionBlockedSql(trx,'s','g');
     }
-    // Scope is responsibility or an explicit dispatch capability, never role labels.
     query.where(scope=>scope.where(owned).orWhere(available).orWhereRaw('?', [manageable]));
     return query.select({source_module:trx.raw('?::text',[module]),source_record_id:trx.raw('??',[id]),title,source_status:typeof status==='string'?trx.raw('??',[status]):status,assigned_to:owner,creator_id:creator,source_version:version,created_at:trx.raw('??',[created]),deleted_at:trx.raw('??',[deleted]),blocked,owned,available,manageable:trx.raw('?::boolean',[manageable])});
   }

@@ -24,3 +24,18 @@ export async function reserveRequestMutation(trx: Knex.Transaction, actorId: str
   if (!previous || previous.content_hash !== hash) throw requestError('REQUEST_KEY_CONFLICT', 'Mã xác nhận đã được dùng cho nội dung hoặc yêu cầu khác.', 409);
   return { id: String(previous.result_id), replayed: true };
 }
+
+export async function checkFollowupChange(
+  trx: Knex.Transaction, source: RequestSource, id: string, action: 'status' | 'assign'
+) {
+  const followup = await trx('request_followup').where(source + '_id', id).first('stage', 'order_ref', 'version');
+  if (!followup) return;
+  if (action === 'status') {
+    throw requestError('FOLLOWUP_STATUS', 'Cập nhật kết quả trong mục Theo dõi chăm sóc để đồng bộ trạng thái.', 409);
+  }
+  if (followup.order_ref || ['resolved', 'lost', 'callback'].includes(followup.stage)) {
+    throw requestError('FOLLOWUP_OWNER', 'Hồ sơ đã ghi nhận kết quả. Không thể đổi người phụ trách.', 409);
+  }
+  // An order opened before reassignment must be reconfirmed with the new owner.
+  await trx('request_followup').where(source + '_id', id).update({version: followup.version + 1});
+}

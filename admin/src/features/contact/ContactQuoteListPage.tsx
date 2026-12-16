@@ -1,4 +1,5 @@
 'use client';
+import { OfflineIntake } from './OfflineIntake';
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -283,6 +284,7 @@ export function ContactQuoteListPage({
 
   return (
     <section className="admin-page">
+      {type==='contact'&&auth.permissions.includes('contact.assign')&&auth.permissions.includes('contact.update_status')&&<OfflineIntake/>}
       {/* Page header */}
       <div>
         <div className="flex items-center gap-2">

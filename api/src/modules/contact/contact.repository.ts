@@ -1,5 +1,5 @@
 import { assertEffectiveAccess, lockEffectiveActors } from '../../common/permissions/effective-access';
-import { appendRequestEvent, authorizedRequestActor, reserveRequestMutation, type RequestMutationContext } from '../request-work/requestEvents';
+import { checkFollowupChange, appendRequestEvent, authorizedRequestActor, reserveRequestMutation, type RequestMutationContext } from '../request-work/requestEvents';
 import { assertRequestVersion, operationHash, requestKey } from '../request-work/requestWorkPolicy';
 import { Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
@@ -100,12 +100,13 @@ export class ContactRepository {
 
   async updateStatus(id: string, status: ContactStatus, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.update_status']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.update_status']);
       const contact = await this.lockContact(trx, id);
-      if (!contact) return 'not_found' as const;
+      if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (contact.deleted_at) return 'archived' as const;
       assertRequestVersion(contact.version, context.expected_version);
       if (contact.status === status) return 'updated' as const;
+      await checkFollowupChange(trx, 'contact', id, 'status');
       await trx(CONTACT_REQUEST_TABLE).where({ id }).update({ status });
       await appendRequestEvent(trx, 'contact', id, 'status_changed', context.actor_id, { previous_status: contact.status, next_status: status });
       return 'updated' as const;
@@ -114,9 +115,9 @@ export class ContactRepository {
 
   async archive(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.archive']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.archive']);
       const contact = await this.lockContact(trx, id);
-      if (!contact) return 'not_found' as const;
+      if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (contact.deleted_at) return 'archived' as const;
       await appendRequestEvent(trx, 'contact', id, 'archived', context.actor_id);
       await trx(CONTACT_REQUEST_TABLE).where({ id }).update({ deleted_at: trx.fn.now() });
@@ -126,9 +127,9 @@ export class ContactRepository {
 
   async restore(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.restore']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.restore']);
       const contact = await this.lockContact(trx, id);
-      if (!contact) return 'not_found' as const;
+      if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (!contact.deleted_at) return 'active' as const;
       await appendRequestEvent(trx, 'contact', id, 'restored', context.actor_id);
       await trx(CONTACT_REQUEST_TABLE).where({ id }).update({ deleted_at: null });
@@ -138,9 +139,9 @@ export class ContactRepository {
 
   async permanentlyDelete(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.archive']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact.archive']);
       const contact = await this.lockContact(trx, id);
-      if (!contact) return 'not_found' as const;
+      if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (!contact.deleted_at) return 'active' as const;
       await appendRequestEvent(trx, 'contact', id, 'permanently_deleted', context.actor_id);
       await trx(CONTACT_REQUEST_TABLE).where({ id }).delete();
@@ -152,9 +153,9 @@ export class ContactRepository {
     return this.knexService.db.transaction(async (trx) => {
       const candidate = assignedTo === null ? null : await trx('admin_user').where({ logic_user_id: assignedTo }).first('id');
       const accounts = await lockEffectiveActors(trx, [context.actor_id, ...(candidate ? [candidate.id] : [])]);
-      assertEffectiveAccess(accounts.get(context.actor_id), ['contact.read', 'contact.assign']);
+      const actor = assertEffectiveAccess(accounts.get(context.actor_id), ['contact.read', 'contact.assign']);
       const contact = await this.lockContact(trx, id);
-      if (!contact) return 'not_found' as const;
+      if (!contact || (!actor.roles.includes('super_admin') && (contact.assigned_to !== null || assignedTo !== actor.logic_user_id))) return 'not_found' as const;
       if (contact.deleted_at) return 'archived' as const;
       assertRequestVersion(contact.version, context.expected_version);
       if (assignedTo !== null) {
@@ -166,6 +167,7 @@ export class ContactRepository {
         if (assignee.roles.length !== 1) return 'assignee_not_eligible' as const;
       }
       if (contact.assigned_to === assignedTo) return 'updated' as const;
+      await checkFollowupChange(trx, 'contact', id, 'assign');
       await trx(CONTACT_REQUEST_TABLE).where({ id }).update({ assigned_to: assignedTo });
       await appendRequestEvent(trx, 'contact', id, 'assignee_changed', context.actor_id, { previous_assignee: contact.assigned_to, next_assignee: assignedTo });
       return 'updated' as const;
@@ -174,9 +176,9 @@ export class ContactRepository {
 
   async createInternalNote(contactId: string, noteText: string, addedBy: number | null, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact_note.create']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['contact.read', 'contact_note.create']);
       const contact = await this.lockContact(trx, contactId);
-      if (!contact) return { status: 'not_found' as const };
+      if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return { status: 'not_found' as const };
       if (contact.deleted_at) return { status: 'archived' as const };
       const key = requestKey(context.request_key);
       const reserved = await reserveRequestMutation(trx, context.actor_id, key, operationHash('contact', contactId, 'internal_note_added', { note_text: noteText }), 'internal_note_added');

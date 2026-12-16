@@ -1,5 +1,5 @@
 import { assertEffectiveAccess, lockEffectiveActors } from '../../common/permissions/effective-access';
-import { appendRequestEvent, authorizedRequestActor, reserveRequestMutation, type RequestMutationContext } from '../request-work/requestEvents';
+import { checkFollowupChange, appendRequestEvent, authorizedRequestActor, reserveRequestMutation, type RequestMutationContext } from '../request-work/requestEvents';
 import { assertRequestVersion, operationHash, requestKey } from '../request-work/requestWorkPolicy';
 import { Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
@@ -124,9 +124,9 @@ export class QuoteRepository {
 
   async archive(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.archive']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.archive']);
       const quote = await this.lockQuote(trx, id);
-      if (!quote) return 'not_found' as const;
+      if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
       await appendRequestEvent(trx, 'quote', id, 'archived', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ deleted_at: trx.fn.now() });
@@ -136,9 +136,9 @@ export class QuoteRepository {
 
   async restore(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.restore']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.restore']);
       const quote = await this.lockQuote(trx, id);
-      if (!quote) return 'not_found' as const;
+      if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (!quote.deleted_at) return 'active' as const;
       await appendRequestEvent(trx, 'quote', id, 'restored', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ deleted_at: null });
@@ -148,9 +148,9 @@ export class QuoteRepository {
 
   async permanentlyDelete(id: string, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.archive']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.archive']);
       const quote = await this.lockQuote(trx, id);
-      if (!quote) return 'not_found' as const;
+      if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (!quote.deleted_at) return 'active' as const;
       await appendRequestEvent(trx, 'quote', id, 'permanently_deleted', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).delete();
@@ -160,12 +160,13 @@ export class QuoteRepository {
 
   async updateStatus(id: string, status: QuoteStatus, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.update_status']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote.update_status']);
       const quote = await this.lockQuote(trx, id);
-      if (!quote) return 'not_found' as const;
+      if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
       assertRequestVersion(quote.version, context.expected_version);
       if (quote.status === status) return 'updated' as const;
+      await checkFollowupChange(trx, 'quote', id, 'status');
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ status });
       await appendRequestEvent(trx, 'quote', id, 'status_changed', context.actor_id, { previous_status: quote.status, next_status: status });
       return 'updated' as const;
@@ -176,9 +177,9 @@ export class QuoteRepository {
     return this.knexService.db.transaction(async (trx) => {
       const candidate = assignedTo === null ? null : await trx('admin_user').where({ logic_user_id: assignedTo }).first('id');
       const accounts = await lockEffectiveActors(trx, [context.actor_id, ...(candidate ? [candidate.id] : [])]);
-      assertEffectiveAccess(accounts.get(context.actor_id), ['quote.read', 'quote.assign']);
+      const actor = assertEffectiveAccess(accounts.get(context.actor_id), ['quote.read', 'quote.assign']);
       const quote = await this.lockQuote(trx, id);
-      if (!quote) return 'not_found' as const;
+      if (!quote || (!actor.roles.includes('super_admin') && (quote.assigned_to !== null || assignedTo !== actor.logic_user_id))) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
       assertRequestVersion(quote.version, context.expected_version);
       if (assignedTo !== null) {
@@ -190,6 +191,7 @@ export class QuoteRepository {
         if (assignee.roles.length !== 1) return 'assignee_not_eligible' as const;
       }
       if (quote.assigned_to === assignedTo) return 'updated' as const;
+      await checkFollowupChange(trx, 'quote', id, 'assign');
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ assigned_to: assignedTo });
       await appendRequestEvent(trx, 'quote', id, 'assignee_changed', context.actor_id, { previous_assignee: quote.assigned_to, next_assignee: assignedTo });
       return 'updated' as const;
@@ -198,9 +200,9 @@ export class QuoteRepository {
 
   async createInternalNote(quoteId: string, noteText: string, addedBy: number | null, context: RequestMutationContext) {
     return this.knexService.db.transaction(async (trx) => {
-      await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote_note.create']);
+      const actor = await authorizedRequestActor(trx, context.actor_id, ['quote.read', 'quote_note.create']);
       const quote = await this.lockQuote(trx, quoteId);
-      if (!quote) return { status: 'not_found' as const };
+      if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return { status: 'not_found' as const };
       if (quote.deleted_at) return { status: 'archived' as const };
       const key = requestKey(context.request_key);
       const reserved = await reserveRequestMutation(trx, context.actor_id, key, operationHash('quote', quoteId, 'internal_note_added', { note_text: noteText }), 'internal_note_added');

@@ -4,7 +4,7 @@ export type NotificationSource=WorkSource|'account';
 export const terminalWorkStatuses=['done','spam','invalid','applied','cancelled','published','rejected','archived'];
 export const inProgressWorkStatuses=['in_progress','in_review','partially_applied'];
 export function sourceReadPermissions(source:NotificationSource):string[]{return source==='account'?['admin_user.read']:source==='media'?['product_group.read','product_variant.read','file.read']:source==='product_revision'?['product_group.read']:[`${source}.read`];}
-export interface OperationsActor { id:string;logic_user_id:number|null;active:boolean;permissions:readonly string[];can_review_products:boolean;can_review_content?:boolean }
+export interface OperationsActor { manages_requests?:boolean; id:string;logic_user_id:number|null;active:boolean;permissions:readonly string[];can_review_products:boolean;can_review_content?:boolean }
 export interface OperationsSource { module:NotificationSource;id:string;exists:boolean;status:string;deleted_at:string|null;assigned_to:number|null;version:number|string;creator_id:string|null;assignee_eligible?:boolean;blocker_reason?:string|null;latest_failure_event_id?:string|null;latest_attention_event_id?:string|null;requires_variant_read?:boolean;requires_import_read?:boolean }
 export interface AudienceRule {code?:string;active:boolean;strategy:'assignee'|'creator'|'reviewers'|'dispatchers'|'subject';recipient_ids:readonly string[]}
 export interface SourceEvent {id?:string;type:string;actor_id:string|null;payload:Record<string,unknown>}
@@ -26,6 +26,7 @@ function sourcePermissions(actor:OperationsActor,source:OperationsSource,strateg
 export function canViewNotification(actor:OperationsActor,source:OperationsSource,rule:AudienceRule):boolean {
   if(source.module==='account')return actor.active&&source.exists&&!source.deleted_at&&actor.id===source.id&&rule.strategy==='subject';
   if(!actor.active||!source.exists||!sourcePermissions(actor,source,rule.strategy))return false;
+  if ((source.module==='contact'||source.module==='quote') && actor.manages_requests===false && source.assigned_to!==actor.logic_user_id) return false;
   if(rule.strategy==='assignee')return actor.logic_user_id!==null&&actor.logic_user_id===source.assigned_to;
   if(rule.strategy==='creator')return source.creator_id===actor.id;
   return rule.recipient_ids.includes(actor.id);

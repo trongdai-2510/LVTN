@@ -15,8 +15,8 @@ export class AuditLogController {
 
   @Get()
   @RequirePermissions('audit_log.read')
-  listAuditLogs(@Query() query: AuditLogListQueryDto) {
-    return this.auditLogService.listAuditLogs(query);
+  listAuditLogs(@Query() query: AuditLogListQueryDto, @CurrentUser() user: CurrentUserContext) {
+    return this.auditLogService.listAuditLogs(query,user);
   }
 
   @Get(':id')

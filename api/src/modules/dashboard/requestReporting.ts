@@ -22,6 +22,8 @@ export async function requestReport(connection:KnexService,actorId:string,input:
   const filter=requestReportFilter(input),asOf=new Date().toISOString();
   return connection.db.transaction(async trx=>{
     const actor=await authorizeEffectiveActor(trx,actorId,[]),capabilities=(['contact','quote']as const).filter(source=>actor.permissions.includes(`${source}.read`));
+    const owner=actor.roles.includes('super_admin')?undefined:actor.logic_user_id;
+    if(owner!==undefined)filter.assigned_to=owner;
     const forbidden=()=>new AppError({code:'AUTH_FORBIDDEN',message:'Bạn không có quyền xem nguồn hoặc bộ lọc báo cáo này.',statusCode:403});
     if(filter.source&&!capabilities.includes(filter.source))throw forbidden();
     if((filter.product_group_id||filter.product_variant_id||filter.brand_id||filter.category_id)&&!actor.permissions.includes('product_group.read'))throw forbidden();
@@ -31,7 +33,7 @@ export async function requestReport(connection:KnexService,actorId:string,input:
     for(let instant=Date.parse(filter.from+'T00:00:00Z');instant<=Date.parse(filter.to+'T00:00:00Z');instant+=86400000)series.set(new Date(instant).toISOString().slice(0,10),{contact:0,quote:0});
     for(const source of sources){
       const base=()=>requestScope(trx,source,filter),scopedEvents=events(trx,source,asOf,filter,actor.permissions.includes(`${source}_interaction.read`));
-      const options=await requestScope(trx,source,{...filter,assigned_to:undefined}).join('admin_user as u','u.logic_user_id','r.assigned_to').distinct('u.logic_user_id','u.display_name').orderBy('u.display_name').limit(501);
+      const options=await requestScope(trx,source,{...filter,assigned_to:owner}).join('admin_user as u','u.logic_user_id','r.assigned_to').distinct('u.logic_user_id','u.display_name').orderBy('u.display_name').limit(501);
       if(options.length>500)assigneesTruncated=true;for(const user of options.slice(0,500))assignees.set(Number(user.logic_user_id),user.display_name);
       const totals=await base().select(trx.raw('count(*)::integer as total'),...statuses.map(status=>trx.raw('count(*) filter(where r.status=?)::integer as ??',[status,`status_${status}`]))).first();
       const measured=base().leftJoin(scopedEvents.clone().as('e'),'e.source_record_id','r.id');

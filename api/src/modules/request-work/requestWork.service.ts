@@ -13,9 +13,9 @@ export class RequestWorkService {
   async record(source: RequestSource, id: string, actorId: string, input: Record<string, unknown>) {
     const normalized = normalizeInteraction(input);
     return this.connection.db.transaction(async trx => {
-      await authorizedRequestActor(trx, actorId, [`${source}.read`,`${source}_interaction.create`]);
-      const parent = await trx(`${source}_request`).where({ id }).forUpdate().first('id','deleted_at');
-      if (!parent) throw requestError('NOT_FOUND', 'Không tìm thấy yêu cầu.', 404);
+      const actor = await authorizedRequestActor(trx, actorId, [`${source}.read`,`${source}_interaction.create`]);
+      const parent = await trx(`${source}_request`).where({ id }).forUpdate().first('id','assigned_to','deleted_at');
+      if (!parent || (!actor.roles.includes('super_admin') && parent.assigned_to !== actor.logic_user_id)) throw requestError('NOT_FOUND', 'Không tìm thấy yêu cầu.', 404);
       if (parent.deleted_at) throw requestError('REQUEST_ARCHIVED', 'Không thể ghi tương tác vào yêu cầu đã lưu trữ.', 409);
       const reserved = await reserveRequestMutation(trx, actorId, normalized.request_key, interactionHash(source, id, normalized), 'interaction_recorded');
       if (!reserved.replayed) {
@@ -32,8 +32,8 @@ export class RequestWorkService {
     before=requestTimelineCursor(before);
     return this.connection.db.transaction(async trx => {
       const actor = await authorizedRequestActor(trx, actorId, [`${source}.read`]);
-      const parent = await trx(`${source}_request`).where({ id }).first('id','created_at','deleted_at','version');
-      if (!parent) throw requestError('NOT_FOUND', 'Không tìm thấy yêu cầu.', 404);
+      const parent = await trx(`${source}_request`).where({ id }).first('id','assigned_to','created_at','deleted_at','version');
+      if (!parent || (!actor.roles.includes('super_admin') && parent.assigned_to !== actor.logic_user_id)) throw requestError('NOT_FOUND', 'Không tìm thấy yêu cầu.', 404);
       const canReadInteractions = actor.permissions.includes(`${source}_interaction.read`);
       const query = trx('business_event as e').leftJoin('admin_user as a','a.id','e.actor_id').where({ 'e.source_module': source, 'e.source_record_id': id });
       if (!canReadInteractions) query.whereNot('e.type','interaction_recorded');

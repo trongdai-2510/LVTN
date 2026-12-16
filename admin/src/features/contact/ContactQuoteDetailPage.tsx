@@ -41,6 +41,7 @@ import { formatAdminError } from '@/lib/admin-error-messages';
 import { formatDate, formatValue } from '@/lib/formatters';
 import { PERMISSIONS } from '@/lib/permissions';
 import { RequestTimeline } from './RequestTimeline';
+import { FollowupPanel } from './FollowupPanel';
 import { CustomerMatchPanel } from './CustomerMatchPanel';
 import type {RequestWriteGate} from './requestWriteGate';
 
@@ -107,6 +108,7 @@ export function ContactQuoteDetailPage({
     if (actionError) showToast({ tone: 'error', title: 'Không cập nhật được yêu cầu', description: actionError });
   }, [actionError, showToast]);
 
+  const [careStage,setCareStage]=useState('');
   const [statusDraft, setStatusDraft]   = useState('');
   const [statusSaving, setStatusSaving] = useState(false);
   const statusSavingRef                 = useRef(false);
@@ -184,7 +186,7 @@ export function ContactQuoteDetailPage({
   const permissions     = authState.permissions;
   const canUpdateStatus = permissions.includes(text.statusPermission);
   const canCreateNote   = permissions.includes(text.notePermission);
-  const canAssign       = permissions.includes(text.assigneePermission);
+  const canAssign       = authState.roles.includes('super_admin') && permissions.includes(text.assigneePermission);
   const canArchive      = text.archivePermission ? permissions.includes(text.archivePermission) : false;
   const canRestore      = text.restorePermission ? permissions.includes(text.restorePermission) : false;
   const canViewCustomer = permissions.includes(PERMISSIONS.customerRead);
@@ -429,6 +431,21 @@ export function ContactQuoteDetailPage({
             </Card>
           )}
 
+          <FollowupPanel
+            key={type + id}
+            onStage={setCareStage}
+            writeGate={writeGate}
+            refresh={() => load(true)}
+            source={type}
+            id={id}
+            version={entity.version}
+            archived={isArchived || !canUpdateStatus || ['spam', 'invalid'].includes(currentStatus)}
+            defaults={quoteItems.map(item => ({
+              name: String(item.product_variant_model_code || item.product_group_name || ''),
+              quantity: Number(item.quantity) || 0,
+              price: Number(item.public_price_amount_at_request) || 0
+            }))}
+          />
           {/* Khách hàng — ưu tiên 2 */}
           <CustomerCard entity={entity} customerId={customerId} canViewCustomer={canViewCustomer} />
           <CustomerMatchPanel source={type} id={id} version={entity.version} writeGate={writeGate} onResolved={()=>load(true)}/>
@@ -472,7 +489,7 @@ export function ContactQuoteDetailPage({
                     aria-label="Trạng thái"
                     className="border-[#b9cddd] bg-white font-medium"
                     value={statusDraft}
-                    disabled={mutationBusy}
+                    disabled={mutationBusy||!!careStage}
                     onChange={(e) => {
                       if(refreshRequiredRef.current||mutationRef.current&&mutationRef.current!=='status')return;
                       setStatusDraft(e.target.value);
@@ -483,7 +500,7 @@ export function ContactQuoteDetailPage({
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </Select>
-                  <p className="mt-2 text-xs text-slate-600">Chọn trạng thái để lưu ngay.</p>
+                  <p className="mt-2 text-xs text-slate-600">{careStage?'Trạng thái cập nhật theo kết quả chăm sóc.':'Chọn trạng thái để lưu ngay.'}</p>
                 </>
               ) : (
                 <>
@@ -506,7 +523,7 @@ export function ContactQuoteDetailPage({
                   aria-label="Người phụ trách"
                   className="border-[#b9cddd] bg-white font-medium"
                   value={assigneeDraft}
-                  disabled={mutationBusy}
+                  disabled={mutationBusy||!!careStage&&!['open','quoted'].includes(careStage)}
                   onChange={(e) => {
                     if(mutationRef.current||refreshRequiredRef.current)return;
                     setAssigneeDraft(e.target.value);

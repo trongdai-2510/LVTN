@@ -15,14 +15,14 @@ export class ContactController {
 
   @Get()
   @RequirePermissions('contact.read')
-  listContacts(@Query() query: ContactListQueryDto) {
-    return this.contactService.listContacts(query);
+  listContacts(@Query() query: ContactListQueryDto, @CurrentUser() user: CurrentUserContext) {
+    return this.contactService.listContacts(query, user);
   }
 
   @Get(':id')
   @RequirePermissions('contact.read')
-  getContactDetail(@Param('id') id: string) {
-    return this.contactService.getContactDetail(id);
+  getContactDetail(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.contactService.getContactDetail(id, user);
   }
 
   @Put(':id/status')

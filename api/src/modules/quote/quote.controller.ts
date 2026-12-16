@@ -15,14 +15,14 @@ export class QuoteController {
 
   @Get()
   @RequirePermissions('quote.read')
-  listQuotes(@Query() query: QuoteListQueryDto) {
-    return this.quoteService.listQuotes(query);
+  listQuotes(@Query() query: QuoteListQueryDto, @CurrentUser() user: CurrentUserContext) {
+    return this.quoteService.listQuotes(query, user);
   }
 
   @Get(':id')
   @RequirePermissions('quote.read')
-  getQuoteDetail(@Param('id') id: string) {
-    return this.quoteService.getQuoteDetail(id);
+  getQuoteDetail(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.quoteService.getQuoteDetail(id, user);
   }
 
   @Put(':id/status')

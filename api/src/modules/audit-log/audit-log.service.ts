@@ -75,7 +75,7 @@ function canReadAuditPayload(
 export class AuditLogService {
   constructor(private readonly auditLogRepository: AuditLogRepository) {}
 
-  async listAuditLogs(query: AuditLogListQueryDto) {
+  async listAuditLogs(query: AuditLogListQueryDto, user?: CurrentUser) {
     const pagination = getPaginationParams(query);
     const createdFrom = normalizeOptionalDate('created_from', query.created_from);
     const createdTo = normalizeOptionalDate('created_to', query.created_to, true);
@@ -91,7 +91,7 @@ export class AuditLogService {
       created_from: createdFrom,
       created_to: createdTo
     };
-    const result = await this.auditLogRepository.list({ filters, limit: pagination.limit, offset: pagination.offset });
+    const result = await this.auditLogRepository.list({ user, filters, limit: pagination.limit, offset: pagination.offset });
     return {
       items: result.items,
       pagination: createPaginationMeta({ page: pagination.page, pageSize: pagination.pageSize, total: result.total }),
@@ -109,7 +109,7 @@ export class AuditLogService {
 
   async getAuditLogDetail(auditLogId: string, user: CurrentUser | null) {
     const id = assertUuid('audit_log_id', auditLogId);
-    const auditLog = await this.auditLogRepository.findById(id);
+    const auditLog = await this.auditLogRepository.findById(id, user);
     if (!auditLog) throw new AppError({ code: ErrorCodes.NOT_FOUND, message: 'Audit log was not found.', statusCode: HttpStatus.NOT_FOUND });
     if (!canReadAuditPayload(user, auditLog.entity_type, auditLog.old_value, auditLog.new_value)) {
       return {

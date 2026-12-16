@@ -9,7 +9,8 @@ import { QuoteRepository } from '../../src/modules/quote/quote.repository';
 import { AuthRepository } from '../../src/modules/auth/auth.repository';
 
 test('contact and quote assignment reject an active user without processing rights', async (context) => {
-  context.mock.method(AuthRepository.prototype, 'getUserAccess', async () => ({ roles: ['custom_qa'], permissions: ['contact.read','contact.assign','contact.update_status','quote.read','quote.assign','quote.update_status'] }));
+  let role = 'sales_admin';
+  context.mock.method(AuthRepository.prototype, 'getUserAccess', async () => ({ roles: [role], permissions: ['contact.read','contact.assign','contact.update_status','quote.read','quote.assign','quote.update_status'] }));
   for (const kind of ['contact', 'quote'] as const) {
     let wrote = false;
     let eligible = false;
@@ -25,7 +26,7 @@ test('contact and quote assignment reject an active user without processing righ
         pluck: async () => ['role-id'],
         then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(table === 'admin_user' ? [{ id: 'actor-id', status: 'active', logic_user_id: 43 }, { id: 'active-user', status: 'active', logic_user_id: 42 }] : table === 'admin_user_role' ? [{ admin_user_id: 'actor-id', admin_role_id: 'role-id' }, { admin_user_id: 'active-user', admin_role_id: 'role-id' }] : []).then(resolve),
         insert: async () => undefined,
-        first: async () => table === 'admin_user'
+        first: async () => table === 'request_followup' ? undefined : table === 'admin_user'
           ? { id: 'active-user', status: 'active', logic_user_id: 42 }
           : { id: 'request-id', deleted_at: null, version: 1, assigned_to: null },
         update: async () => { wrote = true; }
@@ -49,6 +50,10 @@ test('contact and quote assignment reject an active user without processing righ
       : new QuoteRepository(knex, logicUsers);
 
     const mutation = { actor_id: 'actor-id', expected_version: 1 };
+    role = 'sales_admin';
+    assert.equal(await repository.updateAssignee('request-id', 42, mutation), 'not_found');
+    assert.equal(wrote, false);
+    role = 'super_admin';
     assert.equal(await repository.updateAssignee('request-id', 42, mutation), 'assignee_not_eligible');
     assert.equal(wrote, false);
     eligible = true;

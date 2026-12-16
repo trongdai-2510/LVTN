@@ -23,6 +23,11 @@ import {
 @Injectable()
 export class CustomerRepository {
   constructor(private readonly knexService: KnexService) {}
+  private requestOwner: number | null = null;
+  private scopedRequests(actor: {roles:string[];logic_user_id:number}) {
+    this.requestOwner = actor.roles.includes('super_admin') ? null : actor.logic_user_id;
+    return this;
+  }
 
   async withMutation<T>(actorId:string,operation:'create'|'update'|'archive'|'restore'|'permanent_delete',id:string|null,expectedFingerprint:string|undefined,write:(repository:CustomerRepository)=>Promise<{entity_id:string;value:T}>):Promise<T>{
     return this.knexService.db.transaction(async trx=>{
@@ -59,7 +64,7 @@ export class CustomerRepository {
       const actor = await authorizeEffectiveActor(trx, actorId, ['customer.read']);
       const sources = ['contact','quote'].filter(source => actor.permissions.includes(`${source}.read`));
       if ((params.filters.source_kind === 'contact' || params.filters.source_kind === 'both') && !sources.includes('contact') || (params.filters.source_kind === 'quote' || params.filters.source_kind === 'both') && !sources.includes('quote')) throw new AppError({code:'AUTH_FORBIDDEN',message:'Bạn không có quyền lọc theo nguồn yêu cầu này.',statusCode:403});
-      const result = await new CustomerRepository({db:trx} as unknown as KnexService).list({...params,allowed_sources:sources});
+      const result = await new CustomerRepository({db:trx} as unknown as KnexService).scopedRequests(actor).list({...params,allowed_sources:sources});
       return { ...result, items: result.items.map(row => ({...row, contact_count:sources.includes('contact')?row.contact_count:null,quote_count:sources.includes('quote')?row.quote_count:null})), source_capabilities: sources };
     });
   }
@@ -67,7 +72,7 @@ export class CustomerRepository {
   async detailForActor(id: string, actorId: string) {
     return this.knexService.db.transaction(async trx => {
       const actor = await authorizeEffectiveActor(trx, actorId, ['customer.read']);
-      const repo = new CustomerRepository({db:trx} as unknown as KnexService);
+      const repo = new CustomerRepository({db:trx} as unknown as KnexService).scopedRequests(actor);
       const source=await this.writeSource(trx,id,false);if(!source)return null;
       const {customer_write_version:_,...customer}=source;
       const sources = ['contact','quote'].filter(source => actor.permissions.includes(`${source}.read`));
@@ -77,7 +82,7 @@ export class CustomerRepository {
       const interactions = await repo.listInteractions(id,sources);
       const query = trx('business_event as e').leftJoin('admin_user as a','a.id','e.actor_id').where(builder => {
         if (!sources.length) builder.whereRaw('false');
-        for(const source of sources) builder.orWhere(branch => branch.where('e.source_module',source).whereIn('e.source_record_id',trx(`${source}_request`).where({customer_id:id}).select('id')));
+        for(const source of sources) builder.orWhere(branch => branch.where('e.source_module',source).whereIn('e.source_record_id',trx(`${source}_request`).where({customer_id:id}).modify(q=>{if(repo.requestOwner!==null)q.where('assigned_to',repo.requestOwner);}).select('id')));
       });
       for (const source of sources) if (!actor.permissions.includes(`${source}_interaction.read`)) query.whereNot(branch => branch.where('e.source_module',source).where('e.type','interaction_recorded'));
       const workHistory = await query.select('e.id','e.type','e.source_module','e.source_record_id','e.sequence','e.occurred_at','a.display_name as actor_name').orderBy('e.sequence','desc').limit(100);
@@ -251,6 +256,7 @@ export class CustomerRepository {
         'deleted_at'
       )
       .where({ customer_id: customerId })
+      .modify(q=>{if(this.requestOwner!==null)q.where('assigned_to',this.requestOwner);})
       .orderBy('created_at', 'desc').limit(100);
 
     return rows;
@@ -283,6 +289,7 @@ export class CustomerRepository {
         )
       )
       .where(`${quoteAlias}.customer_id`, customerId)
+      .modify(q=>{if(this.requestOwner!==null)q.where('quote_record.assigned_to',this.requestOwner);})
       .orderBy(`${quoteAlias}.created_at`, 'desc').limit(100);
 
     return rows as CustomerRelatedQuote[];
@@ -307,7 +314,7 @@ export class CustomerRepository {
             contact.source_page,
             NULL::integer AS item_count
           FROM ${CONTACT_REQUEST_TABLE} AS contact
-          WHERE contact.customer_id = ? AND ?::boolean
+          WHERE contact.customer_id = ? AND ?::boolean AND (?::int IS NULL OR contact.assigned_to = ?)
 
           UNION ALL
 
@@ -334,11 +341,11 @@ export class CustomerRepository {
             GROUP BY quote_item.quote_request_id
           ) AS quote_item_count
             ON quote_item_count.quote_request_id = quote.id
-          WHERE quote.customer_id = ? AND ?::boolean
+          WHERE quote.customer_id = ? AND ?::boolean AND (?::int IS NULL OR quote.assigned_to = ?)
         ) AS customer_interactions
         ORDER BY occurred_at DESC, source_id DESC LIMIT 100
       `,
-      [customerId, allowedSources.includes('contact'), customerId, allowedSources.includes('quote')]
+      [customerId, allowedSources.includes('contact'), this.requestOwner, this.requestOwner, customerId, allowedSources.includes('quote'), this.requestOwner, this.requestOwner]
     );
 
     return (result.rows ?? []) as CustomerInteractionItem[];
@@ -449,6 +456,7 @@ export class CustomerRepository {
       .db({ contact_source: CONTACT_REQUEST_TABLE })
       .whereNotNull('contact_source.customer_id')
       .whereRaw(allowed ? 'true' : 'false')
+      .modify(q=>{if(this.requestOwner!==null)q.where('assigned_to',this.requestOwner);})
       .groupBy('contact_source.customer_id')
       .select('contact_source.customer_id')
       .count({ contact_count: 'contact_source.id' })
@@ -461,6 +469,7 @@ export class CustomerRepository {
       .db({ quote_source: QUOTE_REQUEST_TABLE })
       .whereNotNull('quote_source.customer_id')
       .whereRaw(allowed ? 'true' : 'false')
+      .modify(q=>{if(this.requestOwner!==null)q.where('assigned_to',this.requestOwner);})
       .groupBy('quote_source.customer_id')
       .select('quote_source.customer_id')
       .count({ quote_count: 'quote_source.id' })
