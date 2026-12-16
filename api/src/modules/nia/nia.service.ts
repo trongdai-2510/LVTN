@@ -10,8 +10,9 @@ import type { AiCall, AiResponse } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
 import {workSources} from '../operations/operationsRules';
 import {isWholeWorkRequest,workCoverageGaps,workMissingInformation,mediaMissingReply} from './nia.work-coverage';
+import {bindMediaReply,type MediaReply,type SavedMediaReply} from './nia.media-reply';
 
-export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];details?:string }
+export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];details?:string;follow_up?:{item_id:string;question:string} }
 interface Workflow {
   id: string; conversation_id: string; request_key: string; question: string;
   status: string; context: Record<string, unknown>; result: StoredResult | null; error_code: string | null;
@@ -33,6 +34,7 @@ interface Checkpoint {
   memory_ids?: string[];
   reply_only?:boolean;
   answer_validation?:{invalid_sources:number;invalid_records:number};
+  media_reply?:SavedMediaReply;
 }
 const controls = new Set(['tools_discover','task_plan']);
 const isReplyFailure=(flow:Workflow)=>flow.status==='failed'&&flow.error_code==='NIA_UNVERIFIED_SOURCE'&&Boolean(flow.checkpoint?.input)&&!(flow.checkpoint?.pending?.length);
@@ -118,12 +120,20 @@ export class NiaService implements OnModuleDestroy {
     return { conversation, workflows: items, proposals: await this.actions.list(id, actorId) };
   }
 
-  async send(id: string, actorId: string, question: string, requestKey: string, context: Record<string, unknown> = {}, profile: 'quick' | 'extended' = 'quick') {
+  async send(id: string, actorId: string, question: string, requestKey: string, context: Record<string, unknown> = {}, profile: 'quick' | 'extended' = 'quick',mediaReply?:MediaReply) {
     if (typeof question !== 'string' || !question.trim() || question.length > 4000 || !['quick','extended'].includes(profile)) throw aiError('VALIDATION_ERROR', 'Nội dung hoặc loại nhiệm vụ không hợp lệ.', 400);
     id = uuid(id); requestKey = uuid(requestKey);
     await this.policy.actor(actorId);
     await this.actions.conversation(this.connection.db, id, actorId);
     const safeQuestion = String(minimize(question.trim(), 0, true, 4000));
+    if(mediaReply&&typeof mediaReply.answer==='string'&&mediaReply.answer.length<=1000)mediaReply={...mediaReply,answer:String(minimize(mediaReply.answer,0,true,1000))};
+    if(mediaReply){
+      const replay=await this.connection.db<Workflow>('nia_workflow').where({conversation_id:id,request_key:requestKey}).first();
+      if(replay){
+        if(replay.question!==safeQuestion||replay.profile!==profile||fingerprint(replay.context)!==fingerprint(context)||fingerprint(replay.checkpoint?.media_reply?.request??null)!==fingerprint(mediaReply))throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã yêu cầu đã dùng cho câu trả lời khác.',409);
+        return {workflow_id:replay.id,replayed:true,status:replay.status};
+      }
+    }
     if (!context || Object.keys(context).some(key => !['resource','id','work_source','work_id'].includes(key))) throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
     if(context.work_source!=null||context.work_id!=null){
       if(!workSources.includes(context.work_source as typeof workSources[number]))throw aiError('VALIDATION_ERROR','Nguồn công việc chưa hợp lệ.',400);
@@ -138,11 +148,12 @@ export class NiaService implements OnModuleDestroy {
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))',[`nia-message:${actorId}`]);
       const replay = await trx<Workflow>('nia_workflow').where({conversation_id:id,request_key:requestKey}).first();
       if (replay) {
-        if (replay.question !== safeQuestion || fingerprint(replay.context) !== fingerprint(context) || replay.profile !== profile) throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã yêu cầu đã dùng cho nội dung khác.',409);
+        if (replay.question !== safeQuestion || fingerprint(replay.context) !== fingerprint(context) || replay.profile !== profile || fingerprint(replay.checkpoint?.media_reply?.request??null)!==fingerprint(mediaReply??null)) throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã yêu cầu đã dùng cho nội dung khác.',409);
         return {...replay,replayed:true};
       }
       await this.assertNotBusy(trx, actorId);
-      const [row] = await trx('nia_workflow').insert({id:randomUUID(),conversation_id:id,request_key:requestKey,question:safeQuestion,context,profile}).returning('*');
+      const savedReply=mediaReply?await bindMediaReply(trx,this.policy,actorId,id,context,mediaReply):undefined;
+      const [row] = await trx('nia_workflow').insert({id:randomUUID(),conversation_id:id,request_key:requestKey,question:safeQuestion,context,profile,created_at:trx.raw('clock_timestamp()'),...(savedReply?{checkpoint:{media_reply:savedReply}}:{})}).returning('*');
       return {...row,replayed:false} as Workflow & {replayed:boolean};
     });
     if (workflow.replayed) return {workflow_id:workflow.id,replayed:true,status:workflow.status};
@@ -210,7 +221,7 @@ export class NiaService implements OnModuleDestroy {
     const checkpoint = async () => {
       signal.throwIfAborted();
       const changed = await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({
-        checkpoint: {input,evidence,pending,domains:[...domains],rounds,calls,api_calls:apiCalls,memory_ids:memoryIds,reply_only:replyOnly,...(answerValidation?{answer_validation:answerValidation}:{})},usage,plan,heartbeat_at:this.connection.db.fn.now()
+        checkpoint: {input,evidence,pending,domains:[...domains],rounds,calls,api_calls:apiCalls,memory_ids:memoryIds,reply_only:replyOnly,...(answerValidation?{answer_validation:answerValidation}:{}),...(cp.media_reply?{media_reply:cp.media_reply}:{})},usage,plan,heartbeat_at:this.connection.db.fn.now()
       });
       if (!changed) throw aiError('AI_CANCELLED','Nhiệm vụ đã dừng.');
     };
@@ -274,6 +285,14 @@ export class NiaService implements OnModuleDestroy {
             input.push({role:'user',content:JSON.stringify({type:'authorized_page_context',source})});
           }
         }
+        if(cp.media_reply){
+          input.push({role:'user',content:JSON.stringify({type:'authenticated_media_reply',...cp.media_reply,instruction:'Câu trả lời này dành riêng cho tệp được chỉ định, trong công việc đang mở. Dùng thông tin vừa bổ sung để xử lý tiếp; không hỏi lại dữ liệu đã có. Sau khi lưu, tiếp tục tệp chưa xong kế tiếp ngay trong NIA. Nếu vẫn thiếu, hỏi đúng một thông tin mới của tệp này.'})});
+          if(cp.media_reply.selection){
+            const reply=cp.media_reply,selection=reply.selection!;
+            const call:AiCall={call_id:'media_reply_prepare',name:'media_prepare_link',arguments:{batch_id:reply.batch_id,item_id:reply.request.item_id,product_group_id:selection.product_group_id,product_variant_id:selection.product_variant_id,kind:reply.kind}};
+            domains.add('media');pending=[call];input.push({type:'function_call',call_id:call.call_id,name:call.name,arguments:JSON.stringify(call.arguments)});
+          }
+        }
         await checkpoint();
       }
       if (flow.resume_count) {
@@ -286,6 +305,20 @@ export class NiaService implements OnModuleDestroy {
         if(Date.now()-startedAt>=limits.durationMs) throw aiError('AI_TIMEOUT','Nhiệm vụ đã đạt thời gian xử lý của lượt này.');
         await this.actions.conversation(this.connection.db,flow.conversation_id,actorId);
         const actor = await this.policy.actor(actorId);
+        if(cp.media_reply?.selection&&!pending.length){
+          const reply=cp.media_reply;
+          const linked=evidence.find(source=>source.tool_name==='action_apply'&&(source.data as {target_id?:string}).target_id===reply.request.item_id);
+          if(!linked)throw aiError('NIA_MEDIA_REPLY_STALE','Chưa lưu được lựa chọn. Cần kiểm tra lại tệp và sản phẩm nhận.',409);
+          await verify();await checkpoint();
+          const batch=evidence.filter(source=>source.tool_name==='media_batch'&&(source.data as {batch?:{id:string}}).batch?.id===reply.batch_id).at(-1);
+          const remaining=Number((batch?.data as {counts?:{unfinished?:number}})?.counts?.unfinished??0),outcome=linked.data as {state?:string};
+          const summary=mediaMissingReply(evidence);
+          const answer=[outcome.state==='pending_review'?`Đã gửi tệp ${reply.filename} vào ${reply.selection!.label}, đang chờ duyệt.`:`Đã gán tệp ${reply.filename} vào ${reply.selection!.label}.`,summary?.answer.split('\n').filter(line=>line!=='Chưa gán thêm tệp.').join('\n')??(remaining?`Còn ${remaining} tệp cần xác nhận sản phẩm.`:'Không còn tệp chưa gán trong đợt này.')].join('\n');
+          const result:StoredResult={kind:remaining?'insufficient':'source',answer:String(minimize(answer,0,true,12000)),source_ids:[linked.evidence_id,...(summary?.source_ids??[])]};
+          const status=remaining?'partial':'completed';
+          await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result,error_code:null,usage,finished_at:this.connection.db.fn.now()});
+          return {workflow_id:flow.id,status,replayed:false};
+        }
         const fullCatalog = this.tools.catalog(actor);
         const catalog = replyOnly?[]:[...fullCatalog.filter(tool=>domains.has(domainForTool(tool.name)) || ['navigation_find','permission_explain','prepare_action','action_apply'].includes(tool.name)),discoverTool,planTool];
         if (!pending.length) {
@@ -350,9 +383,13 @@ export class NiaService implements OnModuleDestroy {
             const proposalPending = await this.connection.db('nia_tool_execution as e').join('nia_action_proposal as p','e.proposal_id','p.id').where('e.workflow_id',flow.id).where('p.status','pending').first('p.id');
             const missing=['dashboard','operations','media'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)?workMissingInformation(evidence):[];
             const result:StoredResult={...response.result,...(missing.length?{kind:'insufficient' as const}:{})};
+            if(cp.media_reply&&!cp.media_reply.selection){
+              const stillOpen=evidence.some(source=>source.tool_name==='media_batch'&&(source.data as {items?:Array<{id:string;status:string}>}).items?.some(item=>item.id===cp.media_reply!.request.item_id&&!['applied','skipped'].includes(item.status)));
+              if(stillOpen){result.kind='insufficient';result.follow_up={item_id:cp.media_reply.request.item_id,question:String(minimize(result.answer,0,true,12000))};}
+            }
             const mediaReply=missing.length?mediaMissingReply(evidence):null;
             const example=missing.find(item=>item.filename)?.filename;
-            if(mediaReply||example){
+            if(!result.follow_up&&(mediaReply||example)){
               result.details=String(minimize(result.answer,0,true,12000));
               result.answer=mediaReply?.answer??`Còn ${missing.reduce((sum,item)=>sum+item.count,0)} tệp chưa hoàn tất.\nĐể xử lý tệp ${example}, bạn cho biết mã trên tem hoặc chọn sản phẩm nhận.`;
               if(mediaReply)result.source_ids=mediaReply.source_ids;
@@ -408,6 +445,7 @@ export class NiaService implements OnModuleDestroy {
                 if(['action_apply','product_revision_resolve','media_apply_matches'].includes(call.name)&&(typeof call.arguments.request_quote!=='string'||call.arguments.request_quote.trim().length<3||!flow.question.includes(call.arguments.request_quote)))throw aiError('NIA_ACTION_INVALID','Chỉ được thực hiện theo câu giao việc hiện tại của người dùng.',400);
                 if(call.name==='product_revision_resolve'&&!evidence.some(source=>source.tool_name==='product_revision_resolution'&&(source.data as {current_fingerprint?:string}).current_fingerprint===call.arguments.expected_fingerprint&&(source.data as {revision_id?:string}).revision_id===call.arguments.revision_id))throw aiError('NIA_UNVERIFIED_TARGET','Cần đọc đối chiếu của đúng thay đổi trước khi xử lý.',400);
                 const known = collectRecordIds(evidence.map(item=>item.data));
+                if(cp.media_reply?.selection){known.add(cp.media_reply.selection.product_group_id);if(cp.media_reply.selection.product_variant_id)known.add(cp.media_reply.selection.product_variant_id);}
                 if (flow.context.id) known.add(String(flow.context.id));
                 const requestedIds = collectRecordIds(call.arguments);
                 if(call.name==='product_revision_resolution')requestedIds.add(uuid(call.arguments.q));
@@ -459,6 +497,14 @@ export class NiaService implements OnModuleDestroy {
             input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(source)});
           }
           pending = pending.slice(1);
+          if(cp.media_reply?.selection&&call.call_id==='media_reply_prepare'&&call.name==='media_prepare_link'&&source!&&(source.data as {proposal_id?:string}).proposal_id){
+            const next:AiCall={call_id:'media_reply_apply',name:'action_apply',arguments:{id:(source.data as {proposal_id:string}).proposal_id,request_quote:flow.question.slice(0,500)}};
+            pending.push(next);input.push({type:'function_call',call_id:next.call_id,name:next.name,arguments:JSON.stringify(next.arguments)});
+          }
+          if(cp.media_reply?.selection&&call.call_id==='media_reply_apply'&&call.name==='action_apply'&&source!&&fullCatalog.some(tool=>tool.name==='media_apply_matches')&&evidence.some(item=>item.tool_name==='media_batch'&&Number((item.data as {counts?:{unfinished?:number}}).counts?.unfinished)>0)){
+            const next:AiCall={call_id:'media_reply_remaining',name:'media_apply_matches',arguments:{batch_id:cp.media_reply!.batch_id,request_quote:flow.question.slice(0,500)}};
+            pending.push(next);input.push({type:'function_call',call_id:next.call_id,name:next.name,arguments:JSON.stringify(next.arguments)});
+          }
           await checkpoint();
         }
       }

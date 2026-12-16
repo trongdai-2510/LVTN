@@ -7,8 +7,8 @@ import { extractItems } from '@/features/shared/extract';
 import { recordLabel, resources, type NiaRecord, type NiaResource } from './niaPresentation';
 import styles from './nia.module.css';
 
-export function NiaRecordPicker({ resource, value, onChange, disabled = false, optional = false }: {
-  resource: NiaResource; value: NiaRecord | null; onChange: (value: NiaRecord | null) => void; disabled?: boolean; optional?: boolean;
+export function NiaRecordPicker({ resource, value, onChange, disabled = false, optional = false,productGroupId }: {
+  resource: NiaResource; value: NiaRecord | null; onChange: (value: NiaRecord | null) => void; disabled?: boolean; optional?: boolean;productGroupId?:string;
 }) {
   const id = useId();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -23,6 +23,7 @@ export function NiaRecordPicker({ resource, value, onChange, disabled = false, o
     setLoading(true); setError(false);
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ q: query, page_size: '12' });
+      if(productGroupId)params.set('product_group_id',productGroupId);
       void apiClient.get<unknown>(`${resources[resource].endpoint}?${params}`).then((data) => {
         if (active) setItems(extractItems(data).flatMap((row) => {
           if (typeof row.id !== 'string') return [];
@@ -33,7 +34,7 @@ export function NiaRecordPicker({ resource, value, onChange, disabled = false, o
       }).catch(() => { if (active) { setItems([]); setError(true); } }).finally(() => { if (active) setLoading(false); });
     }, 200);
     return () => { active = false; clearTimeout(timer); };
-  }, [resource, query, value, disabled, retry]);
+  }, [resource, query, value, disabled, retry,productGroupId]);
 
   return <div className={styles.recordPicker}>
     <label htmlFor={id}>{resources[resource].label}{optional ? ' (tùy chọn)' : ''}</label>

@@ -2,7 +2,7 @@
 
 import { Copy, CheckCircle2, AlertTriangle } from '@/components/icons';
 import { apiClient } from '@/lib/api-client';
-import type { NiaDetail, NiaEvidence, NiaWorkflow } from './nia.types';
+import type { NiaDetail, NiaEvidence, NiaWorkflow,NiaMediaReply } from './nia.types';
 import { NiaEvidencePanel } from './NiaEvidencePanel';
 import { toolLabels,questionLabel } from './niaPresentation';
 import { NiaProgress } from './NiaProgress';
@@ -15,6 +15,7 @@ import styles from './nia.module.css';
 
 const root = '/song-thanh/nia';
 function failureMessage(code: string) {
+  if(code==='NIA_MEDIA_REPLY_STALE')return 'Chưa gán tệp vì tệp hoặc sản phẩm nhận đã thay đổi. Mở lại tiến độ hiện tại để xác nhận đúng tệp và model; các phần đã lưu được giữ lại.';
   if(code==='NIA_UNVERIFIED_SOURCE')return 'NIA đã đọc dữ liệu nhưng chưa kiểm chứng được nguồn của câu trả lời. Kết quả đã lưu được giữ lại; chọn “Kiểm tra lại kết quả” để tiếp tục phần trả lời.';
   if (code === 'NIA_BUDGET_EXCEEDED') return 'NIA đã dừng vì chạm hạn mức xử lý và giữ lại tiến độ. Bạn có thể tiếp tục từ phần đã làm; nếu vẫn dừng ngay, quản trị viên cần kiểm tra hạn mức dịch vụ.';
   if (code === 'NIA_CONTEXT_LIMIT') return 'Nguồn dữ liệu quá lớn để đọc trong một lượt. NIA cần chia nhỏ phạm vi kiểm tra.';
@@ -38,7 +39,7 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
   perform: (action: () => Promise<void>) => Promise<boolean>;
   refresh: () => Promise<void>; onNotice: (message: string) => void;
   onRetry: (question: string, context?: NiaWorkflow['context']) => void;
-  onReply:(question:string,context:NiaWorkflow['context'])=>Promise<boolean>;
+  onReply:(question:string,context:NiaWorkflow['context'],reply:NiaMediaReply)=>Promise<boolean>;
   onSelect: (resource: string, id: string, label: string) => void;
 }) {
   const canSelect = (resource: string) => resource === 'product' ? permissions.includes('product_group.update') : resource === 'variant' ? permissions.includes('product_variant.update') : ['contact', 'quote'].includes(resource) && [`${resource}_note.create`, `${resource}.assign`, `${resource}.update_status`].some((code) => permissions.includes(code));
@@ -62,7 +63,7 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
         <div className={styles.userMessage}><span className="sr-only">Bạn</span>{!hidden&&flow.work_context&&canReadOperationsSource(permissions,flow.work_context.source_module)&&<strong className={styles.turnWorkTitle}>{flow.work_context.title}</strong>}<p>{questionLabel(flow.question)}</p></div>
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
         {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
-        {!hidden&&<NiaMediaWorkState states={media} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
+        {!hidden&&<NiaMediaWorkState states={media} workflowId={flow.id} followUp={flow.result?.follow_up} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
         {result&&<NiaAnswer answer={result.answer} details={result.details} compact={!flow.needs_refresh&&media.some(state=>mediaQuestionFiles(state).length>0)} detailed={/chi tiết|phân tích/i.test(flow.question)}/>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
         {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}

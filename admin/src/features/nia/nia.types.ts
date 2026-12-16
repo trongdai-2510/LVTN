@@ -1,12 +1,13 @@
 import type {WorkSource} from '@/features/operations/operations.types';
 export type NiaEvidence = { evidence_id: string; tool_name: string; read_at: string; kind: string; data: unknown; required_permissions: string[] };
 export type NiaContext={resource?:string;id?:string;work_source?:string;work_id?:string};
+export type NiaMediaReply={workflow_id:string;item_id:string;answer:string;product_group_id?:string;product_variant_id?:string|null};
 export type NiaWorkContext={title:string;source_module:WorkSource;route:string;blocker_reason?:string|null;completion?:string;progress?:{total_files:number;processed_files:number;skipped_files:number}|null};
 export type NiaWorkRequest={key:string;question:string;context:NiaContext;work:NiaWorkContext};
 export type NiaWorkflow = { id: string; question: string; context?: NiaContext; work_context?:NiaWorkContext|null; activity?:{tool_name:string|null;completed:number}|null;status: string; error_code: string | null; needs_refresh: boolean;
   resumable?: boolean; usage?: {input_tokens:number;output_tokens:number}; unknown_reserved_tokens?:number;
   plan?: {objective:string;steps:{id:string;title:string;status:string}[];hypotheses:{question:string;status:string}[]} | null;
-  result: { kind: string; answer: string; source_ids: string[];details?:string } | null; evidence: NiaEvidence[];
+  result: { kind: string; answer: string; source_ids: string[];details?:string;follow_up?:{item_id:string;question:string} } | null; evidence: NiaEvidence[];
   steps: { id: string; tool_name: string; status: string; error_code: string | null }[] };
 export type NiaProposal = { id: string; status: string; expires_at: string; required_permissions: string[]; result?: { state?: string; revision_id?: string;product_group_id?:string;review_status?:string } | null;
   spec: { resource: string; target_id: string; operation: string; value: string | number | null | {attribute_name:string;attribute_value:string;add_if_missing:boolean} };

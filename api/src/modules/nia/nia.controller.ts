@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { IsIn, IsInt, Min, Max, IsObject, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsIn, IsInt, Min, Max, IsObject, IsOptional, IsString, IsUUID, MaxLength,ValidateNested } from 'class-validator';
+import {Type} from 'class-transformer';
 import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as Actor } from '../../common/auth/auth.types';
@@ -13,11 +14,19 @@ import { NiaService } from './nia.service';
 import { NiaTools } from './nia.tools';
 
 class CreateConversationDto { @IsOptional() @IsString() @MaxLength(160) title?: string; }
+class MediaReplyDto {
+  @IsUUID() workflow_id!:string;
+  @IsUUID() item_id!:string;
+  @IsString() @MaxLength(1000) answer!:string;
+  @IsOptional() @IsUUID() product_group_id?:string;
+  @IsOptional() @IsUUID() product_variant_id?:string|null;
+}
 class MessageDto {
   @IsString() @MaxLength(4000) question!: string;
   @IsUUID() request_key!: string;
   @IsOptional() @IsIn(['quick','extended']) profile?: 'quick' | 'extended';
   @IsOptional() @IsObject() context?: Record<string, unknown>;
+  @IsOptional() @ValidateNested() @Type(()=>MediaReplyDto) media_reply?:MediaReplyDto;
 }
 class ToolDto { @IsString() @MaxLength(80) name!: string; @IsObject() arguments!: Record<string, unknown>; }
 class ProposalDto {
@@ -47,7 +56,7 @@ export class NiaController {
   @Post('conversations') create(@CurrentUser() user: Actor, @Body() body: CreateConversationDto) { return this.service.create(user.id, body.title); }
   @Get('conversations/:id') detail(@Param('id') id: string, @CurrentUser() user: Actor) { return this.service.detail(id, user.id); }
   @Post('conversations/:id/messages') @Throttle({ default: { limit: 12, ttl: 60000 } })
-  send(@Param('id') id: string, @CurrentUser() user: Actor, @Body() body: MessageDto) { return this.service.send(id, user.id, body.question, body.request_key, body.context, body.profile); }
+  send(@Param('id') id: string, @CurrentUser() user: Actor, @Body() body: MessageDto) { return this.service.send(id, user.id, body.question, body.request_key, body.context, body.profile,body.media_reply); }
   @Post('workflows/:id/resume') resume(@Param('id') id: string, @CurrentUser() user: Actor) { return this.service.resume(id,user.id); }
   @Post('conversations/:id/pause') pause(@Param('id') id: string, @CurrentUser() user: Actor) { return this.service.pause(id,user.id); }
   @Post('conversations/:id/cancel') cancel(@Param('id') id: string, @CurrentUser() user: Actor) { return this.service.cancel(id, user.id); }

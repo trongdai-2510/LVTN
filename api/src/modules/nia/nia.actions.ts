@@ -2,6 +2,7 @@ import { lockEffectiveActors } from '../../common/permissions/effective-access';
 import { Injectable } from '@nestjs/common';
 import {AppError} from '../../common/errors/app-error';
 import { mediaLinkMatchesModel } from './nia.media-link';
+import {mediaReplyConfirmsTarget} from './nia.media-reply';
 import {readMediaSourceModels,readExistingMediaImages} from './nia.media-sources';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
@@ -137,12 +138,13 @@ export class NiaActions {
   async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal;batchRunId?:string}) {
     return this.connection.db.transaction(async trx=>{
       guard?.signal.throwIfAborted();
-      if(guard&&!await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('id'))throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
+      const workflow=guard?await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('checkpoint'):null;
+      if(guard&&!workflow)throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
       const connection={db:trx}as unknown as KnexService,actions=new NiaActions(connection,new NiaPolicy(connection));
       await actions.conversation(trx,conversationId,actorId);
       const proposal=await trx<Proposal>('nia_action_proposal').where({id:uuid(id),actor_id:actorId,conversation_id:conversationId}).first();
       if(!proposal)throw aiError('NOT_FOUND','Không tìm thấy thay đổi trong công việc đang xử lý.',404);
-      if(proposal.status==='pending'&&proposal.spec.resource==='media'&&proposal.spec.operation==='link'&&!mediaLinkMatchesModel(proposal.preview))throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Mã trên tên tệp hoặc nguồn phân tích chưa khớp đầy đủ model đích. Chưa tự gán; cần người dùng xác định đúng model cho tệp này.',409);
+      if(proposal.status==='pending'&&proposal.spec.resource==='media'&&proposal.spec.operation==='link'&&!mediaLinkMatchesModel(proposal.preview)&&!mediaReplyConfirmsTarget(workflow?.checkpoint?.media_reply,proposal.preview))throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Mã trên tên tệp hoặc nguồn phân tích chưa khớp đầy đủ model đích. Chưa tự gán; cần người dùng xác định đúng model cho tệp này.',409);
       const confirmed=await actions.confirm(id,actorId,guard?.batchRunId===guard?.workflowId?guard?.batchRunId:undefined);
       const result=confirmed.result as {revision_id?:string;product_group_id?:string;state?:string};
       const actor=await actions.policy.actor(actorId,trx);

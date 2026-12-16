@@ -1,8 +1,9 @@
 'use client';
 import Link from 'next/link';
 import {useId,useState} from 'react';
-import type {NiaContext,NiaEvidence} from './nia.types';
+import type {NiaContext,NiaEvidence,NiaMediaReply} from './nia.types';
 import {NiaRecordPicker} from './NiaRecordPicker';
+import {NiaMediaTargetPicker} from './NiaMediaTargetPicker';
 import type {NiaRecord} from './niaPresentation';
 import {MediaThumbnail} from '@/features/mediaAssistant/MediaThumbnail';
 import {mediaBatchLabel} from '@/features/mediaAssistant/mediaBatchLabel';
@@ -43,11 +44,12 @@ export function mediaWorkStates(sources:NiaEvidence[]) {
   return [...batches.values()];
 }
 
-type QuestionProps={state:MediaState;canReply:boolean;busy:boolean;context?:NiaContext;preferredFile?:string;onReply:(text:string,context:NiaContext)=>Promise<boolean>;onFocus?:()=>void};
-function MediaQuestion({state,canReply,busy,onReply,context,onFocus,preferredFile}:QuestionProps) {
+type QuestionProps={state:MediaState;workflowId:string;followUp?:{item_id:string;question:string};canReply:boolean;busy:boolean;context?:NiaContext;preferredFile?:string;onReply:(text:string,context:NiaContext,reply:NiaMediaReply)=>Promise<boolean>;onFocus?:()=>void};
+function MediaQuestion({state,workflowId,followUp,canReply,busy,onReply,context,onFocus,preferredFile}:QuestionProps) {
   const id=useId();
   const [selected,setSelected]=useState(''),[mode,setMode]=useState<'text'|'catalog'>('text'),[product,setProduct]=useState<NiaRecord|null>(null);
   const [drafts,setDrafts]=useState<Record<string,string>>({}),[submitting,setSubmitting]=useState(false),[error,setError]=useState('');
+  const [target,setTarget]=useState({ready:false,variant_id:null as string|null});
   const pending=mediaQuestionFiles(state);
   const item=pending.find(row=>row.id===selected)??pending.find(row=>row.original_filename===preferredFile)??pending[0];
   const remaining=typeof state.counts.unfinished==='number'?state.counts.unfinished:pending.length;
@@ -58,13 +60,13 @@ function MediaQuestion({state,canReply,busy,onReply,context,onFocus,preferredFil
   const nativeHref=`/media?batch_id=${state.id}${item?`&item_id=${String(item.id)}`:''}`;
   const text=item?drafts[String(item.id)]??'':'';
   async function reply(event:React.FormEvent){
-    event.preventDefault();if(!item||busy||submitting||!waiting)return;
+    event.preventDefault();if(!item||busy||submitting||!waiting||mode==='catalog'&&!target.ready)return;
     const information=mode==='catalog'?product?`Sản phẩm tôi chọn: ${product.label} (tham chiếu ${product.id}).`:'' : text.trim();
     if(!information)return;
     setSubmitting(true);setError('');
     const nextContext:NiaContext={resource:'media',id:state.id,...(context?.work_source==='media'&&context.work_id===state.id?{work_source:'media',work_id:state.id}:{})};
     try{
-      const sent=await onReply(`Thông tin bổ sung cho tệp ${String(item.original_filename)}: ${information}\nHãy kiểm tra lại nguồn và tiếp tục xử lý tệp này khi đủ căn cứ; nếu vẫn thiếu, hỏi rõ một thông tin cần bổ sung.`,nextContext);
+      const sent=await onReply(`Thông tin bổ sung cho tệp ${String(item.original_filename)}: ${information}\nHãy kiểm tra lại nguồn và tiếp tục xử lý tệp này khi đủ căn cứ; nếu vẫn thiếu, hỏi rõ một thông tin cần bổ sung.`,nextContext,{workflow_id:workflowId,item_id:String(item.id),answer:information,...(mode==='catalog'&&product?{product_group_id:product.id,product_variant_id:target.variant_id}:{})});
       if(sent){setDrafts(previous=>({...previous,[String(item.id)]:''}));setProduct(null);}else setError('Chưa gửi được. Thông tin bạn nhập vẫn được giữ lại.');
     }catch{setError('Chưa gửi được. Thông tin bạn nhập vẫn được giữ lại.');}finally{setSubmitting(false);}
   }
@@ -78,11 +80,12 @@ function MediaQuestion({state,canReply,busy,onReply,context,onFocus,preferredFil
       {uuid(item.file_id)&&typeof item.mime_type==='string'&&item.mime_type.startsWith('image/')&&<MediaThumbnail file={{id:item.file_id,original_filename:String(item.original_filename),mime_type:item.mime_type}} className="h-16 w-16"/>}
       <div><span>Cần bạn xác nhận</span><strong>{String(item.original_filename)}</strong><Link href={nativeHref}>Xem tệp</Link></div>
     </div>
-    {conflict?<p className={styles.clarificationFact}>Nguồn ghi <strong>{String(conflict.source_model)}</strong>, sản phẩm hiện có ghi <strong>{String(conflict.current_model)}</strong>.</p>:source&&typeof source.model_code==='string'?<p className={styles.clarificationFact}>Mã trong dữ liệu: <strong>{source.model_code}</strong>{typeof source.brand==='string'?` · ${source.brand}`:''}.</p>:null}
+    {conflict?<p className={styles.clarificationFact}>Nguồn ghi <strong>{String(conflict.source_model)}</strong>, sản phẩm hiện có ghi <strong>{String(conflict.current_model)}</strong>.</p>:source&&typeof source.model_code==='string'?<p className={styles.clarificationFact}>{typeof source.name==='string'?source.name:'Mã trong dữ liệu'} · <strong>{source.model_code}</strong>{typeof source.brand==='string'?` · ${source.brand}`:''}.</p>:null}
     <form onSubmit={event=>void reply(event)} className={styles.clarificationForm}>
-      {mode==='text'?<><label htmlFor={`${id}-answer`}>{conflict?'Mã và thông số nào đúng trên sản phẩm thực tế?':source?'Sản phẩm nào trong danh mục sẽ nhận ảnh này?':'Ảnh này thuộc sản phẩm nào?'}</label><p id={`${id}-hint`}>{source&&!conflict?'Đã có mã trong nguồn. Chọn sản phẩm có sẵn hoặc ghi “chưa có sản phẩm”':'Nhập mã trên tem hoặc tên sản phẩm bạn nhận ra'}</p><textarea id={`${id}-answer`} aria-describedby={`${id}-hint`} value={text} onChange={event=>setDrafts(previous=>({...previous,[String(item.id)]:event.target.value}))} disabled={busy||submitting} placeholder={conflict?'Mã đúng và thông số, ví dụ dòng điện ghi trên tem…':source?'Tên sản phẩm nhận ảnh, hoặc “chưa có sản phẩm”…':'Mã sản phẩm, tên mẫu hoặc thông tin bạn biết…'} rows={2} maxLength={1000} required/></>:<NiaRecordPicker resource="product" value={product} onChange={setProduct} disabled={busy||submitting}/>}
+      {followUp&&followUp.item_id===item.id&&<p className={styles.clarificationFact}>{followUp.question}</p>}
+      {mode==='text'?<><label htmlFor={`${id}-answer`}>{conflict?'Mã và thông số nào đúng trên sản phẩm thực tế?':source?'Sản phẩm nào trong danh mục sẽ nhận ảnh này?':'Ảnh này thuộc sản phẩm nào?'}</label><p id={`${id}-hint`}>{source&&!conflict?'Đã có mã trong nguồn. Chọn sản phẩm có sẵn hoặc ghi “chưa có sản phẩm”':'Nhập mã trên tem hoặc tên sản phẩm bạn nhận ra'}</p><textarea id={`${id}-answer`} aria-describedby={`${id}-hint`} value={text} onChange={event=>setDrafts(previous=>({...previous,[String(item.id)]:event.target.value}))} disabled={busy||submitting} placeholder={conflict?'Mã đúng và thông số, ví dụ dòng điện ghi trên tem…':source?'Tên sản phẩm nhận ảnh, hoặc “chưa có sản phẩm”…':'Mã sản phẩm, tên mẫu hoặc thông tin bạn biết…'} rows={2} maxLength={1000} required/></>:<><NiaRecordPicker resource="product" value={product} onChange={value=>{setTarget({ready:false,variant_id:null});setProduct(value);}} disabled={busy||submitting}/>{product&&<NiaMediaTargetPicker product={product} disabled={busy||submitting} onChange={setTarget}/>}</>}
       {error&&<p role="alert" className={styles.warning}>{error}</p>}
-      <button type="submit" className={styles.clarificationSubmit} disabled={busy||submitting||(mode==='text'?!text.trim():!product)}>{submitting?'Đang gửi…':'Gửi thông tin và tiếp tục'}</button>
+      <button type="submit" className={styles.clarificationSubmit} disabled={busy||submitting||(mode==='text'?!text.trim():!product||!target.ready)}>{submitting?'NIA đang xử lý tệp này…':'Gửi thông tin và tiếp tục'}</button>
       <button type="button" className={styles.clarificationAlternative} disabled={busy||submitting} onClick={()=>setMode(value=>value==='text'?'catalog':'text')}>{mode==='text'?'Chọn sản phẩm có sẵn':'Nhập thông tin tôi biết'}</button>
     </form>
     <details className={styles.clarificationDetails}><summary>Vì sao cần xác nhận?</summary><p>{typeof missing?.reason==='string'?missing.reason:typeof item.error_message==='string'?item.error_message:'NIA chưa tìm được sản phẩm nhận chắc chắn. Thông tin bạn gửi sẽ được kiểm tra lại trước khi gán tệp.'}</p></details>
@@ -90,7 +93,7 @@ function MediaQuestion({state,canReply,busy,onReply,context,onFocus,preferredFil
   </section>;
 }
 
-export function NiaMediaWorkState({states,canReply,...props}:{states:MediaState[];canReply:boolean;busy:boolean;context?:NiaContext;preferredFile?:string;onReply:(text:string,context:NiaContext)=>Promise<boolean>}) {
+export function NiaMediaWorkState({states,canReply,...props}:{states:MediaState[];workflowId:string;followUp?:{item_id:string;question:string};canReply:boolean;busy:boolean;context?:NiaContext;preferredFile?:string;onReply:(text:string,context:NiaContext,reply:NiaMediaReply)=>Promise<boolean>}) {
   const [selectedBatch,setSelectedBatch]=useState('');
   if(!states.length)return null;
   const ready=states.filter(state=>mediaQuestionFiles(state).length>0&&!(Number(state.analysis.remaining_eligible)>0));

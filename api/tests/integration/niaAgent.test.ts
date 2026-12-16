@@ -12,6 +12,7 @@ import { NiaActions } from '../../src/modules/nia/nia.actions';
 import { NiaBudget } from '../../src/modules/nia/nia.budget';
 import { NiaService } from '../../src/modules/nia/nia.service';
 import { NiaTools } from '../../src/modules/nia/nia.tools';
+import {MediaIntakeService} from '../../src/modules/mediaIntake/mediaIntakeService';
 
 const usage = { input_tokens: 7, output_tokens: 3 };
 const call = (name: string, args: Record<string, unknown>, callId:string = randomUUID()): AiResponse => ({ calls: [{ call_id: callId, name, arguments: args }], result: null, usage });
@@ -211,6 +212,51 @@ test('NIA agent PostgreSQL: durable failures, recovery, scoped resume, memory an
           assert.equal(Number((await trx('quote_internal_note').where({quote_id:quote}).count('* as count').first())!.count),before+1);
           assert.equal(Number((await trx('nia_tool_execution').where({workflow_id:sent.workflow_id,tool_name:'action_apply'}).count('* as count').first())!.count),1);
           assert.equal(stored.checkpoint.answer_validation.invalid_records,1);
+          throw new Rollback();
+        }finally{Reflect.deleteProperty(connection,'db');}
+      }),Rollback);
+    });
+    await suite.test('an in-app file answer saves its chosen target once, refreshes the remaining file and replays a lost response safely',async()=>{
+      class Rollback extends Error{}
+      await assert.rejects(db.transaction(async trx=>{
+        Object.defineProperty(connection,'db',{configurable:true,value:trx});
+        try{
+          const admin=await trx('admin_user as u').join('admin_user_role as ur','ur.admin_user_id','u.id').join('admin_role as r','r.id','ur.admin_role_id').where({'r.code':'super_admin','u.status':'active'}).whereNull('u.deleted_at').first('u.id');assert.ok(admin);
+          const user=await app.get(NiaPolicy).actor(admin.id),media=app.get(MediaIntakeService);
+          const category=await trx('product_category').where({status:'active'}).whereNull('deleted_at').whereNotNull('parent_id').first('id');assert.ok(category);
+          const files=await trx('file_metadata').whereNull('deleted_at').where('mime_type','like','image/%').limit(2).select('id');assert.equal(files.length,2);
+          for(const [index,file] of files.entries())await trx('file_metadata').where({id:file.id}).update({original_filename:`unidentified-qa-${index}-${randomUUID()}.webp`});
+          const group=randomUUID();await trx('product_group').insert({id:group,name:'QA reply target without variants',slug:`qa-reply-${group}`,category_id:category.id,status:'active',review_status:'draft',publish_status:'unpublished'});
+          const batch=await media.createBatch({batch_name:'QA two file conversation'},user);
+          const first=await media.addItem(batch.batch.id,{file_id:files[0].id},user),second=await media.addItem(batch.batch.id,{file_id:files[1].id},user);assert.ok(first.item&&second.item);
+          const chat=await service.create(user.id,'QA native file reply'),context={resource:'media',id:batch.batch.id,work_source:'media',work_id:batch.batch.id};
+          script([request=>finish(request,'Chọn sản phẩm nhận ảnh.')]);const origin=await service.send(chat.id,user.id,'Kiểm tra đợt ảnh này',randomUUID(),context,'extended');
+          const question='Thông tin bổ sung cho tệp: tôi chọn hồ sơ sản phẩm này, hãy gán và tiếp tục.',key=randomUUID();
+          const reply={workflow_id:origin.workflow_id,item_id:first.item.id,answer:'Tôi chọn sản phẩm này nhận ảnh.',product_group_id:group,product_variant_id:null};
+          await assert.rejects(service.send(chat.id,user.id,question,randomUUID(),context,'extended',{...reply,item_id:randomUUID()}),{code:'NIA_UNVERIFIED_TARGET'});
+          script([request=>{assert.doesNotMatch(JSON.stringify(request.input),/sk-test-secret/);return finish(request,'Bạn đọc giúp mã model ghi trên tem của tệp này?');}]);
+          const clarification=await service.send(chat.id,user.id,'Thông tin bổ sung cho tệp: chưa đọc rõ tem.',randomUUID(),context,'extended',{workflow_id:origin.workflow_id,item_id:first.item.id,answer:'Chưa đọc rõ tem. sk-test-secret-1234567890'});
+          const clarifying=await trx('nia_workflow').where({id:clarification.workflow_id}).first();assert.equal(clarification.status,'partial');assert.deepEqual(clarifying.result.follow_up,{item_id:first.item.id,question:'Bạn đọc giúp mã model ghi trên tem của tệp này?'});
+          reply.workflow_id=clarification.workflow_id;
+          script([()=>{throw Error('An explicit target must be saved without another model guess');}]);
+          const sent=await service.send(chat.id,user.id,question,key,context,'extended',reply);
+          const saved=await trx('nia_workflow').where({id:sent.workflow_id}).first();assert.equal(sent.status,'partial',String(saved.error_code));assert.equal(saved.error_code,null);
+          assert.equal((await trx('media_intake_item').where({id:first.item.id}).first()).status,'applied');assert.notEqual((await trx('media_intake_item').where({id:second.item.id}).first()).status,'applied');
+          assert.equal(Number((await trx('product_image').where({product_group_id:group}).count('* as count').first())!.count),1);
+          const current=(await service.detail(chat.id,user.id)).workflows.at(-1)!;assert.equal(current.id,sent.workflow_id);assert.equal(current.needs_refresh,false);
+          const source=current.evidence.find(item=>item.tool_name==='media_batch')!.data as {counts:{unfinished:number};items:Array<{id:string}>};assert.equal(source.counts.unfinished,1);assert.deepEqual(source.items.map(item=>item.id),[second.item.id]);
+          assert.equal((await service.send(chat.id,user.id,question,key,context,'extended',reply)).replayed,true);
+          assert.equal(Number((await trx('product_image').where({product_group_id:group}).count('* as count').first())!.count),1);
+          await assert.rejects(service.send(chat.id,user.id,question,key,context,'extended',{...reply,answer:'Different selection'}),{code:'NIA_IDEMPOTENCY_CONFLICT'});
+          const models=[randomUUID(),randomUUID()];await trx('product_variant').insert(models.map((id,index)=>({id,product_group_id:group,sku:`QA-REPLY-${id}`,model_code:`QA-MODEL-${index}-${id}`,variant_name:`QA chosen model ${index}`,status:'active',review_status:'draft',publish_status:'unpublished'})));
+          const nextReply={workflow_id:sent.workflow_id,item_id:second.item.id,answer:'Tôi chọn đúng model thứ hai.',product_group_id:group,product_variant_id:null as string|null};
+          await assert.rejects(service.send(chat.id,user.id,question,randomUUID(),context,'extended',nextReply),{code:'NIA_MEDIA_MODEL_REQUIRED'});
+          script([()=>{throw Error('The last explicit target must finish from native evidence');}]);
+          const last=await service.send(chat.id,user.id,question,randomUUID(),context,'extended',{workflow_id:sent.workflow_id,item_id:second.item.id,answer:`Đúng là QA-MODEL-1-${models[1]}`});
+          assert.equal(last.status,'completed',String((await trx('nia_workflow').where({id:last.workflow_id}).first()).error_code));
+          assert.equal((await trx('media_intake_item').where({id:second.item.id}).first()).status,'applied');
+          assert.equal(Number((await trx('nia_tool_execution').where({workflow_id:last.workflow_id,tool_name:'media_apply_matches'}).count('* as count').first())!.count),0);
+          assert.equal(Number((await trx('product_image').where({product_group_id:group,product_variant_id:models[1]}).count('* as count').first())!.count),1);
           throw new Rollback();
         }finally{Reflect.deleteProperty(connection,'db');}
       }),Rollback);

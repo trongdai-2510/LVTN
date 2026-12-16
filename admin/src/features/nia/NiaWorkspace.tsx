@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { ApiClientError, apiClient } from '@/lib/api-client';
-import type { NiaDetail, NiaTool,NiaContext,NiaWorkContext,NiaWorkRequest } from './nia.types';
+import type { NiaDetail, NiaTool,NiaContext,NiaWorkContext,NiaWorkRequest,NiaMediaReply } from './nia.types';
 import { NiaWorkdesk } from './NiaWorkdesk';
 import { NiaConversation } from './NiaConversation';
 import { NiaCurrentActivity } from './NiaCurrentActivity';
@@ -204,7 +204,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     event.preventDefault();
     await sendQuestion(question);
   }
-  async function sendQuestion(submitted: string, clearDraft = true, messageContext = detail?.workflows.at(-1)?.context??context,profile='extended',workTitle?:string,restoreToComposer=true) {
+  async function sendQuestion(submitted: string, clearDraft = true, messageContext = detail?.workflows.at(-1)?.context??context,profile='extended',workTitle?:string,restoreToComposer=true,mediaReply?:NiaMediaReply) {
     if (!submitted.trim() || busy || activeWorkflow || loading || performing.current) return false;
     setDeskOpen(false);
     followLatest.current = true;
@@ -215,9 +215,9 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     const accepted=await perform(async () => {
       const previous=detail?.workflows.at(-1)?.context;
       const id = await ensureConversation(workTitle??submitted.trim().slice(0,100),!!workTitle&&(previous?.work_id!==messageContext.work_id||previous?.work_source!==messageContext.work_source));
-      const signature = JSON.stringify({ question: submitted, context: messageContext, profile });
+      const signature = JSON.stringify({ question: submitted, context: messageContext, profile,...(mediaReply?{media_reply:mediaReply}:{}) });
       if (messageRetry.current?.signature !== signature) messageRetry.current = { signature, key: crypto.randomUUID() };
-      const response = await apiClient.post<{ status: string }>(`${root}/conversations/${id}/messages`, { question: submitted, context: messageContext, profile, request_key: messageRetry.current.key });
+      const response = await apiClient.post<{ status: string }>(`${root}/conversations/${id}/messages`, { question: submitted, context: messageContext, profile, request_key: messageRetry.current.key,...(mediaReply?{media_reply:mediaReply}:{}) });
       // The accepted message is already in history, including failed runs.
       // Keep retries on that message instead of copying it into the composer.
       restoreDraft = false;
@@ -284,7 +284,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
         {loading && <div className={styles.loading} role="status"><span /><span /><span /><span className="sr-only">Đang tải cuộc trò chuyện…</span></div>}
         {compact&&deskOpen?<NiaWorkdesk context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/>:<>
         {!hasContent&&!loading&&!sending&&<div className={styles.conversationEmpty}><AssistantMascot state="idle" size={56} label="Robot Songbot, trợ lý NIA"/><h2>Trao đổi về việc cần làm</h2><p>{context.id?'NIA sẽ dùng nội dung đang mở khi bạn gửi yêu cầu.':'Mô tả việc bạn muốn làm hoặc chọn một thao tác cùng NIA.'}</p></div>}
-        {detail && <NiaConversation detail={detail} permissions={auth.permissions} busy={busy||activeWorkflow||sending} perform={perform} refresh={refresh} onNotice={setNotice} onRetry={(text, source) => void sendQuestion(text, false, source ?? context)} onReply={(text,source)=>sendQuestion(text,false,source??context,'extended',undefined,false)} onSelect={(resource, id, label) => { setActionTarget({ resource, record: { id, label } }); openTask('update'); }} />}
+        {detail && <NiaConversation detail={detail} permissions={auth.permissions} busy={busy||activeWorkflow||sending} perform={perform} refresh={refresh} onNotice={setNotice} onRetry={(text, source) => void sendQuestion(text, false, source ?? context)} onReply={(text,source,reply)=>sendQuestion(text,false,source??context,'extended',undefined,false,reply)} onSelect={(resource, id, label) => { setActionTarget({ resource, record: { id, label } }); openTask('update'); }} />}
         {sending && detail?.workflows.at(-1)?.question !== submittedQuestion && <div className={styles.userMessage}><p>{questionLabel(submittedQuestion!)}</p></div>}
         {sending && <div className={styles.processing} role="status"><AssistantMascot state="thinking" size={36} paused /><span>NIA đang xử lý…</span></div>}
       </>}
