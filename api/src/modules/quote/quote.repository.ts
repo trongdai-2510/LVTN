@@ -37,7 +37,9 @@ export class QuoteRepository {
     const total = await this.countDistinct(baseQuery, `${alias}.id`);
     const rows = (await baseQuery
       .clone()
+      .leftJoin('request_followup as care', 'care.quote_id', `${alias}.id`)
       .select(
+        'care.stage as care_stage', 'care.appointment as care_appointment', 'care.response as care_response', 'care.paid_at as care_paid_at',
         `${alias}.id`,
         `${alias}.customer_id`,
         `${alias}.full_name`,

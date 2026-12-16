@@ -11,7 +11,6 @@ import {
 } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronRight,
   ClipboardList,
   Mail,
@@ -198,7 +197,6 @@ export function ContactQuoteDetailPage({
   const title         = getTitle(type, entity, id);
   const currentStatus = getString(entity, ['status']);
   const customerId    = getString(entity, ['customer_id']);
-  const isDone        = currentStatus === 'done';
   const isArchived    = Boolean(entity.deleted_at);
   const assigneeId    = entity.assigned_to != null ? String(entity.assigned_to) : '';
   const assigneeIsAvailable = assigneeOptions.some((option) => String(option.id) === assigneeId);
@@ -377,17 +375,11 @@ export function ContactQuoteDetailPage({
           </div>
         </div>
 
-        {/* Nút hành động chính */}
-        {!isDone && !isArchived && canUpdateStatus && ['new', 'in_progress'].includes(currentStatus) && (
-          <Button
-            type="button"
-            disabled={mutationBusy}
-            onClick={() => applyStatus('done')}
-          >
-            <CheckCircle2 className="mr-1.5 h-4 w-4" />
-            {statusSaving ? 'Đang lưu...' : 'Đánh dấu đã xong'}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-3 text-sm font-semibold text-blue-800">
+          {entity.phone ? <a className="underline" href={'tel:'+String(entity.phone).replace(/[^+0-9]/g,'')}>Gọi {String(entity.phone)}</a> : null}
+          {entity.email ? <a className="underline" href={'mailto:'+encodeURIComponent(String(entity.email)).replace('%40','@')}>Gửi email</a> : null}
+          {!assigneeId&&canAssign&&!isArchived&&<a className="rounded-md bg-amber-100 px-3 py-1 text-amber-950" href="#assign-request">Phân công ngay</a>}
+        </div>
       </div>
 
 
@@ -397,6 +389,36 @@ export function ContactQuoteDetailPage({
         {/* ── Cột trái ── */}
         <div className="min-w-0 space-y-4">
 
+          {/* Nội dung gửi kèm */}
+          {messageText && (
+            <Card className="overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-border bg-muted px-4 py-3">
+                <MessageSquare className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-text">Nội dung gửi kèm</span>
+              </div>
+              <div className="p-4">
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                  {messageText}
+                </p>
+              </div>
+            </Card>
+          )}
+          <FollowupPanel
+            key={type + id}
+            assignee={assigneeId?assigneeLabel:''}
+            onStage={setCareStage}
+            writeGate={writeGate}
+            refresh={() => load(true)}
+            source={type}
+            id={id}
+            version={entity.version}
+            archived={isArchived || !canUpdateStatus || ['spam', 'invalid'].includes(currentStatus)}
+            defaults={quoteItems.map(item => ({
+              name: String(item.product_variant_model_code || item.product_group_name || ''),
+              quantity: Number(item.quantity) || 0,
+              price: Number(item.public_price_amount_at_request) || 0
+            }))}
+          />
           {isQuote && hasProjectBrief ? (
             <ProjectBriefCard
               context={projectContext}
@@ -431,40 +453,12 @@ export function ContactQuoteDetailPage({
             </Card>
           )}
 
-          <FollowupPanel
-            key={type + id}
-            onStage={setCareStage}
-            writeGate={writeGate}
-            refresh={() => load(true)}
-            source={type}
-            id={id}
-            version={entity.version}
-            archived={isArchived || !canUpdateStatus || ['spam', 'invalid'].includes(currentStatus)}
-            defaults={quoteItems.map(item => ({
-              name: String(item.product_variant_model_code || item.product_group_name || ''),
-              quantity: Number(item.quantity) || 0,
-              price: Number(item.public_price_amount_at_request) || 0
-            }))}
-          />
           {/* Khách hàng — ưu tiên 2 */}
           <CustomerCard entity={entity} customerId={customerId} canViewCustomer={canViewCustomer} />
           <CustomerMatchPanel source={type} id={id} version={entity.version} writeGate={writeGate} onResolved={()=>load(true)}/>
           <RequestTimeline source={type} id={id} version={entity.version} writeGate={writeGate} archived={isArchived} canReadInteractions={permissions.includes(`${type}_interaction.read`)} canCreateInteraction={permissions.includes(`${type}_interaction.create`)} onRecorded={() => load(true)} />
 
-          {/* Nội dung gửi kèm */}
-          {messageText && (
-            <Card className="overflow-hidden">
-              <div className="flex items-center gap-2 border-b border-border bg-muted px-4 py-3">
-                <MessageSquare className="h-4 w-4 text-primary" />
-                <span className="text-sm font-semibold text-text">Nội dung gửi kèm</span>
-              </div>
-              <div className="p-4">
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                  {messageText}
-                </p>
-              </div>
-            </Card>
-          )}
+
         </div>
 
         {/* ── Cột phải: sidebar gọn ── */}
@@ -483,13 +477,13 @@ export function ContactQuoteDetailPage({
             {/* Trạng thái */}
             <div className="p-4">
               <p className="mb-2 text-sm font-semibold text-text">Trạng thái xử lý</p>
-              {canUpdateStatus && !isArchived ? (
+              {canUpdateStatus && !isArchived && !careStage ? (
                 <>
                   <Select
                     aria-label="Trạng thái"
                     className="border-[#b9cddd] bg-white font-medium"
                     value={statusDraft}
-                    disabled={mutationBusy||!!careStage}
+                    disabled={mutationBusy}
                     onChange={(e) => {
                       if(refreshRequiredRef.current||mutationRef.current&&mutationRef.current!=='status')return;
                       setStatusDraft(e.target.value);
@@ -500,11 +494,12 @@ export function ContactQuoteDetailPage({
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </Select>
-                  <p className="mt-2 text-xs text-slate-600">{careStage?'Trạng thái cập nhật theo kết quả chăm sóc.':'Chọn trạng thái để lưu ngay.'}</p>
+                  <p className="mt-2 text-xs text-slate-600">Chọn trạng thái để lưu ngay.</p>
                 </>
               ) : (
                 <>
                   <p className="text-sm font-medium text-text">{statusLabel(currentStatus)}</p>
+                  {careStage&&<p className="mt-1 text-xs text-slate-600">Tự động theo kết quả chăm sóc.</p>}
                   {!isArchived && !canUpdateStatus ? (
                     <p className="mt-1 text-xs text-slate-600">
                       Bạn có thể xem nhưng không có quyền đổi trạng thái.
@@ -516,7 +511,7 @@ export function ContactQuoteDetailPage({
             </div>
 
             {/* Người phụ trách */}
-            <div className="border-t border-border p-4">
+            <div id="assign-request" className="border-t border-border p-4">
               <p className="mb-2 text-sm font-semibold text-text">Người phụ trách</p>
               {canAssign && !isArchived && assigneeOptions.length > 0 ? (
                 <Select

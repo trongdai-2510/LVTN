@@ -60,6 +60,11 @@ export class FollowupService {
           'feedback',
           'expires_at',
           'beneficiary',
+          'paid_at',
+          'receipt',
+          'response',
+          'response_note',
+          'share_until',
         );
       const entries = row
         ? await trx('request_followup_entry as e')
@@ -77,10 +82,11 @@ export class FollowupService {
           ? await trx('request_followup_entry')
               .where({ followup_id: row.id, action: 'quote' })
               .orderBy('id', 'desc')
-              .first('details')
+              .first('id', 'details')
           : null;
       return {
         beneficiary_name: owner?.display_name,
+        quote_number: lastQuote?.id,
         latest_lines: lastQuote?.details.lines,
         can_submit: actor.logic_user_id === row?.beneficiary,
         ...(row ?? { version: 0, stage: 'open' }),
@@ -91,7 +97,25 @@ export class FollowupService {
     });
   }
 
-  async queue(user: string, offset: number) {
+  async queue(user: string, offset: number, filter = 'active', staff = '', summary = false) {
+    const filters: Record<string, string> = {
+      active: "q.stage not in ('won','lost','resolved')",
+      due: 'q.appointment <= now()',
+      callback: "q.stage='callback'",
+      quoted: "q.stage='quoted'",
+      review: "q.stage='review'",
+      ordered: "q.stage='ordered'",
+      pending: "q.stage='won' and q.commission>0 and q.paid_at is null",
+      paid: 'q.paid_at is not null',
+      closed: "q.stage in ('won','lost','resolved')",
+    };
+    if (
+      typeof filter !== 'string' ||
+      !Object.keys(filters).includes(filter) ||
+      typeof staff !== 'string' ||
+      (staff && !/^\d{1,9}$/.test(staff))
+    )
+      invalid('Bộ lọc chưa hợp lệ.');
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) invalid('Trang chưa hợp lệ.');
     return this.connection.db.transaction(async (trx) => {
       const actor = await authorizeEffectiveActor(trx, user, []);
@@ -110,6 +134,10 @@ export class FollowupService {
               'f.next_step',
               'f.commission',
               'f.score',
+              'f.response',
+              'f.paid_at',
+              'f.order_ref',
+              'f.amount',
               trx.raw('?::text as source', [source]),
               trx.raw('coalesce(f.beneficiary,p.assigned_to) as staff'),
             );
@@ -121,11 +149,18 @@ export class FollowupService {
         trx
           .from(trx.queryBuilder().unionAll(queries, true).as('q'))
           .leftJoin('admin_user as a', 'a.logic_user_id', 'q.staff');
-      const items = await base()
+      const scoped = () => (staff ? base().where('q.staff', Number(staff)) : base());
+      const counts = await scoped().first(
+        ...Object.entries(filters).map(([key, sql]) =>
+          trx.raw('count(*) filter(where ' + sql + ')::int as ??', [key]),
+        ),
+      );
+      if (summary) return { counts };
+      const items = await scoped()
         .select('q.*', 'a.display_name')
-        .whereNotIn('q.stage', ['lost', 'won', 'resolved'])
+        .whereRaw(filters[filter])
         .orderByRaw(
-          "case stage when 'callback' then 0 when 'review' then 1 else 2 end, appointment asc nulls last, q.id",
+          "case when q.stage='callback' then 0 when q.appointment<=now() then 1 when q.stage='review' then 2 when q.response is not null then 3 else 4 end, q.appointment asc nulls last, q.paid_at desc nulls last, q.id",
         )
         .offset(offset)
         .limit(11);
@@ -137,10 +172,10 @@ export class FollowupService {
           'a.display_name',
           'q.staff',
           trx.raw(
-            "count(*) filter(where commission is not null) as won, count(*) filter(where stage='lost') as lost, sum(commission) as commission, round(avg(score),1) as score, count(score) as ratings",
+            "count(*) filter(where commission is not null) as won, count(*) filter(where stage='lost') as lost, sum(commission) as commission, sum(commission) filter(where paid_at is not null) as paid, sum(commission) filter(where paid_at is null) as pending, count(*) filter(where stage='resolved') as resolved, round(avg(score),1) as score, count(score) as ratings",
           ),
         );
-      return { items: items.slice(0, 10), results, more: items.length > 10 };
+      return { counts, items: items.slice(0, 10), results, more: items.length > 10 };
     });
   }
 
@@ -155,11 +190,13 @@ export class FollowupService {
       const phone = field(input.phone, 'Nhập số điện thoại.', 20);
       if (!/^\+?[\d ()-]{7,20}$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, '')))
         invalid('Kiểm tra số điện thoại.');
+      const email = input.email ? field(input.email, 'Kiểm tra email.', 150).toLowerCase() : null;
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) invalid('Kiểm tra email.');
       const identity = {
         full_name: field(input.name, 'Nhập tên khách.', 150),
         phone,
-        email: null,
-        company_name: null,
+        email,
+        company_name: input.company ? field(input.company, 'Kiểm tra tên công ty.', 150) : null,
       };
       const fields = { ...identity, message: field(input.message, 'Nhập nhu cầu.'), source_page: channel };
       await preventDuplicatePublicSubmission(trx, 'contact_request', fields);
@@ -241,15 +278,43 @@ export class FollowupService {
             update.next_step = details.note = field(input.note, 'Nhập công việc cần thực hiện.');
             break;
           }
+          case 'share_quote': {
+            allow('quoted');
+            if (row.response) throw conflict();
+            if (parent.assigned_to == null) invalid('Phân công trước khi gửi báo giá.');
+            token = randomBytes(32).toString('hex');
+            update.share_hash = hash(token);
+            update.share_until = new Date(Date.now() + 7 * 86400000);
+            break;
+          }
+          case 'payout': {
+            allow('won');
+            if (!manager || actor.logic_user_id === row.beneficiary)
+              throw requestError('FOLLOWUP_FORBIDDEN', 'Chỉ quản lý độc lập được xác nhận chi.', 403);
+            if (row.paid_at || !(Number(row.commission) > 0)) throw conflict();
+            update.receipt = details.receipt = field(
+              input.reference,
+              'Nhập mã phiếu chi.',
+              100,
+            ).toUpperCase();
+            update.paid_at = trx.fn.now();
+            update.paid_by = user;
+            details.commission = row.commission;
+            break;
+          }
           case 'quote': {
             allow('open', 'quoted');
             const quote = pricedLines(input.lines);
             Object.assign(details, quote);
             update.stage = 'quoted';
+            update.response = null;
+            update.response_note = null;
             break;
           }
           case 'order': {
             allow('quoted');
+            if (row.response && row.response !== 'accept')
+              invalid('Khách chưa đồng ý. Hãy lập bản báo giá mới.');
             if (manager && parent.assigned_to === actor.logic_user_id)
               invalid('Hãy giao đơn cho nhân viên bán hàng để có người duyệt độc lập.');
             if (parent.assigned_to === null) invalid('Phân công người phụ trách trước khi chốt đơn.');
@@ -358,7 +423,11 @@ export class FollowupService {
           update.appointment = null;
           update.next_step = null;
         }
-        if (action !== 'invite') {
+        if (['quote', 'lost', 'order'].includes(action)) {
+          update.share_hash = null;
+          update.share_until = null;
+        }
+        if (!['invite', 'payout', 'share_quote'].includes(action)) {
           const status = closed ? 'done' : 'in_progress';
           if (parent.status !== status) {
             await trx(source + '_request')
@@ -379,7 +448,14 @@ export class FollowupService {
           trx,
           source,
           id,
-          action === 'submit' ? 'followup_review' : 'followup_updated',
+          (
+            {
+              submit: 'followup_review',
+              payout: 'commission_paid',
+              approve: 'commission_approved',
+              revise: 'proof_returned',
+            } as Record<string, string>
+          )[action] ?? 'followup_updated',
           user,
           { action },
         );
@@ -394,9 +470,73 @@ export class FollowupService {
         return token ? { token } : { version: row.version + 1 };
       })
       .catch((error) => {
-        if (error.code === '23505') throw requestError('FOLLOWUP_DUPLICATE', 'Mã đơn đã được sử dụng.', 409);
+        if (error.code === '23505')
+          throw requestError(
+            'FOLLOWUP_DUPLICATE',
+            input.action === 'payout' ? 'Mã phiếu chi đã được sử dụng.' : 'Mã đơn đã được sử dụng.',
+            409,
+          );
         throw error;
       });
+  }
+
+  async sharedQuote(token: unknown, input?: Record<string, unknown>) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw unavailable();
+    return this.connection.db.transaction(async (trx) => {
+      const where = { share_hash: hash(token), stage: 'quoted' };
+      const ref = await trx('request_followup').where(where).first('contact_id', 'quote_id');
+      if (!ref) throw unavailable();
+      const source = ref.quote_id ? 'quote' : 'contact',
+        id = ref.quote_id ?? ref.contact_id;
+      const parent = await trx(source + '_request')
+        .where({ id })
+        .whereNull('deleted_at')
+        .forUpdate()
+        .first('id');
+      if (!parent) throw unavailable();
+      const row = await trx('request_followup')
+        .where(where)
+        .whereNull('response')
+        .where('share_until', '>', trx.raw('clock_timestamp()'))
+        .forUpdate()
+        .first();
+      if (!row) throw unavailable();
+      if (!input) {
+        const entry = await trx('request_followup_entry')
+          .where({ followup_id: row.id, action: 'quote' })
+          .orderBy('id', 'desc')
+          .first('id', 'details', 'created_at');
+        if (!entry) throw unavailable();
+        return {
+          ...pricedLines(entry.details.lines),
+          number: entry.id,
+          issued: entry.created_at,
+          expires: row.share_until,
+        };
+      }
+      const response = field(input.response, 'Chọn phản hồi.', 20);
+      if (!['accept', 'change', 'decline'].includes(response)) invalid('Chọn phản hồi hợp lệ.');
+      const note =
+        input.note || response === 'change'
+          ? field(input.note, 'Nhập nội dung cần điều chỉnh, tối đa 1000 ký tự.')
+          : null;
+      await trx('request_followup')
+        .where({ id: row.id })
+        .update({
+          response,
+          response_note: note,
+          share_hash: null,
+          share_until: null,
+          version: row.version + 1,
+        });
+      await trx('request_followup_entry').insert({
+        followup_id: row.id,
+        action: response,
+        details: JSON.stringify({ note }),
+      });
+      await appendRequestEvent(trx, source, id, 'quote_response', null, { response });
+      return { received: true };
+    });
   }
 
   async rate(token: unknown, input: Record<string, unknown>) {

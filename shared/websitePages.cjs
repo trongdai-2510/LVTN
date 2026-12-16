@@ -11,6 +11,7 @@ const WEBSITE_PAGES = [
   { path: '/du-an', title: 'Dự án', banner: true, contentSlug: 'du-an' },
   { path: '/tin-tuc', title: 'Tin tức', banner: true, contentSlug: 'tin-tuc' },
   { path: '/doi-tac-thuong-hieu', title: 'Thương hiệu và đối tác', banner: true, contentSlug: 'doi-tac-thuong-hieu' },
+  { path: '/phan-hoi-bao-gia', title: 'Phản hồi báo giá', banner: false },
   { path: '/danh-gia-ho-tro', title: 'Đánh giá hỗ trợ', banner: false },
   { path: '/lien-he', title: 'Liên hệ', banner: true, contentSlug: 'lien-he' },
   { path: '/chinh-sach-van-chuyen', title: 'Chính sách vận chuyển', banner: true, contentSlug: 'chinh-sach-van-chuyen' },
@@ -40,6 +41,7 @@ const WEBSITE_MANAGEMENT_SOURCES = {
 };
 
 const sourcesByPath = {
+  '/phan-hoi-bao-gia': ['followup'],
   '/danh-gia-ho-tro': ['followup'],
   '/': ['home', 'banners', 'products', 'categories', 'brands', 'settings', 'menu'],
   '/san-pham': ['content', 'banners', 'categories', 'products', 'brands', 'menu'],

@@ -58,8 +58,14 @@ export class FollowupController {
 export class OfflineIntakeController {
   constructor(private readonly service: FollowupService) {}
   @Get('followup-queue')
-  queue(@CurrentUser() actor: Actor, @Query('offset') offset = '0') {
-    return this.service.queue(actor.id, Number(offset));
+  queue(
+    @CurrentUser() actor: Actor,
+    @Query('offset') offset = '0',
+    @Query('filter') filter = 'active',
+    @Query('staff') staff = '',
+    @Query('summary') summary = '',
+  ) {
+    return this.service.queue(actor.id, Number(offset), filter, staff, summary === '1');
   }
   @Post('offline-intake')
   create(@CurrentUser() actor: Actor, @Body() input: Record<string, unknown>) {
@@ -70,6 +76,14 @@ export class OfflineIntakeController {
 @Controller('public/service-feedback')
 export class FeedbackController {
   constructor(private readonly service: FollowupService) {}
+  @Post('quote')
+  quote(@Body() input: Record<string, unknown>) {
+    return this.service.sharedQuote(input?.token);
+  }
+  @Post('respond')
+  respond(@Body() input: Record<string, unknown>) {
+    return this.service.sharedQuote(input?.token, input ?? {});
+  }
   @Post()
   rate(@Body() input: Record<string, unknown>) {
     return this.service.rate(input?.token, input ?? {});

@@ -36,7 +36,7 @@ test('Zalo intake, closed consultation, private feedback and callback', async ({
   await page.getByLabel('Nhu cầu của khách').fill('Khách hỏi thông số thiết bị qua Zalo');
   await page.getByRole('button', { name: 'Tạo phiếu liên hệ' }).click();
   const panel = page.getByRole('region', { name: 'Theo dõi chăm sóc' });
-  await panel.getByLabel('Thao tác').selectOption('resolved');
+  await panel.getByRole('button', { name: 'Kết thúc tư vấn' }).click();
   await panel.getByLabel('Nội dung xác nhận').fill('Khách đã nhận bảng thông số');
   await panel.getByRole('button', { name: 'Đã giải quyết' }).click();
   await panel.getByRole('button', { name: 'Tạo liên kết đánh giá' }).click();
@@ -157,8 +157,69 @@ test('assigned quote, partial order, proof and independent commission approval',
   const quote = { lines: [{ name: 'Thiết bị A', quantity: 4, price: 200000 }] };
   expect((await change(0, 'quote', quote)).status()).toBe(409);
   expect((await change(1, 'quote', quote)).ok()).toBeTruthy();
-  expect((await change(2, 'order', { quantities: [2], reference: 'QA-' + randomUUID() })).ok()).toBeTruthy();
-  expect((await change(3, 'submit', { note: 'Thiếu ảnh' })).status()).toBe(400);
+  const agent = await page
+    .context()
+    .browser()!
+    .newPage({ viewport: { width: 390, height: 830 } });
+  await signIn(agent, staffAuth);
+  await agent.goto('/admin/quotes/' + id);
+  const salesPanel = agent.getByRole('region', { name: 'Theo dõi chăm sóc' });
+  await salesPanel.getByRole('button', { name: 'Tạo liên kết báo giá' }).click();
+  const url = await salesPanel.getByLabel('Liên kết gửi khách').inputValue();
+  const token = url.split('#')[1];
+  const feedback = api + '/public/service-feedback/';
+  const preview = (await (await request.post(feedback + 'quote', { data: { token } })).json()).data;
+  expect(Object.keys(preview).sort()).toEqual(['expires', 'issued', 'lines', 'number', 'total']);
+  const customer = await page
+    .context()
+    .browser()!
+    .newPage({ viewport: { width: 360, height: 800 } });
+  await customer.goto(url);
+  await expect(customer.getByText('800.000 đ').first()).toBeVisible();
+  await customer.getByLabel('Cần điều chỉnh').check();
+  await customer.getByLabel('Nội dung cần điều chỉnh').fill('Giảm còn 2 bộ');
+  await customer.evaluate(() => window.scrollTo(0, 0));
+  await customer.screenshot({ path: '../tmp/nia-qa/quote-response.png' });
+  await customer.getByRole('button', { name: 'Gửi phản hồi' }).click();
+  await expect(customer.getByRole('heading', { name: 'Đã gửi phản hồi' })).toBeVisible();
+  expect((await request.post(feedback + 'respond', { data: { token, response: 'accept' } })).status()).toBe(
+    404,
+  );
+  expect((await change(4, 'order', { quantities: [2], reference: 'BLOCKED' })).status()).toBe(400);
+  expect((await change(4, 'share_quote')).status()).toBe(409);
+  async function expectAlert(type: string) {
+    await expect
+      .poll(async () => {
+        const inbox = await request.get(api + '/song-thanh/operations/notifications', { headers: sales });
+        return (await inbox.json()).data.items.some(
+          (item: { type: string; source_record_id: string }) =>
+            item.type === type && item.source_record_id === id,
+        );
+      })
+      .toBe(true);
+  }
+  await expectAlert('quote_response');
+  await agent.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(salesPanel).toContainText('Giảm còn 2 bộ');
+  await expect(salesPanel.getByRole('button', { name: 'Chốt đơn' })).toHaveCount(0);
+  await salesPanel.getByRole('button', { name: 'Sửa báo giá' }).click();
+  await salesPanel.getByLabel('Số lượng', { exact: true }).fill('2');
+  await salesPanel.getByRole('button', { name: 'Lưu phiên bản báo giá' }).click();
+  await salesPanel.getByRole('button', { name: 'Tạo liên kết báo giá' }).click();
+  const revised = await salesPanel.getByLabel('Liên kết gửi khách').inputValue();
+  await customer.goto(revised);
+  await expect(customer.getByText('400.000 đ').first()).toBeVisible();
+  await customer.getByLabel('Đồng ý báo giá').check();
+  await customer.getByRole('button', { name: 'Gửi phản hồi' }).click();
+  await expect(customer.getByRole('heading', { name: 'Đã gửi phản hồi' })).toBeVisible();
+  await customer.close();
+  await agent.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(salesPanel).toContainText('Khách đồng ý');
+  await salesPanel.getByLabel('Mã đơn thực tế').fill('QA-' + randomUUID());
+  await salesPanel.getByRole('button', { name: 'Ghi nhận khách đặt hàng' }).click();
+  await expect(salesPanel).toContainText('Chờ minh chứng');
+  await agent.close();
+  expect((await change(8, 'submit', { note: 'Thiếu ảnh' })).status()).toBe(400);
   await page.setContent(
     '<article style="width:520px;padding:28px;font:18px Arial;border:2px solid #135989"><h2>Phiếu giao hàng thử nghiệm</h2><p>Thiết bị A · 2 × 200.000 đ</p><strong>Đã thu 400.000 đ</strong></article>',
   );
@@ -166,14 +227,14 @@ test('assigned quote, partial order, proof and independent commission approval',
   const evidence = await request.post(follow, {
     headers: sales,
     multipart: {
-      version: '3',
+      version: '8',
       action: 'submit',
       note: 'Phiếu giao hàng và thu tiền',
       proof: { name: 'phieu.png', mimeType: 'image/png', buffer: png },
     },
   });
   expect(evidence.status(), await evidence.text()).toBe(201);
-  expect((await change(4, 'approve', { rate_bp: 300 })).status()).toBe(403);
+  expect((await change(9, 'approve', { rate_bp: 300 })).status()).toBe(403);
   await expect
     .poll(async () => {
       const inbox = (
@@ -199,16 +260,33 @@ test('assigned quote, partial order, proof and independent commission approval',
   await staffPage.goto('/admin/quotes/' + id);
   const staffPanel = staffPage.getByRole('region', { name: 'Theo dõi chăm sóc' });
   await expect(staffPanel).toContainText('Chờ đối soát');
+  await expect(staffPanel.getByAltText('Minh chứng giao hàng và thu tiền')).toBeVisible();
+  await staffPanel.screenshot({ path: '../tmp/nia-qa/staff-mobile.png' });
   await expect(staffPanel.getByRole('button', { name: 'Xác nhận hoa hồng' })).toHaveCount(0);
   expect(await staffPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await staffPage.close();
   await signIn(page, admin);
   await page.goto('/admin/quotes/' + id);
   const panel = page.getByRole('region', { name: 'Theo dõi chăm sóc' });
-  await panel.getByText(/Lịch sử chăm sóc/).click();
-  await panel.getByRole('button', { name: 'Mở ảnh minh chứng' }).click();
   await expect(panel.getByAltText('Minh chứng giao hàng và thu tiền')).toBeVisible();
+  await panel.getByRole('button', { name: 'Trả lại', exact: true }).click();
+  await panel.getByLabel('Nội dung cần bổ sung').fill('Xin bổ sung chứng từ thu tiền');
+  await panel.getByRole('button', { name: 'Yêu cầu bổ sung' }).click();
+  await expect(panel).toContainText('Chờ minh chứng');
+  await expectAlert('proof_returned');
+  await staffPage.reload();
+  await expect(staffPanel).toContainText('Xin bổ sung chứng từ thu tiền');
+  await staffPanel.getByLabel('Nội dung xác nhận').fill('Đã bổ sung chứng từ thu tiền');
+  await staffPanel
+    .getByLabel('Ảnh minh chứng giao và thu tiền')
+    .setInputFiles({ name: 'phieu-moi.png', mimeType: 'image/png', buffer: png });
+  await staffPanel.getByRole('button', { name: 'Nộp minh chứng' }).click();
+  await expect(staffPanel).toContainText('Chờ đối soát');
+  await staffPage.close();
+  await page.reload();
+  await expect(panel.getByAltText('Minh chứng giao hàng và thu tiền')).toBeVisible();
+  await expect(panel).toContainText('Đã bổ sung chứng từ thu tiền');
   await panel.getByLabel('Tỷ lệ hoa hồng (%)').fill('3');
+  await panel.getByLabel('Đã đối chiếu chứng từ').check();
   await panel.screenshot({ path: '../tmp/nia-qa/commission-review.png' });
   await panel.getByRole('button', { name: 'Xác nhận hoa hồng' }).click();
   await expect(panel).toContainText('Đã duyệt hoa hồng');
@@ -220,12 +298,35 @@ test('assigned quote, partial order, proof and independent commission approval',
   const done = (await (await request.get(parent, { headers: sales })).json()).data.quote;
   expect(done.status).toBe('done');
   expect(
-    (await request.post(follow, { headers, data: { action: 'approve', rate_bp: 300, version: 4 } })).status(),
+    (
+      await request.post(follow, { headers, data: { action: 'approve', rate_bp: 300, version: 11 } })
+    ).status(),
   ).toBe(409);
-  await page.goto('/admin/work');
+  const reference = 'PC-' + randomUUID();
+  expect((await change(12, 'payout', { reference })).status()).toBe(403);
+  await panel.getByLabel('Mã phiếu chi').fill(reference);
+  await panel.getByLabel('Đã chi 12.000 đ').check();
+  await panel.getByRole('button', { name: 'Xác nhận đã chi' }).click();
+  await expect(panel).toContainText('Đã chi hoa hồng');
+  expect(
+    (await request.post(follow, { headers, data: { action: 'payout', version: 13, reference } })).status(),
+  ).toBe(409);
+  await expectAlert('commission_approved');
+  await expectAlert('commission_paid');
+  await page.goto('/admin/dashboard');
+  const quick = page.getByRole('navigation', { name: 'Chăm sóc và hoa hồng' });
+  await expect(quick).toBeVisible();
+  await quick.screenshot({ path: '../tmp/nia-qa/care-dashboard.png' });
+  await quick.getByRole('link', { name: /Chờ chi/ }).click();
   const care = page.getByRole('region', { name: 'Lịch chăm sóc' });
+  await expect(care.getByRole('button', { name: /Chờ chi/ })).toHaveAttribute('aria-pressed', 'true');
+  await care.getByRole('button', { name: /Đã chi/ }).click();
+  await expect(care).toContainText(state.order_ref);
+  const staffFilter = care.getByLabel('Lọc theo nhân viên');
+  if (await staffFilter.count()) await staffFilter.selectOption(String(assigned.id));
   await care.getByText('Kết quả nhân viên và hoa hồng').click();
   await expect(care).toContainText('12.000 đ');
+  await expect(care.locator('tbody tr')).toHaveCount(1);
   await care.screenshot({ path: '../tmp/nia-qa/care-queue.png' });
   await page.setViewportSize({ width: 360, height: 780 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

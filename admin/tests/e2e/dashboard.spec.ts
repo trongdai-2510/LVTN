@@ -26,8 +26,13 @@ test('dashboard separates work queues from metrics and reports', async ({ page, 
   await expect(page.getByRole('button', { name: 'Tổng quan', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-dashboard-analytics="true"]')).toBeVisible();
   await page.getByRole('button', { name: 'Báo cáo chi tiết', exact: true }).click();
-  await expect(page.getByText('Phân tích liên hệ và báo giá',{exact:true})).toBeVisible();
+  const reportTabs = page.getByRole('navigation', {name:'Chọn báo cáo'});
+  const requestsTab = reportTabs.getByRole('button',{name:'Liên hệ & báo giá'});
+  await expect(requestsTab).toBeVisible();
   await expect(page.getByRole('region',{name:'Báo cáo xử lý liên hệ và báo giá',exact:true})).toHaveCount(0);
+  await requestsTab.click();
+  await expect(page.getByRole('region',{name:'Báo cáo xử lý liên hệ và báo giá',exact:true})).toBeVisible();
+  await reportTabs.getByRole('button',{name:'Website',exact:true}).click();
   const analyticsSection = page.locator('[data-dashboard-analytics="true"]');
   const traffic = page.locator('[data-dashboard-traffic="true"]');
   await expect(traffic.getByRole('heading', { name: 'Lượt xem trang' })).toBeVisible();

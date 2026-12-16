@@ -35,6 +35,16 @@ export function OfflineIntake() {
             <input name="phone" type="tel" required maxLength={20} />
           </label>
         </div>
+        <div className={styles.row}>
+          <label>
+            Email (nếu có)
+            <input type="email" name="email" maxLength={150} />
+          </label>
+          <label>
+            Công ty (nếu có)
+            <input name="company" maxLength={150} />
+          </label>
+        </div>
         <label>
           Kênh tiếp nhận
           <select name="channel">

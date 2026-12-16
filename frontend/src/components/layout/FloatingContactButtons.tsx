@@ -215,7 +215,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
     };
   }, [isOpen]);
 
-  if (actions.length === 0 || pathname === '/san-pham/ho-tro-lua-chon' || pathname === '/san-pham/so-sanh') return null;
+  if (actions.length === 0 || pathname === '/phan-hoi-bao-gia' || pathname === '/danh-gia-ho-tro' || pathname === '/san-pham/ho-tro-lua-chon' || pathname === '/san-pham/so-sanh') return null;
 
   function closePanel(restoreFocus = false) {
     setIsOpen(false);

@@ -5,7 +5,7 @@ import {accountSecurityEventTypes} from './accountSecurityPolicy';
 
 export const workSources=['contact','quote','import','product_revision','media','page_content','project','service'] as const;
 export const notificationSources=[...workSources,'account']as const;
-export const eventTypes=['created','assignee_changed','status_changed','internal_note_added','interaction_recorded','followup_updated','followup_review','followup_callback','followup_due','archived','restored','review_requested','review_decided','applied','apply_failed','conflict_detected','sla_reminder','sla_escalated','assignee_ineligible','media_progress','media_completed','media_attention','content_published','content_unpublished',...accountSecurityEventTypes] as const;
+export const eventTypes=['created','assignee_changed','status_changed','internal_note_added','interaction_recorded','quote_response','commission_paid','commission_approved','proof_returned','followup_updated','followup_review','followup_callback','followup_due','archived','restored','review_requested','review_decided','applied','apply_failed','conflict_detected','sla_reminder','sla_escalated','assignee_ineligible','media_progress','media_completed','media_attention','content_published','content_unpublished',...accountSecurityEventTypes] as const;
 const priorities=['info','action_required','critical'];
 function bad(message:string):never{throw new AppError({code:'OPERATIONS_CONFIG_INVALID',message,statusCode:400});}
 function object(value:unknown,allowed:string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))return bad('Cấu hình chứa trường không được hỗ trợ.');return value as Record<string,unknown>;}

@@ -1,4 +1,5 @@
 'use client';
+import {CareStage,stageKey} from './CareStage';
 import { OfflineIntake } from './OfflineIntake';
 
 import Link from 'next/link';
@@ -447,6 +448,8 @@ export function ContactQuoteListPage({
                     id={id}
                     name={name}
                     status={status}
+                    care={stageKey(String(item.care_stage||''),String(item.care_response||''),item.care_paid_at)}
+                    appointment={String(item.care_appointment||'')}
                     phone={String(item.phone || '')}
                     email={String(item.email || '')}
                     preview={preview}
@@ -498,6 +501,7 @@ function InboxRow({
   id,
   name,
   status,
+  care, appointment,
   phone,
   email,
   preview,
@@ -516,6 +520,7 @@ function InboxRow({
   id: string;
   name: string;
   status: string;
+  care: string; appointment:string;
   phone: string;
   email: string;
   preview: string;
@@ -564,7 +569,9 @@ function InboxRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="min-w-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]">{name}</span>
-          <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>
+          {care?<CareStage stage={care}/>:<Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>}
+          {!assignee&&!archived&&['new','in_progress'].includes(status)&&<CareStage stage="unassigned"/>}
+          {appointment&&<span className={Date.parse(appointment)<Date.now()?'font-semibold text-rose-800':'text-slate-700'}>{Date.parse(appointment)<Date.now()?'Quá hẹn':'Hẹn'} · {new Date(appointment).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'})}</span>}
           {archived && <Badge tone="archived">Đã lưu trữ</Badge>}
         </div>
         {contact && (
