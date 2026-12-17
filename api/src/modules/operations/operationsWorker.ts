@@ -91,7 +91,7 @@ export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
           slaValid=!!current;
           if(current){
             const last=await trx('request_followup_entry').where({followup_id:current.id})
-              .whereIn('action',['schedule','reschedule']).orderBy('id','desc').first('id','action');
+              .whereIn('action',['schedule','reschedule','start_aftercare']).orderBy('id','desc').first('id','action');
             slaValid=event.payload.schedule_entry != null
               ? String(last?.id)===String(event.payload.schedule_entry)
               : last?.action==='schedule';

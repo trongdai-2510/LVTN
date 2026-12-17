@@ -42,6 +42,39 @@ export class FollowupService {
     return { parent, actor, manager };
   }
 
+  async materials(source: RequestSource, id: string, user: string, query: string) {
+    const term = field(query, 'Nhập tên hoặc mã model.', 100);
+    return this.connection.db.transaction(async (trx) => {
+      await this.access(trx, source, id, user, true);
+      const phrase = term.replace(/[\\%_]/g, '\\$&');
+      const items = await trx('product_variant as v')
+        .join('product_group as g', 'v.product_group_id', 'g.id')
+        .whereNull('v.deleted_at')
+        .whereNull('g.deleted_at')
+        .where({
+          'v.status': 'active',
+          'g.status': 'active',
+          'v.publish_status': 'published',
+          'g.publish_status': 'published',
+          'v.review_status': 'approved',
+          'g.review_status': 'approved',
+        })
+        .where((q) =>
+          q.whereILike('v.model_code', '%' + phrase + '%').orWhereILike('g.name', '%' + phrase + '%'),
+        )
+        .whereNotNull('v.model_code')
+        .orderByRaw(
+          'case when lower(v.model_code)=lower(?) then 0 when v.model_code ilike ? then 1 else 2 end',
+          [term, phrase + '%'],
+        )
+        .orderBy('v.model_code')
+        .orderBy('v.id')
+        .limit(8)
+        .select('v.id', 'v.model_code as model', 'g.name');
+      return { items };
+    });
+  }
+
   async read(source: RequestSource, id: string, user: string) {
     return this.connection.db.transaction(async (trx) => {
       const { manager, parent, actor } = await this.access(trx, source, id, user, false);
@@ -53,6 +86,8 @@ export class FollowupService {
           'stage',
           'appointment',
           'next_step',
+          'service_kind',
+          'serviced_at',
           'amount',
           'order_ref',
           'rate_bp',
@@ -106,6 +141,7 @@ export class FollowupService {
     staff = '',
     summary = false,
     customerId?: string,
+    search = '',
   ) {
     const filters: Record<string, string> = {
       active: "q.stage not in ('won','lost','resolved')",
@@ -114,14 +150,18 @@ export class FollowupService {
       scheduled: 'q.appointment > now()',
       due: 'q.appointment <= now()',
       callback: "q.stage='callback'",
+      aftercare: "q.service_kind is not null or (q.stage='won' and q.serviced_at is null)",
+      serviced: "q.stage='won' and q.serviced_at is not null",
       quoted: "q.stage='quoted'",
       review: "q.stage='review'",
       ordered: "q.stage='ordered'",
-      pending: "q.stage='won' and q.commission>0 and q.paid_at is null",
+      pending: "q.stage in ('won','aftercare') and q.commission>0 and q.paid_at is null",
       paid: 'q.paid_at is not null',
       closed: "q.stage in ('won','lost','resolved')",
     };
     if (
+      typeof search !== 'string' ||
+      search.length > 120 ||
       typeof filter !== 'string' ||
       !Object.keys(filters).includes(filter) ||
       typeof staff !== 'string' ||
@@ -160,6 +200,8 @@ export class FollowupService {
                 "coalesce(f.stage, case when p.assigned_to is null then 'unassigned' else 'assigned' end) as stage",
               ),
               'f.appointment',
+              'f.service_kind',
+              'f.serviced_at',
               'f.next_step',
               'f.commission',
               'f.score',
@@ -169,6 +211,11 @@ export class FollowupService {
               'f.amount',
               trx.raw('?::text as source', [source]),
               trx.raw('coalesce(f.beneficiary,p.assigned_to) as staff'),
+            );
+          if (search.trim())
+            query.whereRaw(
+              "position(lower(?) in lower(concat_ws(' ',p.full_name,p.phone,f.order_ref,f.service_kind,f.next_step))) > 0",
+              [search.trim()],
             );
           if (customerId) query.where('p.customer_id', customerId);
           if (!manager) query.where('p.assigned_to', actor.logic_user_id ?? -1);
@@ -185,10 +232,27 @@ export class FollowupService {
           trx.raw('count(*) filter(where ' + sql + ')::int as ??', [key]),
         ),
       );
-      if (summary) return { manager, counts };
+      if (summary) {
+        const sales = actor.roles.includes('sales_admin');
+        const unread = sales
+          ? await trx('care_staff_review as r')
+              .where('staff_id', user)
+              .whereNull('acknowledged_at')
+              .whereNotExists(
+                trx('care_staff_review as latest')
+                  .select('id')
+                  .whereRaw(
+                    'latest.staff_id=r.staff_id and latest.month=r.month and latest.revision>r.revision',
+                  ),
+              )
+              .orderBy('r.month', 'desc')
+              .first(trx.raw("to_char(r.month,'YYYY-MM') as month"))
+          : null;
+        return { manager, counts, sales, unread_month: unread?.month };
+      }
       const items = await scoped()
         .select('q.*', 'a.display_name')
-        .whereRaw(filters[filter])
+        .whereRaw('(' + filters[filter] + ')')
         .orderByRaw(
           "case when q.stage='callback' then 0 when q.appointment<=now() then 1 when q.stage='review' then 2 when q.response is not null then 3 when q.stage='assigned' then 4 else 5 end, q.appointment asc nulls last, q.paid_at desc nulls last, q.created_at desc, q.id",
         )
@@ -324,10 +388,36 @@ export class FollowupService {
           if (!stages.includes(row.stage)) throw conflict();
         };
         switch (action) {
+          case 'consult': {
+            allow('open');
+            if (source !== 'contact' || row.appointment) throw conflict();
+            const kind = field(input.kind, 'Chọn kênh liên hệ.', 30);
+            if (!['Điện thoại', 'Zalo', 'Email', 'Trực tiếp'].includes(kind))
+              invalid('Kênh liên hệ không hợp lệ.');
+            details.kind = kind;
+            details.note = field(input.note, 'Ghi nhu cầu đã xác nhận với khách.');
+            update.stage = 'consulting';
+            break;
+          }
+          case 'finish_aftercare': {
+            allow('aftercare', 'callback');
+            if (!row.service_kind || !row.appointment) throw conflict();
+            if (['Bảo hành', 'Đổi trả'].includes(row.service_kind) && !upload?.length)
+              invalid('Cần ảnh xác nhận xử lý sau bán.');
+            details.kind = row.service_kind;
+            details.previous = row.appointment;
+            details.note = field(input.note, 'Ghi kết quả xử lý sau bán.');
+            update.serviced_at = trx.fn.now();
+            update.service_kind = null;
+            update.stage = 'won';
+            break;
+          }
           case 'complete_schedule':
           case 'cancel_schedule': {
-            allow('open', 'quoted', 'callback');
-            if (!row.appointment) throw conflict();
+            allow('open', 'consulting', 'quoted', 'callback');
+            if (!row.appointment || row.service_kind) throw conflict();
+            if (action === 'complete_schedule' && row.stage === 'open' && source === 'contact')
+              update.stage = 'consulting';
             details.previous = row.appointment;
             details.note = field(
               input.note,
@@ -336,9 +426,20 @@ export class FollowupService {
             update.appointment = update.next_step = null;
             break;
           }
+          case 'start_aftercare':
           case 'schedule':
           case 'reschedule': {
-            allow('open', 'quoted', 'callback');
+            if (action === 'start_aftercare') {
+              allow('won');
+              if (!row.order_ref || !row.beneficiary || row.service_kind || row.appointment) throw conflict();
+              const kind = field(input.kind, 'Chọn loại hỗ trợ.', 50);
+              if (!['Hỏi thăm sau giao', 'Hỗ trợ kỹ thuật', 'Bảo hành', 'Đổi trả'].includes(kind))
+                invalid('Loại hỗ trợ chưa hợp lệ.');
+              update.stage = 'aftercare';
+              update.service_kind = details.kind = kind;
+            } else if (action === 'reschedule')
+              allow('open', 'consulting', 'quoted', 'callback', 'aftercare');
+            else allow('open', 'consulting', 'quoted', 'callback');
             if (action === 'schedule' && row.appointment)
               throw requestError(
                 'APPOINTMENT_EXISTS',
@@ -366,7 +467,7 @@ export class FollowupService {
             break;
           }
           case 'payout': {
-            allow('won');
+            allow('won', 'aftercare');
             if (!manager || actor.logic_user_id === row.beneficiary)
               throw requestError('FOLLOWUP_FORBIDDEN', 'Chỉ quản lý độc lập được xác nhận chi.', 403);
             if (row.paid_at || !(Number(row.commission) > 0)) throw conflict();
@@ -381,7 +482,13 @@ export class FollowupService {
             break;
           }
           case 'quote': {
-            allow('open', 'quoted');
+            allow('open', 'consulting', 'quoted');
+            if (source === 'contact' && row.stage === 'open')
+              throw requestError(
+                'CONTACT_NOT_CONFIRMED',
+                'Ghi nhận tư vấn hoặc hoàn tất cuộc hẹn trước khi báo giá.',
+                409,
+              );
             const quote = pricedLines(input.lines);
             Object.assign(details, quote);
             update.stage = 'quoted';
@@ -401,12 +508,26 @@ export class FollowupService {
               .orderBy('id', 'desc')
               .first('details');
             const original = pricedLines(last.details.lines).lines;
-            if (!Array.isArray(input.quantities) || input.quantities.length !== original.length)
+            let quantities = input.quantities;
+            if (row.response !== 'accept') {
+              if (!upload?.length) invalid('Cần ảnh đặt hàng khi khách chưa xác nhận qua liên kết.');
+              const kind = field(input.kind, 'Chọn kênh khách xác nhận.', 30);
+              if (!['Zalo', 'Email', 'Phiếu đặt hàng'].includes(kind)) invalid('Kênh xác nhận không hợp lệ.');
+              details.kind = kind;
+              if (typeof quantities === 'string') {
+                try {
+                  quantities = JSON.parse(quantities);
+                } catch {
+                  invalid('Kiểm tra số lượng từng dòng.');
+                }
+              }
+            } else details.kind = 'Liên kết báo giá';
+            if (!Array.isArray(quantities) || quantities.length !== original.length)
               invalid('Kiểm tra số lượng từng dòng.');
-            const quantities = input.quantities;
+            const selected = quantities;
             const lines = original.map((line, i) => ({
               ...line,
-              quantity: integer(quantities[i], 0, line.quantity),
+              quantity: integer(selected[i], 0, line.quantity),
             }));
             const amount = lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
             if (!amount) invalid('Chọn ít nhất một vật tư khách mua.');
@@ -438,12 +559,20 @@ export class FollowupService {
             const submitted = await trx('request_followup_entry')
               .where({ followup_id: row.id, action: 'submit' })
               .orderBy('id', 'desc')
-              .first('actor_id');
+              .first('actor_id', 'id');
+            if (!submitted) throw conflict();
             if (submitted.actor_id === user) invalid('Người nộp và người duyệt phải khác nhau.');
             if (action === 'revise') {
               update.stage = 'ordered';
               details.note = field(input.note, 'Nhập lý do cần bổ sung.');
             } else {
+              if (input.confirmed !== true) invalid('Xác nhận đã đối chiếu chứng từ với giá trị đơn hàng.');
+              if (!(await trx('request_followup_proof').where('entry_id', submitted.id).first('entry_id')))
+                invalid('Không tìm thấy ảnh minh chứng của lần nộp mới nhất.');
+              details.proof_entry = submitted.id;
+              details.amount = row.amount;
+              details.beneficiary = row.beneficiary;
+              details.order_ref = row.order_ref;
               const bp = integer(input.rate_bp, 0, 10000);
               update.rate_bp = details.rate_bp = bp;
               update.commission = details.commission = Number(
@@ -455,15 +584,21 @@ export class FollowupService {
           }
           case 'lost':
           case 'resolved': {
-            if (action === 'resolved') allow('open');
-            else allow('open', 'quoted', 'ordered');
+            if (action === 'resolved') {
+              allow('consulting');
+              if (source !== 'contact') throw conflict();
+            } else allow('open', 'consulting', 'quoted', 'ordered');
+            if (row.appointment) invalid('Ghi kết quả hoặc hủy lịch trước khi đóng phiếu.');
             update.beneficiary = row.beneficiary ?? parent.assigned_to ?? actor.logic_user_id;
             details.note = field(input.note, 'Ghi rõ kết quả xử lý.');
+            if (!upload?.length && !(action === 'lost' && row.response === 'decline'))
+              invalid('Đính kèm ảnh xác nhận kết quả.');
+            if (row.response === 'decline') details.response = 'decline';
             update.stage = action;
             break;
           }
           case 'invite': {
-            allow('won', 'resolved');
+            allow('won', 'resolved', 'aftercare');
             if (row.rated_at) throw conflict();
             token = randomBytes(32).toString('hex');
             update.token_hash = hash(token);
@@ -472,6 +607,7 @@ export class FollowupService {
           }
           case 'close_callback': {
             allow('callback');
+            if (row.service_kind) throw conflict();
             details.note = field(input.note, 'Ghi kết quả liên hệ lại.');
             update.stage = row.order_ref ? 'won' : 'resolved';
             break;
@@ -479,7 +615,7 @@ export class FollowupService {
           default:
             invalid('Thao tác không hợp lệ.');
         }
-        if (upload?.length && ['submit', 'lost'].includes(action)) {
+        if (upload?.length && ['order', 'submit', 'lost', 'resolved', 'finish_aftercare'].includes(action)) {
           details.proof = true;
           const format = await sharp(upload, { limitInputPixels: 16000000 })
             .metadata()
@@ -537,7 +673,7 @@ export class FollowupService {
           user,
           { action },
         );
-        if (action === 'schedule' || action === 'reschedule') {
+        if (['schedule', 'reschedule', 'start_aftercare'].includes(action)) {
           const reminder = await appendRequestEvent(trx, source, id, 'followup_due', null, {
             appointment: update.appointment,
             schedule_entry: entry.id,

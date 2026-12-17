@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { MaterialField } from './MaterialField';
 import { Clock } from '@/components/icons';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { RequestWriteGate } from './requestWriteGate';
@@ -8,8 +9,12 @@ import styles from './followup.module.css';
 
 const label: Record<string, string> = {
   ...stageLabels,
+  consult: 'Lưu nội dung tư vấn',
+  rating: 'Khách đã đánh giá',
   share_quote: 'Tạo liên kết báo giá',
   payout: 'Xác nhận đã chi',
+  start_aftercare: 'Lưu lịch sau bán',
+  finish_aftercare: 'Xác nhận đã xử lý',
   schedule: 'Đặt lịch chăm sóc',
   reschedule: 'Lưu lịch mới',
   complete_schedule: 'Ghi nhận kết quả hẹn',
@@ -23,15 +28,20 @@ const label: Record<string, string> = {
   close_callback: 'Hoàn tất gọi lại',
 };
 const commands: Record<string, string[]> = {
-  open: ['schedule', 'quote', 'resolved', 'lost'],
+  open: ['consult', 'quote', 'schedule', 'lost'],
+  consulting: ['resolved', 'quote', 'schedule', 'lost'],
   quoted: ['share_quote', 'order', 'quote', 'schedule', 'lost'],
   ordered: ['submit', 'lost'],
   review: ['approve', 'revise'],
-  won: ['payout', 'invite'],
+  won: ['payout', 'invite', 'start_aftercare'],
+  aftercare: ['payout', 'invite'],
   resolved: ['invite'],
   callback: ['close_callback', 'schedule'],
 };
 const actions: Record<string, string> = {
+  consult: 'Ghi nhận tư vấn',
+  start_aftercare: 'Chăm sóc sau bán',
+  finish_aftercare: 'Hoàn tất hỗ trợ',
   schedule: 'Hẹn liên hệ',
   reschedule: 'Đổi lịch',
   complete_schedule: 'Hoàn tất hẹn',
@@ -60,6 +70,7 @@ type Entry = {
   action: string;
   created_at: string;
   details: {
+    kind?: string;
     receipt?: string;
     proof?: boolean;
     note?: string;
@@ -82,6 +93,8 @@ type State = {
   latest_lines?: Line[];
   can_submit: boolean;
   rate_bp?: number;
+  service_kind?: string;
+  serviced_at?: string;
   stage: string;
   version: number;
   manager: boolean;
@@ -97,7 +110,8 @@ type State = {
   callback?: boolean;
 };
 const money = (amount: number | string) => Number(amount).toLocaleString('vi-VN') + ' đ';
-const date = (value: string) => new Date(value).toLocaleString('vi-VN',{dateStyle:'medium',timeStyle:'short'});
+const date = (value: string) =>
+  new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
 const emptyLine = (): Line => ({ name: '', quantity: 1, price: 0 });
 export function FollowupPanel({
   source,
@@ -139,7 +153,9 @@ export function FollowupPanel({
     [url, setUrl] = useState(''),
     [image, setImage] = useState('');
   const refreshParent = useRef(refresh);
-  useEffect(() => { refreshParent.current = refresh; }, [refresh]);
+  useEffect(() => {
+    refreshParent.current = refresh;
+  }, [refresh]);
   const load = useCallback(async () => apiClient.get<State>(path), [path]);
   useEffect(() => {
     let active = true;
@@ -225,6 +241,10 @@ export function FollowupPanel({
   const latest = data?.latest_lines ?? [];
   const options = (commands[data?.stage ?? ''] ?? []).filter(
     (a) =>
+      (a !== 'consult' || (source === 'contact' && !data?.appointment)) &&
+      !(a === 'quote' && source === 'contact' && data?.stage === 'open') &&
+      (!['lost', 'resolved'].includes(a) || !data?.appointment) &&
+      (a !== 'close_callback' || !data?.service_kind) &&
       (a !== 'schedule' || !data?.appointment) &&
       (a !== 'order' || data?.assigned) &&
       (a !== 'share_quote' || (!data?.response && data?.assigned)) &&
@@ -234,24 +254,63 @@ export function FollowupPanel({
       (!['approve', 'revise'].includes(a) || (data?.manager && !data.can_submit)) &&
       !(a === 'invite' && data?.score),
   );
-  const current = stageKey(data?.stage ?? '', data?.response, data?.paid_at);
+  const current = stageKey(
+    data?.stage === 'open' && data.appointment ? 'scheduled' : (data?.stage ?? ''),
+    data?.response,
+    data?.paid_at,
+  );
   const choice =
-    options.includes(action) || (data?.appointment && appointmentActions.includes(action))
+    options.includes(action) ||
+    (data?.appointment && (appointmentActions.includes(action) || action === 'finish_aftercare'))
       ? action
-      : data?.stage === 'open' || options[0] === 'lost' || options[0] === 'quote'
+      : data?.stage === 'open' ||
+          data?.stage === 'consulting' ||
+          data?.service_kind ||
+          options[0] === 'start_aftercare' ||
+          options[0] === 'lost' ||
+          options[0] === 'quote'
         ? undefined
         : options[0];
-  const consulting = source === 'contact' && data?.stage === 'open' && choice !== 'quote';
-  const steps =
-    consulting || data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref)
-      ? ['Tiếp nhận', 'Tư vấn', 'Kết quả']
-      : ['Tiếp nhận', 'Báo giá', 'Chốt đơn', 'Đối soát', 'Hoàn tất'];
-  const step = consulting && data?.appointment ? 1 :
-    data?.stage === 'resolved'
-      ? 2
-      : ['open', 'quoted', 'ordered', 'review', 'won'].indexOf(data?.stage ?? '');
+  const consultationOnly = data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref);
+  const resolution = consultationOnly ? data?.entries.find((e) => e.action === 'resolved') : undefined;
+  const sale = !consultationOnly && (source === 'quote' || !!latest.length || choice === 'quote');
+  const steps = sale
+    ? ['Tiếp nhận', 'Báo giá', 'Chốt đơn', 'Minh chứng', 'Đối soát', 'Sau bán']
+    : ['Tiếp nhận', 'Tư vấn', 'Xác nhận', 'Đánh giá'];
+  const stage = data?.stage ?? 'open';
+  const step =
+    stage === 'lost'
+      ? -1
+      : sale
+        ? ['aftercare', 'callback', 'won'].includes(stage)
+          ? 5
+          : stage === 'review'
+            ? 4
+            : stage === 'ordered'
+              ? 3
+              : choice === 'order'
+                ? 2
+                : stage === 'quoted' || choice === 'quote'
+                  ? 1
+                  : 0
+        : ['resolved', 'callback'].includes(stage)
+          ? 3
+          : choice === 'resolved'
+            ? 2
+            : stage === 'consulting' || choice === 'consult' || data?.appointment
+              ? 1
+              : 0;
+  const latestEntry = data?.entries[0];
+  const orderEntry = data?.entries.find((entry) => entry.action === 'order');
+  const approval = data?.entries.find((entry) => entry.action === 'approve');
+  const requiresImage =
+    choice === 'submit' ||
+    choice === 'resolved' ||
+    (choice === 'lost' && data?.response !== 'decline') ||
+    (choice === 'finish_aftercare' && ['Bảo hành', 'Đổi trả'].includes(data?.service_kind ?? ''));
   function selectAction(key: string) {
     if (key === choice) return;
+    if (dirty.current && !window.confirm('Bỏ nội dung đang nhập để chuyển thao tác?')) return;
     dirty.current = false;
     setAction(key);
     setNotice('');
@@ -268,14 +327,15 @@ export function FollowupPanel({
     if (!data || busy || stale || !choice) return;
     const form = new FormData(event.currentTarget);
     const body: Record<string, unknown> = { version: data.version, action: choice };
-    for (const key of ['reference', 'note']) if (form.has(key)) body[key] = form.get(key);
-    if (['schedule', 'reschedule'].includes(choice)) {
+    for (const key of ['reference', 'note', 'kind']) if (form.has(key)) body[key] = form.get(key);
+    if (['start_aftercare', 'schedule', 'reschedule'].includes(choice)) {
       const appointment = new Date(String(form.get('appointment')));
       if (!Number.isFinite(appointment.getTime())) return setError('Ngày giờ hẹn chưa hợp lệ.');
       body.appointment = appointment.toISOString();
     }
     if (choice === 'quote') body.lines = lines;
     if (choice === 'order') body.quantities = latest.map((_, i) => Number(form.get('qty' + i)));
+    if (choice === 'approve') body.confirmed = form.has('checked');
     if (choice === 'approve') body.rate_bp = Math.round(Number(form.get('rate')) * 100);
     if (!writeGate.begin()) return;
     setBusy(true);
@@ -284,8 +344,14 @@ export function FollowupPanel({
     try {
       form.set('version', String(data.version));
       form.set('action', choice);
+      if (choice === 'order' && data.response !== 'accept') {
+        latest.forEach((_, i) => form.delete('qty' + i));
+        form.set('quantities', JSON.stringify(body.quantities));
+      }
       const result =
-        choice === 'submit' || (choice === 'lost' && Boolean((form.get('proof') as File)?.size))
+        choice === 'submit' ||
+        (['order', 'lost', 'resolved', 'finish_aftercare'].includes(choice) &&
+          Boolean((form.get('proof') as File)?.size))
           ? await apiClient.postForm<{ token?: string }>(path, form)
           : await apiClient.post<{ token?: string }>(path, body);
       dirty.current = false;
@@ -300,7 +366,21 @@ export function FollowupPanel({
         await refresh();
       }
       setData(await load());
-      setNotice(result.token ? 'Đã tạo liên kết riêng.' : 'Đã lưu thay đổi.');
+      setNotice(
+        result.token
+          ? 'Đã tạo liên kết riêng.'
+          : choice === 'resolved'
+            ? 'Đã lưu minh chứng tư vấn. Không tính doanh số.'
+            : choice === 'consult'
+              ? 'Đã ghi nhận nội dung tư vấn.'
+              : choice === 'quote'
+                ? 'Đã lưu báo giá.'
+                : choice === 'submit'
+                  ? 'Đã chuyển minh chứng cho quản lý.'
+                  : choice === 'approve'
+                    ? 'Đã ghi nhận doanh số và hoa hồng.'
+                    : 'Đã lưu thay đổi.',
+      );
       setQuantities([]);
       setRate('');
       setAction('');
@@ -350,7 +430,7 @@ export function FollowupPanel({
         )}
         {data && (
           <>
-            {step >= 0 && (
+            {step >= 0 && !(resolution && !resolution.details.proof) && (
               <ol className={styles.steps}>
                 {steps.map((title, i) => (
                   <li key={title} aria-current={step === i ? 'step' : undefined} data-complete={i < step}>
@@ -359,6 +439,25 @@ export function FollowupPanel({
                   </li>
                 ))}
               </ol>
+            )}
+            {resolution && (
+              <div className={styles.contactNote}>
+                <p>{resolution.details.note}</p>
+                {resolution.details.proof ? (
+                  <button
+                    type="button"
+                    className={styles.viewReceipt}
+                    onClick={() => openProof(resolution.id)}
+                  >
+                    Xem ảnh tư vấn
+                  </button>
+                ) : (
+                  <small className={styles.error}>Phiếu cũ chưa có ảnh xác nhận tư vấn</small>
+                )}
+              </div>
+            )}
+            {data.stage === 'consulting' && latestEntry?.details.note && (
+              <p className={styles.contactNote}>{latestEntry.details.note}</p>
             )}
             {data.stage === 'quoted' && !data.assigned && (
               <a href="#assign-request">Chọn người phụ trách →</a>
@@ -380,24 +479,32 @@ export function FollowupPanel({
                   <time dateTime={data.appointment}>{date(data.appointment)}</time>
                   {Date.parse(data.appointment) < Date.now() && <CareStage stage="due" />}
                 </div>
-                <p>{data.next_step}</p>
+                <p>
+                  {data.service_kind && <strong>{data.service_kind} · </strong>}
+                  {data.next_step}
+                </p>
                 {!archived && (
                   <div className={styles.actions}>
-                    {appointmentActions.map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        disabled={writeGate.busy}
-                        aria-pressed={choice === key}
-                        data-action={key}
-                        onClick={() => selectAction(key)}
-                      >
-                        {actions[key]}
-                      </button>
-                    ))}
+                    {(data.service_kind ? ['finish_aftercare', 'reschedule'] : appointmentActions).map(
+                      (key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={writeGate.busy}
+                          aria-pressed={choice === key}
+                          data-action={key}
+                          onClick={() => selectAction(key)}
+                        >
+                          {actions[key]}
+                        </button>
+                      ),
+                    )}
                   </div>
                 )}
               </section>
+            )}
+            {data.stage === 'won' && data.serviced_at && (
+              <p className={styles.success}>Đã hỗ trợ sau bán · {date(data.serviced_at)}</p>
             )}
             {latest.length > 0 && (
               <details>
@@ -419,12 +526,31 @@ export function FollowupPanel({
                     Đơn {data.order_ref} · {data.beneficiary_name}
                   </dt>
                   <dd>{money(data.amount!)}</dd>
+                  {orderEntry?.details.kind && (
+                    <small>
+                      Xác nhận qua {orderEntry.details.kind} · {date(orderEntry.created_at)}
+                    </small>
+                  )}
+                  {orderEntry?.details.proof && (
+                    <button
+                      className={styles.viewReceipt}
+                      type="button"
+                      onClick={() => openProof(orderEntry.id)}
+                    >
+                      Xem ảnh đặt hàng
+                    </button>
+                  )}
                 </div>
               )}
               {data.commission != null && (
                 <div>
                   <dt>Hoa hồng đã duyệt · {(data.rate_bp ?? 0) / 100}%</dt>
                   <dd>{money(data.commission)}</dd>
+                  {approval && (
+                    <small className="block">
+                      Duyệt bởi {approval.actor} · {date(approval.created_at)}
+                    </small>
+                  )}
                   {data.paid_at ? (
                     <small>
                       Phiếu {data.receipt} · {date(data.paid_at)}
@@ -459,21 +585,32 @@ export function FollowupPanel({
                 )}
               </div>
             )}
-            {!archived && (options.length > 1 || (options.length === 1 && !choice)) && (
-              <div className={styles.actions} role="group" aria-label="Thao tác">
-                {options.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={writeGate.busy}
-                    data-action={key}
-                    aria-pressed={choice === key}
-                    onClick={() => selectAction(key)}
-                  >
-                    {key === 'quote' && latest.length ? 'Sửa báo giá' : actions[key]}
-                  </button>
-                ))}
+            {!archived && action && choice === action && options.includes(action) && options.length > 1 ? (
+              <div className={styles.actionHeading}>
+                <strong>{actions[action]}</strong>
+                <button type="button" disabled={busy} onClick={() => selectAction('')}>
+                  Đổi thao tác
+                </button>
               </div>
+            ) : (
+              !archived &&
+              (options.length > 1 || (options.length === 1 && (!choice || !options.includes(choice)))) && (
+                <div className={styles.actions} role="group" aria-label="Thao tác">
+                  {options.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={writeGate.busy}
+                      data-action={key}
+                      data-main={!choice && key === options[0] && key !== 'lost'}
+                      aria-pressed={choice === key}
+                      onClick={() => selectAction(key)}
+                    >
+                      {key === 'quote' && latest.length ? 'Sửa báo giá' : actions[key]}
+                    </button>
+                  ))}
+                </div>
+              )
             )}
             {!archived && choice && (
               <form
@@ -484,6 +621,27 @@ export function FollowupPanel({
                 onSubmit={save}
                 data-action={choice}
               >
+                {choice === 'consult' && (
+                  <label>
+                    Kênh đã liên hệ
+                    <select name="kind" required>
+                      <option>Điện thoại</option>
+                      <option>Zalo</option>
+                      <option>Email</option>
+                      <option>Trực tiếp</option>
+                    </select>
+                  </label>
+                )}
+                {choice === 'start_aftercare' && (
+                  <label>
+                    Loại hỗ trợ
+                    <select name="kind">
+                      {['Hỏi thăm sau giao', 'Hỗ trợ kỹ thuật', 'Bảo hành', 'Đổi trả'].map((k) => (
+                        <option key={k}>{k}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {choice === 'payout' && (
                   <>
                     <p>
@@ -509,7 +667,7 @@ export function FollowupPanel({
                       : 'Khách xem giá và phản hồi một lần trong 7 ngày qua liên kết riêng.'}
                   </p>
                 )}
-                {['schedule', 'reschedule'].includes(choice) && (
+                {['start_aftercare', 'schedule', 'reschedule'].includes(choice) && (
                   <label>
                     Ngày giờ hẹn
                     <input
@@ -522,8 +680,11 @@ export function FollowupPanel({
                   </label>
                 )}
                 {[
+                  'start_aftercare',
+                  'finish_aftercare',
                   'schedule',
                   ...appointmentActions,
+                  'consult',
                   'submit',
                   'revise',
                   'lost',
@@ -531,17 +692,21 @@ export function FollowupPanel({
                   'close_callback',
                 ].includes(choice) && (
                   <label>
-                    {['schedule', 'reschedule'].includes(choice)
+                    {['start_aftercare', 'schedule', 'reschedule'].includes(choice)
                       ? 'Việc cần làm'
-                      : choice === 'cancel_schedule'
-                        ? 'Lý do hủy hẹn'
-                        : choice === 'complete_schedule'
-                          ? 'Kết quả cuộc hẹn'
-                          : choice === 'lost'
-                            ? 'Lý do không chốt'
-                            : choice === 'revise'
-                              ? 'Nội dung cần bổ sung'
-                              : 'Nội dung xác nhận'}
+                      : choice === 'consult'
+                        ? 'Nhu cầu đã xác nhận với khách'
+                        : choice === 'finish_aftercare'
+                          ? 'Kết quả hỗ trợ'
+                          : choice === 'cancel_schedule'
+                            ? 'Lý do hủy hẹn'
+                            : choice === 'complete_schedule'
+                              ? 'Kết quả cuộc hẹn'
+                              : choice === 'lost'
+                                ? 'Lý do không chốt'
+                                : choice === 'revise'
+                                  ? 'Nội dung cần bổ sung'
+                                  : 'Nội dung xác nhận'}
                     <textarea
                       required
                       maxLength={1000}
@@ -561,15 +726,15 @@ export function FollowupPanel({
                   <>
                     {lines.map((l, i) => (
                       <div className={styles.row} key={i}>
-                        <label>
-                          Vật tư {i + 1}
-                          <input
-                            required
-                            maxLength={200}
-                            value={l.name}
-                            onChange={(e) => changeLine(i, { name: e.target.value })}
-                          />
-                        </label>
+                        <MaterialField
+                          path={path}
+                          value={l.name}
+                          index={i}
+                          change={(name) => {
+                            dirty.current = true;
+                            changeLine(i, { name });
+                          }}
+                        />
                         <label>
                           Số lượng
                           <input
@@ -609,6 +774,21 @@ export function FollowupPanel({
                 )}
                 {choice === 'order' && (
                   <>
+                    {data.response === 'accept' ? (
+                      <strong className={styles.success}>Khách đã đồng ý qua liên kết báo giá</strong>
+                    ) : (
+                      <>
+                        <label>
+                          Khách xác nhận qua
+                          <select name="kind">
+                            <option>Zalo</option>
+                            <option>Email</option>
+                            <option>Phiếu đặt hàng</option>
+                          </select>
+                        </label>
+                        <ProofField title="Ảnh xác nhận đặt hàng" required />
+                      </>
+                    )}
                     <label>
                       Mã đơn thực tế
                       <input required name="reference" maxLength={100} />
@@ -638,17 +818,20 @@ export function FollowupPanel({
                     {!data.assigned && <p>Phân công người phụ trách trước khi chốt đơn.</p>}
                   </>
                 )}
-                {choice === 'lost' && (
-                  <label>
-                    Ảnh phản hồi của khách (nếu có, tối đa 3 MB)
-                    <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" />
-                  </label>
-                )}
-                {choice === 'submit' && (
-                  <label>
-                    Ảnh minh chứng giao và thu tiền (tối đa 3 MB)
-                    <input type="file" required name="proof" accept="image/jpeg,image/png,image/webp" />
-                  </label>
+                {['lost', 'resolved', 'finish_aftercare', 'submit'].includes(choice) && (
+                  <ProofField
+                    key={choice}
+                    required={requiresImage}
+                    title={
+                      choice === 'submit'
+                        ? 'Ảnh minh chứng giao và thu tiền'
+                        : choice === 'finish_aftercare'
+                          ? 'Ảnh biên bản hoặc thiết bị'
+                          : choice === 'resolved'
+                            ? 'Ảnh xác nhận đã tư vấn'
+                            : 'Ảnh phản hồi của khách'
+                    }
+                  />
                 )}
                 {choice === 'approve' && (
                   <>
@@ -666,7 +849,7 @@ export function FollowupPanel({
                       />
                     </label>
                     <label className={styles.check}>
-                      <input required type="checkbox" />
+                      <input name="checked" required type="checkbox" />
                       Đã đối chiếu chứng từ và giá trị đơn hàng
                     </label>
                     {rate && (
@@ -714,13 +897,24 @@ export function FollowupPanel({
               </>
             )}
             {data.entries.length > 0 && (
-              <details>
-                <summary>Lịch sử chăm sóc ({data.entries.length})</summary>
+              <details className={styles.log}>
+                <summary>
+                  Lịch sử chăm sóc ({data.entries.length}){' '}
+                  <small>{latestEntry && date(latestEntry.created_at)}</small>
+                </summary>
                 <ol className={styles.history}>
                   {data.entries.map((e) => (
                     <li key={e.id}>
                       <b>
-                        {label[e.action]}
+                        {e.action === 'start_aftercare'
+                          ? 'Mở hỗ trợ'
+                          : e.action === 'finish_aftercare'
+                            ? 'Đã xử lý'
+                            : label[e.action]}{' '}
+                        {e.details.kind}
+                        {e.action === 'approve' &&
+                          e.details.commission != null &&
+                          ' · ' + money(e.details.commission)}
                         {e.action === 'quote' ? ' · BG-' + e.id : ''}
                       </b>
                       <small>
@@ -753,14 +947,7 @@ export function FollowupPanel({
                 </ol>
               </details>
             )}
-            {image && (
-              <div>
-                <button type="button" onClick={() => setImage('')}>
-                  Đóng ảnh
-                </button>
-                <img src={image} alt="Minh chứng trong lịch sử" />
-              </div>
-            )}
+            {image && <ProofViewer image={image} close={() => setImage('')} />}
           </>
         )}
         {notice && (
@@ -778,5 +965,69 @@ export function FollowupPanel({
         )}
       </div>
     </section>
+  );
+}
+function ProofField({ title, required }: { title: string; required: boolean }) {
+  const [image, preview] = useState('');
+  const [filename, setFilename] = useState('');
+  const [error, setError] = useState('');
+  useEffect(
+    () => () => {
+      if (image) URL.revokeObjectURL(image);
+    },
+    [image],
+  );
+  return (
+    <div className={styles.attachment}>
+      <label>
+        {title} {required ? '(bắt buộc)' : '(nếu có)'}
+        <span className={styles.filePick}>
+          <b>{filename ? 'Đổi ảnh' : 'Chọn ảnh'}</b>
+          <span>{filename || 'JPG, PNG, WebP · 3 MB'}</span>
+          <input
+            type="file"
+            required={required}
+            name="proof"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              const invalid =
+                file &&
+                (file.size > 3 * 1024 * 1024 ||
+                  !['image/jpeg', 'image/png', 'image/webp'].includes(file.type));
+              if (invalid) event.currentTarget.value = '';
+              setFilename(!invalid && file ? file.name : '');
+              setError(invalid ? 'Chọn ảnh JPG, PNG hoặc WebP tối đa 3 MB.' : '');
+              preview(file && !invalid ? URL.createObjectURL(file) : '');
+            }}
+          />
+        </span>
+      </label>
+      {error && (
+        <span role="alert" className={styles.error}>
+          {error}
+        </span>
+      )}
+      {image && <img src={image} alt="Xem trước ảnh xác nhận" />}
+    </div>
+  );
+}
+function ProofViewer({ image, close }: { image: string; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className={styles.viewer} aria-label="Ảnh minh chứng" onClose={close}>
+      <header>
+        <a download="minh-chung.jpg" href={image}>
+          Tải ảnh
+        </a>
+        <button type="button" onClick={() => ref.current?.close()}>
+          Đóng ảnh
+        </button>
+      </header>
+      <img src={image} alt="Minh chứng trong lịch sử" />
+    </dialog>
   );
 }

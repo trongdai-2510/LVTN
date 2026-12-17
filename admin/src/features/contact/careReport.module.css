@@ -1,0 +1,338 @@
+.report {
+  display: grid;
+  padding: 20px 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: #182f47;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.report > * {
+  min-width: 0;
+}
+.report h2 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.report h3 {
+  font-weight: 650;
+  font-size: 17px;
+}
+.report :is(button, input, select, textarea) {
+  border: 1px solid #cbd8e5;
+  border-radius: 8px;
+  background: white;
+  color: #163657;
+  min-height: 42px;
+  max-width: 100%;
+  font-size: 14px;
+  padding: 8px 12px;
+}
+.report button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+.report button:hover:not(:disabled),
+.detail:hover {
+  background: #ecf6ff;
+  border-color: #679ac7;
+}
+.report button:disabled {
+  cursor: default;
+}
+.report button.primary {
+  color: white;
+  background: #125b9a;
+  border-color: #125b9a;
+}
+.report button.primary:hover:not(:disabled) {
+  background: #0d4779;
+}
+.report :focus-visible {
+  outline: 3px solid #3c88ce;
+  outline-offset: 2px;
+}
+.report small {
+  color: #51657b;
+  font-size: 13px;
+}
+.report [role='alert'] {
+  color: #a71c29;
+}
+.report a,
+.report summary {
+  color: #115b98;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bar,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tools {
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 8px;
+}
+.tiles,
+.strip,
+.criteria {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tiles button,
+.strip button {
+  align-items: flex-start;
+  flex-direction: column;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  gap: 7px;
+}
+.tiles {
+  padding: 16px 0;
+}
+.tiles button,
+.strip button {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 4px 0;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.tiles button {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.tiles strong,
+.strip strong {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.tiles strong {
+  font-size: clamp(19px, 1.65vw, 25px);
+}
+.strip {
+  gap: 0 28px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.box .strip:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.strip button {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.strip button strong {
+  font-size: 16px;
+  text-align: right;
+}
+.strip button:is([data-metric='overdue'], [data-metric='low'], [data-metric='callback']):enabled strong {
+  color: #aa2938;
+}
+.strip button:enabled:hover,
+.tiles button:enabled:hover {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.box {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding: 18px 0;
+}
+.box:last-child {
+  padding-bottom: 0;
+}
+.box button.staff {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding-inline: 0;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 1.1fr 1.4fr 1fr 1fr;
+  gap: 12px;
+  align-items: center;
+  min-height: 58px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.staff strong {
+  color: #125b9a;
+  text-align: right;
+}
+.review {
+  display: grid;
+  gap: 12px;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+.review p {
+  white-space: pre-line;
+}
+.criteria {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: 14px;
+}
+.criteria b {
+  color: #006751;
+}
+.editor,
+.editor label {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.editor label {
+  font-weight: 600;
+  gap: 5px;
+}
+.editor :is(select, textarea) {
+  width: 100%;
+  font-weight: 400;
+}
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(570px, 94vw);
+  max-height: 85dvh;
+  background: white;
+  color: #182f47;
+  padding: 0 20px 16px;
+  border-radius: 14px;
+  overflow: auto;
+}
+.dialog::backdrop {
+  background: #061e3894;
+}
+.dialog header {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
+  padding: 16px 0;
+}
+.detail {
+  padding: 15px 6px;
+  border-top: 1px solid #cedae9;
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.detail p {
+  font-weight: 400;
+  color: #20334d;
+}
+@media (max-width: 1050px) {
+  .tiles,
+  .strip,
+  .box .strip:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .box button.staff {
+    grid-template-columns: 1fr 1fr;
+  }
+  .staff strong {
+    text-align: left;
+  }
+}
+@media (max-width: 650px) {
+  .report {
+    padding: 14px;
+  }
+  .box {
+    padding-block: 14px;
+  }
+  .strip {
+    grid-template-columns: 1fr;
+  }
+  .box .strip:has(> :nth-child(4):last-child) {
+    grid-template-columns: 1fr;
+  }
+  .strip button {
+    min-height: 44px;
+  }
+  .tools > * {
+    flex: 1 1 130px;
+  }
+  .criteria,
+  .box button.staff {
+    grid-template-columns: 1fr;
+  }
+  .report :is(select, button, input) {
+    min-height: 44px;
+  }
+  .report :is(select, textarea, input) {
+    font-size: 16px;
+  }
+  .tiles strong {
+    font-size: 18px;
+  }
+  .dialog {
+    padding-inline: 12px;
+  }
+}
+.chart {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: end;
+  border-bottom: 1px solid #d8e0eb;
+  gap: 4px;
+}
+.chart button {
+  border: none;
+  background: transparent;
+  color: #294b6b;
+  border-radius: 7px 7px 0 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 5px 0;
+  height: 130px;
+  font-variant-numeric: tabular-nums;
+}
+.chart button i {
+  display: block;
+  background: #8db7db;
+  width: 58%;
+  max-width: 64px;
+  min-height: 2px;
+  border-radius: 5px 5px 0 0;
+}
+.chart button[aria-pressed='true'] {
+  font-weight: 700;
+  color: #114b7a;
+}
+.chart button[aria-pressed='true'] i {
+  background: #145f9f;
+}
+.chart button span {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  .chart button,
+  .chart button small {
+    font-size: 11px;
+  }
+}

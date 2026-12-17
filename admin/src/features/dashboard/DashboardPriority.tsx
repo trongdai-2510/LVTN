@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {FollowupQueue} from '../contact/FollowupQueue';
 import {Button} from '@/components/ui/Button';
 import {ErrorMessagePanel} from '@/components/ui/ErrorMessagePanel';
 import {sourceLabels} from '@/features/operations/operations.types';
@@ -16,8 +17,9 @@ export function DashboardPriority({refreshKey=0}:{refreshKey?:number}){
   const{data,error,loading,reload,allowed}=useWorkOverview(refreshKey);
   if(!allowed)return null;
   return <section aria-label="Việc cần ưu tiên" aria-busy={loading} className={styles.priority}>
-    <header className={styles.attentionHeader}><div><span className={styles.eyebrow}>BẮT ĐẦU TỪ ĐÂY</span><h2>Việc cần làm</h2></div><Button type="button" variant="ghost" size="icon" aria-label="Làm mới việc ưu tiên" disabled={loading} onClick={()=>void reload()}><RefreshCw size={16}/></Button></header>
+    <header className={styles.attentionHeader}><h2>Việc cần làm</h2><Button type="button" variant="ghost" size="icon" aria-label="Làm mới việc ưu tiên" disabled={loading} onClick={()=>void reload()}><RefreshCw size={16}/></Button></header>
     {data&&<nav aria-label="Góc nhìn công việc từ Dashboard" className={styles.workSummary}>{metrics.map(metric=><Link key={metric.view} href={`/work?view=${metric.view}`} aria-label={`${metric.label}: ${data.counts[metric.view].toLocaleString('vi-VN')}`}><strong data-attention={metric.view==='blocked'&&data.counts.blocked>0||undefined}>{data.counts[metric.view].toLocaleString('vi-VN')}</strong><span>{metric.label}</span></Link>)}</nav>}
+    {auth.permissions.some(p=>p==='contact.read'||p==='quote.read')&&<FollowupQueue key={String(auth.user?.id)+refreshKey} compact/>}
     {loading&&!data&&<div className={styles.summaryLoading} role="status">Đang tải công việc…</div>}
     {Boolean(error)&&<div className={styles.priorityError}><ErrorMessagePanel error={error} compact revealOnMount={false}/></div>}
     <div className={styles.taskList}>{data&&(data.attention.length?<ul>{data.attention.map((item,index)=><li key={item.source_module+item.source_record_id}>

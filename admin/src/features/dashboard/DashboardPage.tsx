@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { useAuthState } from '@/features/auth/useAuthState';
 import {DashboardReports} from './DashboardReports';
-import {FollowupQueue} from '../contact/FollowupQueue';
 import {DashboardPriority} from './DashboardPriority';
 import { extractItems, extractPagination } from '@/features/shared/extract';
 import { apiClient } from '@/lib/api-client';
@@ -186,7 +185,6 @@ export default function DashboardPage() {
         {overviewMetrics.length > 0 && <section aria-label="Số liệu tổng quan" data-count={overviewMetrics.length} className={`${styles.metricStrip} ${overviewMetrics.length===1?styles.metricSolo:''}`}>
           {overviewMetrics.map((metric) => <div key={metric.label}><span>{metric.label}</span>{metric.loading ? <div className={styles.metricSkeleton}/> : <strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}
         </section>}
-        {(flags.contacts||flags.quotes)&&<FollowupQueue key={String(auth.user?.id)+priorityRefresh} compact/>}
         <div className={styles.commandLayout}>
           <DashboardPriority refreshKey={priorityRefresh}/>
           {flags.products && <aside className={styles.websiteSnapshot}>

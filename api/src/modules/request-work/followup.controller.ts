@@ -14,6 +14,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as Actor } from '../../common/auth/auth.types';
+import { CareReportService } from './careReport.service';
 import { FollowupService } from './followup.service';
 import type { RequestSource } from './requestWorkPolicy';
 
@@ -38,6 +39,15 @@ export class FollowupController {
   ) {
     return this.service.proof(source, id, actor.id, entry);
   }
+  @Get('materials')
+  materials(
+    @Param('source') source: RequestSource,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: Actor,
+    @Query('q') query: string,
+  ) {
+    return this.service.materials(source, id, actor.id, query);
+  }
   @Post()
   @UseInterceptors(
     FileInterceptor('proof', { limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 8, fieldSize: 8192 } }),
@@ -56,7 +66,18 @@ export class FollowupController {
 @Controller('song-thanh')
 @UseGuards(AuthGuard)
 export class OfflineIntakeController {
-  constructor(private readonly service: FollowupService) {}
+  constructor(
+    private readonly service: FollowupService,
+    private readonly report: CareReportService,
+  ) {}
+  @Get('care-report')
+  reportPage(@CurrentUser() actor: Actor, @Query() query: Parameters<CareReportService['read']>[1]) {
+    return this.report.read(actor.id, query);
+  }
+  @Post('care-report/reviews')
+  review(@CurrentUser() actor: Actor, @Body() input: Record<string, unknown>) {
+    return this.report.save(actor.id, input ?? {});
+  }
   @Get('followup-queue')
   queue(
     @CurrentUser() actor: Actor,
@@ -65,8 +86,9 @@ export class OfflineIntakeController {
     @Query('staff') staff = '',
     @Query('summary') summary = '',
     @Query('customer_id') customerId?: string,
+    @Query('q') search?: string,
   ) {
-    return this.service.queue(actor.id, Number(offset), filter, staff, summary === '1', customerId);
+    return this.service.queue(actor.id, Number(offset), filter, staff, summary === '1', customerId, search);
   }
   @Post('offline-intake')
   create(@CurrentUser() actor: Actor, @Body() input: Record<string, unknown>) {

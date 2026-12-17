@@ -1,7 +1,10 @@
 import styles from './followup.module.css';
 export const stageLabels: Record<string, string> = {
   assigned: 'Mới giao',
+  done: 'Đã đóng',
   scheduled: 'Đã hẹn',
+  aftercare: 'Đang hỗ trợ sau bán',
+  consulting: 'Đang tư vấn',
   open: 'Đang tiếp nhận',
   quoted: 'Đã báo giá',
   ordered: 'Chờ minh chứng',

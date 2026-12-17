@@ -1,0 +1,117 @@
+'use client';
+import { useEffect, useId, useState } from 'react';
+import { apiClient } from '@/lib/api-client';
+import styles from './followup.module.css';
+
+type Material = { id: string; model: string; name: string };
+export function MaterialField({
+  path,
+  index,
+  value,
+  change,
+}: {
+  path: string;
+  index: number;
+  value: string;
+  change: (v: string) => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false),
+    [items, setItems] = useState<Material[]>([]),
+    [cursor, highlight] = useState(-1);
+  const [status, message] = useState('');
+  const term = value.trim();
+  const visible = open && term.length >= 2 && term.length <= 100;
+  useEffect(() => {
+    if (!visible) return;
+    let current = true;
+    setItems([]);
+    highlight(-1);
+    message('Đang tìm…');
+    const timer = setTimeout(() => {
+      apiClient
+        .get<{ items: Material[] }>(path + '/materials?q=' + encodeURIComponent(term))
+        .then((r) => {
+          if (current) {
+            setItems(r.items);
+            message(r.items.length ? '' : 'Không có model khớp. Giữ tên vừa nhập.');
+          }
+        })
+        .catch(() => {
+          if (current) message('Chưa tải được danh mục. Vẫn có thể nhập tay.');
+        });
+    }, 220);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [path, term, visible]);
+  function pick(item: Material) {
+    change(item.model);
+    setOpen(false);
+  }
+  return (
+    <div className={styles.material}>
+      <label htmlFor={id}>Vật tư {index + 1}</label>
+      <input
+        id={id}
+        required
+        maxLength={200}
+        autoComplete="off"
+        placeholder="Tìm tên sản phẩm hoặc mã model"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={visible}
+        aria-controls={visible ? id + '-list' : undefined}
+        aria-activedescendant={visible && cursor >= 0 ? id + '-' + cursor : undefined}
+        value={value}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => {
+          setOpen(true);
+          setItems([]);
+          highlight(-1);
+          change(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setOpen(false);
+            return;
+          }
+          if (!visible || !items.length) return;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const next =
+              e.key === 'ArrowDown' ? (cursor + 1) % items.length : (cursor <= 0 ? items.length : cursor) - 1;
+            highlight(next);
+            document.getElementById(id + '-' + next)?.scrollIntoView({ block: 'nearest' });
+          }
+          if (e.key === 'Enter' && items[cursor]) {
+            e.preventDefault();
+            pick(items[cursor]);
+          }
+        }}
+      />
+      {visible && (
+        <div className={styles.matches}>
+          {status && <small role="status">{status}</small>}
+          <ul role="listbox" id={id + '-list'} aria-label="Model gợi ý">
+            {items.map((item, i) => (
+              <li
+                key={item.id}
+                id={id + '-' + i}
+                role="option"
+                aria-selected={cursor === i}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(item)}
+              >
+                <b>{item.model}</b>
+                <span>{item.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

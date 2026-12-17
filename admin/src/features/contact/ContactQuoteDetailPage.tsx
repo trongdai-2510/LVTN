@@ -478,7 +478,7 @@ export function ContactQuoteDetailPage({
             {/* Người phụ trách */}
             <div id="assign-request" className="border-t border-border p-4">
               <p className="mb-2 text-sm font-semibold text-text">Người phụ trách</p>
-              {canAssign && !isArchived && ['new','in_progress'].includes(currentStatus) && (!careStage || ['open','quoted'].includes(careStage)) && assigneeOptions.length > 0 ? (
+              {canAssign && !isArchived && ['new','in_progress'].includes(currentStatus) && (!careStage || ['open','consulting','quoted'].includes(careStage)) && assigneeOptions.length > 0 ? (
                 <Select
                   aria-label="Người phụ trách"
                   className="border-[#b9cddd] bg-white font-medium"
@@ -614,7 +614,7 @@ export function ContactQuoteDetailPage({
               <p className="text-[12px] text-muted-foreground">
                 Gửi lúc {formatDate(entity.created_at)}
               </p>
-              {canArchive && !isArchived && (
+              {canArchive && !isArchived && !['ordered','review','won','aftercare','callback'].includes(careStage) && (
                 <Button
                   type="button"
                   variant="secondary"

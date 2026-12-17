@@ -130,6 +130,7 @@ export class QuoteRepository {
       const quote = await this.lockQuote(trx, id);
       if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (quote.deleted_at) return 'archived' as const;
+      await checkFollowupChange(trx, 'quote', id, 'archive');
       await appendRequestEvent(trx, 'quote', id, 'archived', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).update({ deleted_at: trx.fn.now() });
       return 'updated' as const;
@@ -154,6 +155,7 @@ export class QuoteRepository {
       const quote = await this.lockQuote(trx, id);
       if (!quote || (!actor.roles.includes('super_admin') && quote.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (!quote.deleted_at) return 'active' as const;
+      await checkFollowupChange(trx, 'quote', id, 'archive');
       await appendRequestEvent(trx, 'quote', id, 'permanently_deleted', context.actor_id);
       await trx(QUOTE_REQUEST_TABLE).where({ id }).delete();
       return 'deleted' as const;

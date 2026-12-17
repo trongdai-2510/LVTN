@@ -121,6 +121,7 @@ export class ContactRepository {
       const contact = await this.lockContact(trx, id);
       if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (contact.deleted_at) return 'archived' as const;
+      await checkFollowupChange(trx, 'contact', id, 'archive');
       await appendRequestEvent(trx, 'contact', id, 'archived', context.actor_id);
       await trx(CONTACT_REQUEST_TABLE).where({ id }).update({ deleted_at: trx.fn.now() });
       return 'updated' as const;
@@ -145,6 +146,7 @@ export class ContactRepository {
       const contact = await this.lockContact(trx, id);
       if (!contact || (!actor.roles.includes('super_admin') && contact.assigned_to !== actor.logic_user_id)) return 'not_found' as const;
       if (!contact.deleted_at) return 'active' as const;
+      await checkFollowupChange(trx, 'contact', id, 'archive');
       await appendRequestEvent(trx, 'contact', id, 'permanently_deleted', context.actor_id);
       await trx(CONTACT_REQUEST_TABLE).where({ id }).delete();
       return 'deleted' as const;

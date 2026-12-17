@@ -26,10 +26,15 @@ export async function reserveRequestMutation(trx: Knex.Transaction, actorId: str
 }
 
 export async function checkFollowupChange(
-  trx: Knex.Transaction, source: RequestSource, id: string, action: 'status' | 'assign'
+  trx: Knex.Transaction, source: RequestSource, id: string, action: 'status' | 'assign' | 'archive'
 ) {
   const followup = await trx('request_followup').where(source + '_id', id).first('stage', 'order_ref', 'version');
   if (!followup) return;
+  if (action === 'archive') {
+    if (followup.order_ref && followup.stage !== 'lost')
+      throw requestError('FOLLOWUP_RETAIN', 'Đơn đang đối soát hoặc đã duyệt cần giữ lại để đối chiếu doanh số và hoa hồng.', 409);
+    return;
+  }
   if (action === 'status') {
     throw requestError('FOLLOWUP_STATUS', 'Cập nhật kết quả trong mục Theo dõi chăm sóc để đồng bộ trạng thái.', 409);
   }

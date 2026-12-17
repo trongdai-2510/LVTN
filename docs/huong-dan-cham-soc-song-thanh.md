@@ -1,6 +1,13 @@
 # Từ yêu cầu của khách đến phiếu chi tại Song Thanh
 
-Mở **Tổng quan → Chăm sóc khách hàng** để tìm việc theo giai đoạn. Màu đỏ báo quá hẹn hoặc cần gọi lại, tím là báo giá, xanh lam nhạt là chờ chứng từ, vàng là chờ đối soát hoặc chờ chi. Mỗi ô có tên và số hồ sơ. Một báo giá quá hẹn xuất hiện ở hai ô, nên không cộng các ô để tính tổng.
+Vào **Tổng quan → Việc cần làm → Chăm sóc khách hàng**. Tổng quan chỉ hiện tối đa hai nhóm có việc cần chú ý. Chọn trạng thái trong bộ lọc để xem toàn bộ. Một phiếu vừa quá hẹn vừa chờ khách trả lời có thể có mặt ở nhiều nhóm.
+
+| Khi cần | Mở ở đâu |
+| --- | --- |
+| Xem chuyện gì vừa xảy ra | **Chuông**. Mở thông báo để vào phiếu. Đánh dấu đã đọc chỉ thay đổi hộp thư. |
+| Tìm việc được phân công | **Công việc → Việc của tôi**. Quản lý chọn **Tất cả trong phạm vi** để xem cả nhóm. |
+| Đến hẹn, cần gọi lại, chờ chứng từ hoặc cần chi | **Công việc → Chăm sóc và hoa hồng**. Chọn trạng thái rồi tìm theo số điện thoại hoặc mã đơn. |
+| Xem vì sao một tháng có doanh số | **Báo cáo và đánh giá → Doanh số duyệt**. Bấm dòng đơn để xem minh chứng và người duyệt. |
 
 ## Ai làm việc gì?
 
@@ -21,26 +28,66 @@ Khi trình bày, mở hai hồ sơ trình duyệt riêng cho Super Admin và Sal
 - **Thêm vào danh bạ** chỉ lưu thông tin khách. Khi cần giao việc, dùng **Tiếp nhận yêu cầu**.
 - Khi có hẹn, chọn **Hoàn tất hẹn** để ghi kết quả, **Đổi lịch** để dời giờ hoặc **Hủy lịch** và ghi lý do. Hoàn tất hẹn vẫn giữ phiếu mở. Chọn **Kết thúc tư vấn**, lập báo giá hoặc ghi nhận không chốt tùy kết quả.
 
+## Chọn đúng luồng
+
+- **Phiếu liên hệ** bắt đầu bằng **Ghi nhận tư vấn** hoặc **Hẹn liên hệ**. Sau khi ghi nhận nhu cầu hoặc hoàn tất hẹn, nhân viên có thể giải quyết tư vấn kèm ảnh hoặc chuyển sang lập báo giá trên cùng phiếu. Khách không tiếp tục thì chọn **Không chốt** và ghi căn cứ. Không cần tạo hồ sơ thứ hai.
+- **Yêu cầu báo giá** đã có thông tin về sản phẩm nên đi thẳng đến bước lập giá. Sáu bước gồm tiếp nhận, báo giá, chốt đơn, minh chứng, đối soát và sau bán. Khi đang nhập, chọn **Đổi thao tác** để quay lại danh sách lựa chọn. Mở biểu mẫu chưa ghi nhận kết quả.
+- **Hồ sơ cũ** đã đóng tư vấn trước khi áp dụng yêu cầu ảnh vẫn giữ lịch sử. Nếu chưa có ảnh, hệ thống hiển thị cảnh báo trên phiếu. Các hồ sơ này vẫn thuộc số lượt tư vấn đã đóng, không tính doanh số.
+
 ## Thử một đơn hàng có điều chỉnh
 
 1. Ở **Liên hệ → Tiếp nhận yêu cầu**, quản lý chọn Zalo hoặc Hotline. Với khách lần đầu, chọn **Khách mới**, nhập số điện thoại, tên và nhu cầu. Nếu khách gửi từ website, mở thẳng hồ sơ ở **Liên hệ** hoặc **Báo giá**. Không nhập trùng. Việc tiếp nhận cuộc gọi và tin nhắn bên ngoài là thao tác thủ công.
 2. Chọn **Người phụ trách**. Nhân viên mở chuông, **Công việc → Việc của tôi** hoặc **Chăm sóc và hoa hồng → Mới giao** để vào hồ sơ. Đọc thông báo không làm mất việc. Nhân viên khác không thấy hồ sơ. Nếu nhân viên bán hàng tự nhập khách ngoài website, hệ thống giao cho chính người nhập.
-3. Chọn **Hẹn liên hệ**, nhập thời điểm và việc cần làm. Sau cuộc gọi, chọn **Hoàn tất hẹn** và nhập kết quả. Khi có giá, chọn **Lập báo giá**, nhập 4 bộ đèn giá 200.000 đồng mỗi bộ và lưu. Chọn **Tạo liên kết báo giá**, sao chép và gửi riêng cho khách qua kênh đã thống nhất.
+3. Chọn **Hẹn liên hệ**, nhập thời điểm và việc cần làm. Sau cuộc gọi, chọn **Hoàn tất hẹn** và nhập kết quả. Khi có giá, chọn **Lập báo giá**, gõ “đèn” trong ô vật tư, chọn model bằng chuột hoặc phím xuống và Enter, nhập số lượng 4 và đơn giá 200.000 đồng và lưu. Chọn **Tạo liên kết báo giá**, sao chép và gửi riêng cho khách qua kênh đã thống nhất.
 4. Khách chọn **Cần điều chỉnh** và ghi “Chỉ lấy 2 bộ”. Nhân viên nhận thông báo. Bản này không thể chốt. Chọn **Sửa báo giá**, đổi số lượng thành 2, lưu và gửi liên kết mới. Khách chọn **Đồng ý báo giá**. Liên kết chỉ cho phản hồi một lần trong 7 ngày. Tạo lại liên kết hoặc sửa báo giá sẽ làm liên kết cũ mất hiệu lực.
-5. Nhân viên xác nhận số lượng và mã đơn. Nếu khách xác nhận trực tiếp qua điện thoại khi chưa có phản hồi trên link, ghi cuộc trao đổi rồi chọn **Chốt đơn**. Từ lúc chốt, hồ sơ khóa người hưởng hoa hồng.
+5. Nhân viên xác nhận số lượng và mã đơn. Nếu khách gọi điện, đề nghị khách xác nhận qua liên kết, tin nhắn Zalo, email hoặc phiếu đặt hàng. Khi chưa có phản hồi trên liên kết, chọn kênh và đính kèm ảnh đặt hàng trong **Chốt đơn**. Hệ thống giữ ảnh đặt hàng riêng với ảnh giao và thu tiền. Từ lúc chốt, hồ sơ khóa người hưởng hoa hồng.
 6. Khi đã giao hàng và thu tiền, chính nhân viên phụ trách nộp ảnh JPEG, PNG hoặc WebP tối đa 3 MB. Quản lý mở **Đối soát**. Nếu thiếu chứng từ, chọn **Trả lại** và ghi rõ lý do. Nhân viên nhận thông báo, bổ sung và nộp lại. Lịch sử giữ các lần nộp.
 7. Quản lý đối chiếu mã đơn, ảnh và số tiền. Thử nhập 3% cho đơn 400.000 đồng. Màn hình dự kiến 12.000 đồng cho người phụ trách. Chỉ sau khi xác nhận duyệt, khoản này mới xuất hiện ở **Chờ chi**. 3% chỉ là ví dụ. Hệ thống tính theo giá trị chốt, làm tròn đến đồng.
 8. Sau khi thanh toán bên ngoài hệ thống, quản lý chọn **Ghi phiếu chi**, nhập mã phiếu riêng cho đơn và xác nhận số tiền. Đối chiếu lại ở **Công việc → Chăm sóc và hoa hồng → Đã chi** và **Kết quả nhân viên và hoa hồng**. Hệ thống ghi nhận thanh toán, không thực hiện chuyển tiền.
 
 ## Các tình huống khác
 
-- **Chỉ tư vấn**. Chọn **Kết thúc tư vấn** và ghi kết quả. Có thể mời đánh giá. Không có doanh số nên không tính hoa hồng.
-- **Không chốt**. Ghi lý do bắt buộc và đính kèm ảnh nếu có. Không tính hoa hồng. Khách từ chối trên link vẫn cần nhân viên ghi nhận kết quả cuối cùng.
+- **Chỉ tư vấn** áp dụng cho phiếu liên hệ. Chọn **Ghi nhận tư vấn**, ghi kênh và nhu cầu đã xác nhận, hoặc hoàn tất một cuộc hẹn. Chọn **Kết thúc tư vấn**, ghi kết quả và đính kèm ảnh xác nhận. Có thể mời đánh giá. Không có doanh số nên không tính hoa hồng.
+- **Không chốt**. Ghi lý do và đính kèm ảnh. Nếu khách đã từ chối qua liên kết, hệ thống giữ phản hồi đó làm căn cứ. Không tính hoa hồng. Khách từ chối trên link vẫn cần nhân viên ghi nhận kết quả cuối cùng.
 - **Đánh giá thấp**. Sau khi chốt thành công hoặc giải quyết tư vấn, gửi liên kết đánh giá riêng. Từ 1 đến 3 sao hoặc khách yêu cầu liên hệ lại sẽ mở việc **Cần gọi lại** cho người phụ trách và quản lý. Ghi kết quả cuộc gọi để đóng việc. Đơn đã duyệt không được tính hoa hồng lần thứ hai. Nếu chưa chi, xử lý cuộc gọi trước khi ghi phiếu.
 - **Báo cáo**. Chọn nhân viên để lọc hồ sơ và tra đơn cụ thể. Bảng kết quả tính trên các hồ sơ chưa lưu trữ, gồm số đơn duyệt, tư vấn xong, không chốt, điểm trung bình và số lượt đánh giá. Số tiền chưa chi có thể gồm khoản đang chờ gọi lại.
 
+## Chăm sóc sau bán
+
+1. Vào **Công việc → Chăm sóc và hoa hồng → Sau bán**. Đơn đã duyệt chưa được chăm sóc lần đầu và đơn đang hỗ trợ nằm ở đây. Tìm bằng mã đơn hoặc số điện thoại.
+2. Mở đơn, chọn **Chăm sóc sau bán**. Chọn loại hỗ trợ, giờ hẹn và ghi việc cụ thể, chẳng hạn “Gọi xác nhận đèn đã lắp và hoạt động ổn định”. Nhân viên chủ động chọn giờ và liên hệ với khách. Nếu đã có lịch, hãy dời lịch trên cùng phiếu.
+3. Nếu khách phản hồi thấp trong lúc bảo hành, xử lý cả phản hồi đó trên phiếu đang mở. Chọn **Hoàn tất hỗ trợ**, ghi kết quả. Bảo hành và đổi trả cần ảnh biên bản hoặc thiết bị. Việc ghi nhận hỗ trợ không tự hoàn tiền, sửa giá trị đơn hay thu hồi hoa hồng.
+4. Tra lại ở **Đã hỗ trợ sau bán**. Có thể mở đợt hỗ trợ mới trên đơn cũ. Mỗi lần hoàn tất tính một lượt hỗ trợ. Đơn vẫn chỉ có một lần ghi nhận doanh số và giữ nguyên người hưởng, số tiền và tình trạng chi hoa hồng.
+
+## Báo cáo và đánh giá tháng
+
+- **Super Admin** vào **Công việc → Báo cáo và đánh giá**. Chọn tháng, lọc nhân viên hoặc chọn cột trên biểu đồ 6 tháng. Bấm một chỉ số để xem phiếu gốc. Khi xuất Excel, kiểm tra tháng và nhân viên đang chọn.
+- **Viết đánh giá** cho nhân viên kinh doanh đang hoạt động. Chấm từ 1 đến 5 cho giao tiếp, giữ cam kết và giải quyết vấn đề. Điểm quản lý là trung bình cộng của ba tiêu chí. Ghi ví dụ thực tế và mục tiêu tiếp theo. Cập nhật đánh giá sẽ lưu phiên bản mới và cần nhân viên xác nhận lại.
+- **Nhân viên kinh doanh** mở **Đánh giá chưa đọc** trên Tổng quan hoặc **Công việc → Kết quả của tôi**, đọc nhận xét và chọn **Xác nhận đã đọc**. Nhân viên chỉ được xem kết quả của mình. Ba vai trò quản trị sản phẩm, quản trị nội dung và người xem không được xem báo cáo này.
+
+### Đối chiếu số liệu
+
+Các mốc thời gian dùng giờ Việt Nam. Phiếu tiếp nhận tính theo ngày tạo. Doanh số và hoa hồng phát sinh tính theo ngày duyệt. Tiền đã chi tính theo ngày ghi phiếu chi. Ví dụ, một đơn duyệt tháng 11 và chi tháng 12 có doanh số ở tháng 11 và khoản chi ở tháng 12.
+
+Tỷ lệ chốt bằng số đơn duyệt chia cho tổng số đơn duyệt và phiếu không chốt. Điểm khách hàng tính riêng trên các lượt chấm trong tháng. Khi chưa có lượt chấm, báo cáo để trống điểm. Đúng giờ so sánh lúc ghi nhận kết quả với giờ hẹn cuối cùng. Một phiếu có thể có nhiều lượt hẹn.
+
+Việc đang xử lý, quá hẹn, cần gọi lại và khoản chưa chi phản ánh tình trạng hiện tại dù đang xem tháng cũ. Báo cáo dựa trên phiếu còn trong hệ thống, loại phiếu đã lưu trữ, thư rác và phiếu không hợp lệ. Khi chuyển người phụ trách, số liệu theo người đang nhận phiếu hoặc người hưởng hoa hồng đã được chốt.
+
+### Cơ sở dữ liệu ghi nhận những gì?
+
+| Mốc | Căn cứ kiểm tra | Ảnh hưởng báo cáo |
+| --- | --- | --- |
+| Lưu báo giá | Bản giá và số lượng trong `request_followup_entry` | Chỉ tính phiếu đã báo giá |
+| Chốt đơn | Phản hồi khách hoặc ảnh đặt hàng, mã đơn, số lượng thực chốt và người hưởng trong hồ sơ | Chưa tính doanh số |
+| Nộp chứng từ | Người hưởng nộp ảnh. Mỗi ảnh trong `request_followup_proof` gắn với một lần nộp | Chờ quản lý kiểm tra |
+| Duyệt | Người duyệt khác người nộp. Lưu mã lần nộp, mã đơn, số tiền, người hưởng, tỷ lệ và số hoa hồng | Tính doanh số đã duyệt và hoa hồng phát sinh một lần |
+| Chi | Mã phiếu chi duy nhất, thời điểm và người ghi nhận | Tăng số đã chi, giảm số chưa chi |
+| Đánh giá và sau bán | Phản hồi, cuộc hẹn và từng kết quả hỗ trợ trên đơn cũ | Không tăng doanh số hoặc chi lần nữa |
+
+Ví dụ khách nhận hai bộ giá 200.000 đồng, giá trị chốt là 400.000 đồng. Nếu quản lý duyệt 3%, hệ thống ghi 12.000 đồng hoa hồng. PostgreSQL kiểm tra số tiền làm tròn đến đồng và chỉ nhận một lần duyệt, một lần chi cho mỗi đơn. Hệ thống chặn lưu trữ hoặc xóa phiếu có mã đơn đang xử lý hoặc đã duyệt. Quản lý chịu trách nhiệm đối chiếu nội dung ảnh với chứng từ bên ngoài. Phần mềm không tự xác thực giao dịch ngân hàng.
+
 ## Cấu hình
 
-API cần migration `202612160004_quote_response_payout.js`. Admin dùng `NEXT_PUBLIC_PUBLIC_SITE_URL` trỏ đến website khách có thể truy cập. Địa chỉ localhost chỉ hoạt động trên máy chạy ứng dụng. Người có liên kết có thể thay mặt khách phản hồi, vì vậy chỉ gửi riêng cho người nhận.
+API cần chạy các migration đến `202612170002_followup_amounts.js`. Admin dùng `NEXT_PUBLIC_PUBLIC_SITE_URL` trỏ đến website khách có thể truy cập. Địa chỉ localhost chỉ hoạt động trên máy chạy ứng dụng. Người có liên kết có thể thay mặt khách phản hồi, vì vậy chỉ gửi riêng cho người nhận.
 
 Email nội bộ dùng `OPERATIONS_EMAIL_ENABLED=true`, `OPERATIONS_ADMIN_URL` gồm đường dẫn /admin và các biến SMTP trong `api/.env.example`. Chỉ bật sau khi cấu hình máy chủ thư. Mỗi lần gửi đều kiểm tra quyền hiện tại của người nhận. Email dẫn về hồ sơ cần đăng nhập, không kèm ảnh, mã phiếu chi hoặc liên kết phản hồi của khách.

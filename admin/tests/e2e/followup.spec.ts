@@ -37,8 +37,19 @@ test('Zalo intake, closed consultation, private feedback and callback', async ({
   await page.getByLabel('Nhu cầu của khách').fill('Khách hỏi thông số thiết bị qua Zalo');
   await page.getByRole('button', { name: 'Tạo phiếu liên hệ' }).click();
   const panel = page.getByRole('region', { name: 'Theo dõi chăm sóc' });
+  await expect(panel.getByRole('button', { name: 'Ghi nhận tư vấn' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Kết thúc tư vấn' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Ghi nhận tư vấn' }).click();
+  await panel.getByLabel('Kênh đã liên hệ').selectOption('Zalo');
+  await panel.getByLabel('Nhu cầu đã xác nhận').fill('Khách cần kiểm tra thông số đèn');
+  await panel.getByRole('button', { name: 'Lưu nội dung tư vấn' }).click();
   await panel.getByRole('button', { name: 'Kết thúc tư vấn' }).click();
   await panel.getByLabel('Nội dung xác nhận').fill('Khách đã nhận bảng thông số');
+  const picture = await panel.screenshot();
+  await panel
+    .getByLabel('Ảnh xác nhận đã tư vấn')
+    .setInputFiles({ name: 'consult.png', mimeType: 'image/png', buffer: picture });
+  await expect(panel.getByAltText('Xem trước ảnh xác nhận')).toBeVisible();
   await panel.getByRole('button', { name: 'Đã giải quyết' }).click();
   await panel.getByRole('button', { name: 'Tạo liên kết đánh giá' }).click();
   const link = await panel.getByLabel('Liên kết gửi khách').inputValue();
@@ -157,6 +168,18 @@ test('assigned quote, partial order, proof and independent commission approval',
   const assignedLink = agent.locator('a[href$="/quotes/' + id + '"]');
   await expect(assignedLink).toContainText('Mới giao');
   await assignedLink.click();
+  await expect(agent.getByRole('button', { name: 'Hẹn liên hệ' })).toBeVisible();
+  await expect(agent.getByRole('button', { name: 'Kết thúc tư vấn' })).toHaveCount(0);
+  await agent.getByRole('button', { name: 'Lập báo giá' }).click();
+  const material = agent.getByRole('combobox', { name: 'Vật tư 1' });
+  await material.fill('đèn');
+  const models = agent.getByRole('option');
+  await expect(models.first()).toBeVisible();
+  const model = await models.first().locator('b').innerText();
+  await material.press('ArrowDown');
+  await material.press('Enter');
+  await expect(material).toHaveValue(model);
+  await agent.reload();
   await expect(agent.getByRole('button', { name: 'Hẹn liên hệ' })).toBeVisible();
   async function change(version: number, action: string, fields: Record<string, unknown> = {}) {
     return request.post(follow, { headers: sales, data: { version, action, ...fields } });
@@ -357,10 +380,20 @@ test('assigned quote, partial order, proof and independent commission approval',
   const quick = page.getByRole('navigation', { name: 'Chăm sóc và hoa hồng' });
   await expect(quick).toBeVisible();
   await quick.screenshot({ path: '../tmp/nia-qa/care-dashboard.png' });
-  await quick.getByRole('link', { name: /Chờ chi/ }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Việc cần ưu tiên' })
+      .getByRole('navigation', { name: 'Chăm sóc và hoa hồng' }),
+  ).toBeVisible();
+  expect(await quick.getByRole('link').count()).toBeLessThanOrEqual(4);
+  for (const count of await quick.locator('b').allTextContents()) expect(Number(count)).toBeGreaterThan(0);
+  await quick.getByRole('link', { name: 'Chăm sóc khách hàng' }).click();
   const care = page.getByRole('region', { name: 'Lịch chăm sóc' });
-  await expect(care.getByRole('button', { name: /Chờ chi/ })).toHaveAttribute('aria-pressed', 'true');
-  await care.getByRole('button', { name: /Đã chi/ }).click();
+  const status = care.getByLabel('Lọc lịch chăm sóc');
+  await expect(status).toHaveValue('active');
+  await status.selectOption('pending');
+  await expect(status).toHaveValue('pending');
+  await status.selectOption('paid');
   await expect(care).toContainText(state.order_ref);
   const staffFilter = care.getByLabel('Lọc theo nhân viên');
   if (await staffFilter.count()) await staffFilter.selectOption(String(assigned.id));
@@ -372,7 +405,7 @@ test('assigned quote, partial order, proof and independent commission approval',
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('a rejected estimate needs a reason and earns no commission', async ({ request }) => {
+test('a rejected estimate needs a reason and earns no commission', async ({ request, page }) => {
   const admin = await getQaAuth(request, api);
   const headers = { Authorization: 'Bearer ' + admin.access_token };
   const intake = await request.post(api + '/song-thanh/offline-intake', {
@@ -388,27 +421,45 @@ test('a rejected estimate needs a reason and earns no commission', async ({ requ
   const url = api + '/song-thanh/followup/contact/' + id;
   expect(
     (
-      await request.post(url, {
-        headers,
-        data: { action: 'quote', version: 0, lines: [{ name: 'Thiết bị B', quantity: 1, price: 550000 }] },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  expect(
-    (await request.post(url, { headers, data: { action: 'lost', version: 1, note: '' } })).status(),
-  ).toBe(400);
+      await request.post(url, { headers, data: { action: 'resolved', version: 0, note: 'Đóng sớm' } })
+    ).status(),
+  ).toBe(409);
   expect(
     (
       await request.post(url, {
         headers,
-        data: { action: 'lost', version: 1, note: 'Khách chọn nhà cung cấp khác' },
+        data: { action: 'quote', version: 0, lines: [{ name: 'Đèn', price: 1, quantity: 1 }] },
+      })
+    ).status(),
+  ).toBe(409);
+  expect(
+    (
+      await request.post(url, {
+        headers,
+        data: { action: 'consult', version: 0, kind: 'Điện thoại', note: 'Đã xác nhận model cần báo giá' },
       })
     ).ok(),
   ).toBeTruthy();
+  expect(
+    (
+      await request.post(url, {
+        headers,
+        data: { action: 'quote', version: 1, lines: [{ name: 'Thiết bị B', quantity: 1, price: 550000 }] },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  expect(
+    (await request.post(url, { headers, data: { action: 'lost', version: 2, note: '' } })).status(),
+  ).toBe(400);
+  const loss = { action: 'lost', version: 2, note: 'Khách chọn nhà cung cấp khác' };
+  expect((await request.post(url, { headers, data: loss })).status()).toBe(400);
+  await page.setContent('<p>QA · Đã chọn nhà cung cấp khác</p>');
+  const proof = { name: 'loss.png', mimeType: 'image/png', buffer: await page.locator('p').screenshot() };
+  expect((await request.post(url, { headers, multipart: { ...loss, proof } })).ok()).toBeTruthy();
   const result = (await (await request.get(url, { headers })).json()).data;
   expect(result.stage).toBe('lost');
   expect(result.commission).toBeNull();
-  expect((await request.post(url, { headers, data: { action: 'invite', version: 2 } })).status()).toBe(409);
+  expect((await request.post(url, { headers, data: { action: 'invite', version: 3 } })).status()).toBe(409);
 });
 
 test('existing customer intake links a single profile and manages a single appointment', async ({
