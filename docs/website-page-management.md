@@ -29,12 +29,6 @@ Bộ chọn đọc lại mỗi khi mở, chỉ lấy nội dung công khai. Bả
 
 `GET /song-thanh/website-pages` là bản đồ xác thực, phân trang và kiểm tra quyền theo loại nội dung trước khi đọc bản nháp. `GET /public/website-pages` là danh sách đích công khai. Cả hai không lưu cache và đọc DB tại thời điểm yêu cầu.
 
-`shared/websitePages.cjs` cùng `.d.cts` định nghĩa chung đường dẫn, khả năng nhận banner và nguồn/nơi quản trị. Khi lập trình thêm **chức năng hoặc loại trang hoàn toàn mới**, người phát triển phải khai báo nơi quản trị và kết nối dữ liệu thật. Kiểm thử `frontend/tests/websitePages.test.mjs` đối chiếu mọi mẫu route công khai, kể cả route động, và thất bại khi thiếu đăng ký. Với sản phẩm/bài viết/trang thuộc loại hiện có, bản ghi mới tự xuất hiện từ DB.
+`shared/websitePages.cjs` cùng `.d.cts` định nghĩa chung đường dẫn, khả năng nhận banner và nguồn/nơi quản trị. Khi lập trình thêm **chức năng hoặc loại trang hoàn toàn mới**, người phát triển phải khai báo nơi quản trị và kết nối dữ liệu thật. Với sản phẩm/bài viết/trang thuộc loại hiện có, bản ghi mới tự xuất hiện từ DB.
 
 Bố cục chức năng, bộ lọc, phân trang và logic nghiệp vụ vẫn thuộc phần mềm; bản đồ nêu rõ phạm vi. Khi đóng gói API, giữ `shared` cạnh `api` theo cấu trúc repo; entrypoint vẫn là `dist/main.js`. Không cần migration/seed.
-
-## Kiểm chứng
-
-Unit test kiểm tra phủ route, nguồn quản trị, dữ liệu mới/đổi tên/xóa, quyền bản nháp, giới hạn truy vấn, URL chuẩn, tham chiếu PDF/ảnh và xuất bản. E2E fixture kiểm tra mở đúng nơi quản lý, bản nháp mới, lỗi mạng, phân trang, mở lại bộ chọn, focus, khả năng truy cập và màn hình 320 px.
-
-Từ `admin`: `npx.cmd playwright test --config tests/website-pages.config.ts`; so sánh/gợi ý: `npx.cmd playwright test --config tests/public-tools.config.ts`. Smoke test DB chỉ đọc; không seed, migration hoặc công bố dữ liệu thật.

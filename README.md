@@ -1,6 +1,6 @@
 # Web Song Thành
 
-Source website và CMS của Song Thành: website công khai, trang quản trị và API dùng chung PostgreSQL. Mã nguồn giữ riêng trạng thái duyệt nội bộ và trạng thái công khai; không coi báo giá hoặc yêu cầu đã xử lý là đơn bán hàng.
+Website công khai và trang quản trị dùng chung API và cơ sở dữ liệu PostgreSQL. Doanh số chỉ được ghi nhận sau khi quản lý duyệt đơn có minh chứng.
 
 ## Cấu trúc và vị trí chức năng
 
@@ -24,88 +24,40 @@ Source website và CMS của Song Thành: website công khai, trang quản trị
 
 NIA hỗ trợ tra cứu và chuẩn bị thay đổi qua các service nghiệp vụ hiện có, có kiểm tra quyền và xác nhận trước khi ghi. Xem [cấu hình, quy trình và giới hạn](docs/nia-agent-upgrade.md).
 
-## Cài đặt
+## Cài đặt trên máy mới
 
-Đã dùng Node.js 24 và npm; PostgreSQL phải sẵn sàng. Cài dependency theo từng lockfile, không cài chung ở thư mục gốc:
-
-~~~powershell
-cd D:\WebSongThanh\api
-npm.cmd ci
-cd D:\WebSongThanh\admin
-npm.cmd ci
-cd D:\WebSongThanh\frontend
-npm.cmd ci
-~~~
-
-- Sao chép **api/.env.example** thành **api/.env**; nhập DATABASE_*, JWT secrets, tài khoản quản trị và đường dẫn storage của môi trường.
-- Tạo frontend/.env.local và admin/.env.local theo .env.example tương ứng; API local mặc định ở cổng 4000.
-- Cấu hình reCAPTCHA theo [docs/recaptcha.md](docs/recaptcha.md). Secret chỉ ở backend; không đưa .env hoặc khóa thật vào source bàn giao.
-- Với **DB mới**, xem [api/README.md](api/README.md), khôi phục schema nền, chạy seed:admin rồi migrate:latest. Với DB đang có dữ liệu: sao lưu và kiểm tra migration trước; không chạy seed/import/backfill để thử hệ thống.
-- File media/database thực được lưu và sao lưu riêng, không nằm trong gói source. Giữ nguyên storage đang vận hành; có thể trỏ API_STORAGE_ROOT đến kho hiện có. Không xóa dữ liệu để cài lại source.
-
-## Chạy và vận hành
-
-Mở ba terminal, mỗi terminal chạy một ứng dụng:
+Dùng Node.js 24, npm và PostgreSQL 18. Giữ nguyên cấu trúc thư mục để cả ba ứng dụng tìm được mã dùng chung. Mở PowerShell tại thư mục chứa README này và chạy
 
 ~~~powershell
-cd D:\WebSongThanh\api
-npm.cmd run dev
-~~~
-~~~powershell
-cd D:\WebSongThanh\admin
-npm.cmd run dev
-~~~
-~~~powershell
-cd D:\WebSongThanh\frontend
-npm.cmd run dev
+npm.cmd --prefix api ci
+npm.cmd --prefix admin ci
+npm.cmd --prefix frontend ci
+Copy-Item api/.env.example api/.env
+Copy-Item admin/.env.example admin/.env.local
+Copy-Item frontend/.env.example frontend/.env.local
 ~~~
 
-Website: http://localhost:3000. CMS: http://localhost:3001/admin/login. API: http://localhost:4000/health. Không tạo tài khoản/mật khẩu mặc định mới trên DB hiện hữu; dùng tài khoản được cấp.
+Chỉ tạo file cấu hình khi cài lần đầu. Nếu đã cấu hình, giữ nguyên các file môi trường đang dùng.
 
-Để chạy bản build, chạy npm.cmd run build rồi npm.cmd start trong từng ứng dụng. Cấu hình biến môi trường trước khi build Next.js vì các biến NEXT_PUBLIC_* được đóng vào bundle. Không cần chạy migration hoặc seed mỗi lần khởi động. Launcher scripts/dev/start-api-admin.bat giữ cấu hình API thật hiện có từ backend; không ghi đè provider hoặc API key.
+1. Trong **api/.env**, điền thông tin DATABASE_*, đặt hai khóa JWT ngẫu nhiên khác nhau và thay SUPER_ADMIN_PASSWORD trước khi tạo tài khoản.
+2. Với cơ sở dữ liệu mới, làm theo [hướng dẫn khởi tạo](api/README.md). Đừng chạy lại schema nền hoặc seed trên cơ sở dữ liệu đang sử dụng.
+3. Cấu hình [reCAPTCHA](docs/recaptcha.md). Khi chạy cục bộ chưa có khóa, đặt RECAPTCHA_ENABLED=false phía API và NEXT_PUBLIC_RECAPTCHA_ENABLED=false ở cả hai ứng dụng Next.js. Khi triển khai, bật lại và điền khóa hợp lệ.
+4. Khi chưa cấu hình dịch vụ AI, đặt AI_LIVE_REQUESTS_ENABLED=false trong api/.env. Để gửi thông báo qua thư điện tử, cấu hình SMTP và OPERATIONS_EMAIL_ENABLED. Đặt NEXT_PUBLIC_PUBLIC_SITE_URL trong admin/.env.local thành địa chỉ website khách có thể truy cập trước khi tạo liên kết cho khách ngoài máy đang chạy.
 
-## Kiểm thử và bàn giao
+## Chạy ứng dụng
 
-Bản làm việc chính là **project hiện tại, D:/WebSongThanh**. Các thay đổi source được thực hiện trực tiếp tại đây. Bộ kiểm thử tái sử dụng nằm trong `api/tests/`, `admin/tests/`, `frontend/tests/`; harness kiểm thử nằm trong `scripts/qa/`.
+Mở ba cửa sổ PowerShell tại thư mục gốc. Chạy một lệnh trong mỗi cửa sổ.
 
-Để kiểm thử lại, dùng các lệnh hiện có ngay trong project và chuẩn bị dữ liệu thử trên database QA biệt lập. Harness `scripts/qa/run-nia-suite.mjs` dùng transport HTTP giả trong `api/tests/fixtures`, thay khóa thật bằng khóa QA tổng hợp, chọn endpoint QA không tồn tại và chặn HTTP ra ngoài ở tiến trình API. Không chạy test có ghi dữ liệu trên DB thật. Dữ liệu và file thử phải được chuẩn bị đầy đủ trước khi chạy. Lượt xác nhận ngày 06/12/2026 đạt 691 unit test backend, 26 unit test CMS, 63 test website và 115/115 E2E; toàn bộ dùng mock, không gọi API AI thật. Log, screenshot, report và bản build QA phát sinh đã được dọn sau kiểm thử.
+| Ứng dụng | Lệnh | Địa chỉ |
+| --- | --- | --- |
+| API | npm.cmd --prefix api run dev | http://localhost:4000/health |
+| Trang quản trị | npm.cmd --prefix admin run dev | http://localhost:3001/admin/login |
+| Website | npm.cmd --prefix frontend run dev | http://localhost:3000 |
 
-Knip: npm.cmd run dead-code trong từng ứng dụng. Không dùng kết quả Knip làm lệnh xóa tự động: một số type phải được export để TypeScript phát declaration; OCR và các thành phần AI chưa dùng vẫn cần giữ. Không dùng npm audit fix --force vì có thể đổi phiên bản lớn hoặc phá luồng xuất Excel.
+Đăng nhập bằng tài khoản SUPER_ADMIN_EMAIL đã khởi tạo. Xem [hướng dẫn tiếp nhận, báo giá và chăm sóc](docs/huong-dan-cham-soc-song-thanh.md).
 
-Các bộ frontend unit, PostgreSQL integration và Playwright kiểm tra dữ liệu, phân quyền, conflict, rollback, import, trạng thái duyệt/công bố, responsive và accessibility. Log, screenshot, cache, node_modules, .next, dist, file .env thật, DB dump và QA/debug tạm không phải source bàn giao và không được đưa vào Git. Giữ nguyên các thành phần AI đang phát triển riêng theo phạm vi đã thống nhất.
+## Dữ liệu và vận hành
 
-## Quy ước bảo trì
-
-- Route/controller mỏng; giữ kiểm tra input, quyền, transaction và phiên bản tại đúng lớp hiện có.
-- Dùng component và helper sẵn có; không nhân thêm abstraction cho một chỗ dùng.
-- Giữ mã model hãng nguyên bản. SKU nội bộ không dùng làm mã hiển thị cho khách.
-- Chỉ comment tiếng Việt khi cần giải thích ràng buộc nghiệp vụ; tránh comment lặp lại điều code đã thể hiện.
-- Migration đã chạy không sửa/xóa. Sao lưu DB và storage trước khi thay schema hoặc xử lý dữ liệu hàng loạt.
-
-## Kết nối AI qua APIVN (backend)
-
-Adapter Responses dùng `fetch` với Base URL `https://apivn.vn/v1`, theo [tài liệu APIVN](https://apivn.vn/tai-lieu/goi-api/). Model mặc định là `gemini-3.8-flash`; kết quả nghiệm thu và giới hạn live nằm trong [hướng dẫn NIA](docs/nia-agent-upgrade.md).
-
-Chỉ nhập cấu hình trong **`api/.env`** (file đã được Git bỏ qua):
-
-```dotenv
-AI_PROVIDER=openai
-AI_LIVE_REQUESTS_ENABLED=true
-OPENAI_BASE_URL=https://apivn.vn/v1
-OPENAI_MODEL=gemini-3.8-flash
-OPENAI_API_KEY=
-```
-
-Điền khóa APIVN vào `OPENAI_API_KEY`, thay khóa OpenAI cũ nếu đang có. Tên `OPENAI_*` và `AI_PROVIDER=openai` được giữ để tái sử dụng adapter tương thích, không có nghĩa request đi tới OpenAI. Không đặt khóa trong `.env.example`, biến `NEXT_PUBLIC_*`, frontend, log hoặc tài liệu. Base URL chỉ nhận HTTPS kết thúc bằng `/v1`, không chứa user/password, query hoặc fragment; redirect bị chặn. Không có gọi `/models`, preflight, fallback sang endpoint/provider khác hoặc retry tự động ở adapter. Lỗi upstream dừng công việc, không tự gửi lại; vòng gọi tool hợp lệ vẫn giữ giới hạn hiện có.
-
-Sau khi thay cấu hình, dừng/chạy lại **backend** trong terminal đang quản lý API:
-
-```powershell
-cd D:\WebSongThanh\api
-npm.cmd run build
-npm.cmd start
-```
-
-Nếu chạy chế độ phát triển, dùng `npm.cmd run dev` thay hai lệnh build/start, hoặc launcher `scripts/dev/start-api-admin.bat`. Launcher đọc cấu hình AI từ `api/.env`, giữ nguyên cấu hình môi trường backend đã chọn. Các bộ kiểm thử dùng transport giả trong tiến trình QA riêng. Adapter không tự gọi AI để kiểm tra kết nối lúc khởi động; tác vụ AI thật dùng khóa backend và được tính phí theo nhà cung cấp.
-
-`AI_PROVIDER=mock` không còn hợp lệ trong vận hành. Hạn mức token, hỗ trợ ảnh và định dạng JSON được mô tả trong `api/.env.example`.
+- Thư mục database chứa cấu trúc dữ liệu nền. Gói mã nguồn không kèm dữ liệu khách hàng, bản sao cơ sở dữ liệu đang chạy hay kho ảnh sản phẩm. Để hiện đầy đủ danh mục như trên máy phát triển, cần khôi phục dữ liệu và cấu hình API_STORAGE_ROOT trỏ đến kho ảnh tương ứng.
+- Với từng ứng dụng, chạy npm.cmd run typecheck để kiểm tra kiểu dữ liệu. Chạy npm.cmd run build rồi npm.cmd start khi cần dùng bản biên dịch. Điền các biến NEXT_PUBLIC_* trước khi build.
+- Sao lưu cơ sở dữ liệu và kho tệp trước khi nâng cấp hệ thống. Không chỉnh sửa migration đã chạy.

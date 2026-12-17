@@ -64,10 +64,10 @@ Các đường dẫn dưới đây giúp kiểm tra những quy tắc dễ bị 
 
 | Workflow liên quan | Dữ liệu hiện có | Kịch bản kiểm thử liên quan |
 | --- | --- | --- |
-| WF02, WF05–WF07 | [DDL triển khai](../database/ddl/schema.sql), [miền dữ liệu sản phẩm](../api/migrations/202604280001_add_product_domain_contexts.js), [trang tính nhập hàng](../api/migrations/202610090003_importSheet.js) | [Tìm sản phẩm](../api/tests/unit/productSearch.test.ts), [ghép dữ liệu nhập](../api/tests/unit/importmapping.test.ts), [điều kiện công bố sản phẩm](../admin/tests/e2e/productreadiness.spec.ts) |
-| WF03–WF04, WF13–WF15 | [Hồ sơ khách](../api/migrations/202605080001_create_customer_profile.js), [ngữ cảnh yêu cầu tư vấn](../api/migrations/202608100001_quoteprojectcontext.js), [giá ghi nhận lúc gửi](../api/migrations/202610090002_quotePriceSnapshot.js) | [Giá ghi nhận khi gửi](../api/tests/unit/publicQuotePrice.test.ts), [biểu mẫu yêu cầu](../api/tests/unit/publicquotecontract.test.ts) |
-| WF08–WF12 | [Trang thương hiệu](../api/migrations/202605170001_create_brand_page_tables.js), [nội dung dịch vụ và dự án](../api/migrations/202605140002_add_service_project_content_fields.js), [khu vực trang chủ](../api/migrations/202606030001_create_home_sections.js) | [Duyệt nội dung công khai](../api/tests/unit/publicContentReview.test.ts), [ngừng hiển thị](../api/tests/unit/contentUnpublish.test.ts), [nội dung trang](../api/tests/unit/pageContentGuardrails.test.ts) |
-| WF16 | [Bảng tài khoản và quyền](../api/migrations/202604250001_create_admin_auth_tables.js), [một vai trò cho mỗi tài khoản](../api/migrations/202610010001_oneUserRole.js) | [Một vai trò](../api/tests/unit/singleRole.test.ts), [quyền duyệt và công bố](../api/tests/unit/workflow-approval.guard.test.ts) |
+| WF02, WF05–WF07 | [DDL triển khai](../database/ddl/schema.sql), [miền dữ liệu sản phẩm](../api/migrations/202604280001_add_product_domain_contexts.js), [trang tính nhập hàng](../api/migrations/202610090003_importSheet.js) | Tìm sản phẩm, ghép dữ liệu nhập, điều kiện công bố sản phẩm |
+| WF03–WF04, WF13–WF15 | [Hồ sơ khách](../api/migrations/202605080001_create_customer_profile.js), [ngữ cảnh yêu cầu tư vấn](../api/migrations/202608100001_quoteprojectcontext.js), [giá ghi nhận lúc gửi](../api/migrations/202610090002_quotePriceSnapshot.js) | Giá ghi nhận khi gửi, biểu mẫu yêu cầu |
+| WF08–WF12 | [Trang thương hiệu](../api/migrations/202605170001_create_brand_page_tables.js), [nội dung dịch vụ và dự án](../api/migrations/202605140002_add_service_project_content_fields.js), [khu vực trang chủ](../api/migrations/202606030001_create_home_sections.js) | Duyệt nội dung công khai, ngừng hiển thị, nội dung trang |
+| WF16 | [Bảng tài khoản và quyền](../api/migrations/202604250001_create_admin_auth_tables.js), [một vai trò cho mỗi tài khoản](../api/migrations/202610010001_oneUserRole.js) | Một vai trò, quyền duyệt và công bố |
 
 ## Điểm cần người dùng xác nhận trước khi chốt
 

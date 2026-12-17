@@ -1,11 +1,11 @@
 # Tổng quan chi tiết project Web Song Thanh
 
-**Ngày đối chiếu:** 26/10/2026 (giờ Việt Nam). Số liệu và kết quả kiểm thử trong file này thuộc mốc đó; xem [AUDIT.md](AUDIT.md) cho đánh giá source ngày 20/11/2026.
+Bản phân tích ngày 26/10/2026.
 
 **Phạm vi:** source trong checkout ở thời điểm đối chiếu, trước khi đóng gói commit.
 **Trạng thái:** tài liệu giải thích hệ thống hiện có để chuẩn bị LVTN; các quy tắc nghiệp vụ chỉ trở thành đặc tả chính thức sau khi người dùng xác nhận.
 
-Đọc file này để hiểu **hệ thống gồm những phần nào, mỗi phần làm gì và dữ liệu đi qua đâu**. Đọc [AUDIT.md](AUDIT.md) để xem số liệu kiểm kê, kết quả kiểm thử, rủi ro và giới hạn; [docs/workflowAnalysis.md](docs/workflowAnalysis.md) là bản thảo 29 workflow từng bước, [docs/workflowEvidence.md](docs/workflowEvidence.md) là danh sách link source của bản thảo đó. Không dùng tài liệu đã bị xóa trong lịch sử Git làm yêu cầu.
+Đọc file này để hiểu **hệ thống gồm những phần nào, mỗi phần làm gì và dữ liệu đi qua đâu**. [docs/workflowAnalysis.md](docs/workflowAnalysis.md) là bản thảo 29 workflow từng bước, [docs/workflowEvidence.md](docs/workflowEvidence.md) là danh sách link source của bản thảo đó. Không dùng tài liệu đã bị xóa trong lịch sử Git làm yêu cầu.
 
 ## 1. Hệ thống giải quyết việc gì?
 
@@ -53,9 +53,9 @@ API khởi tạo ở [main.ts](api/src/main.ts), đăng ký module ở [app.modu
 
 | Ứng dụng | Lệnh ở package | Cổng mặc định | Cấu hình liên quan |
 | --- | --- | ---: | --- |
-| `api/` | `npm.cmd run dev`, `typecheck`, `test:unit`, `build`, `migrate:latest` | 4000 | Database, JWT, CORS, proxy tin cậy, local/R2 storage trong `api/.env`; mẫu là [.env.example](.env.example). |
+| `api/` | `npm.cmd run dev`, `typecheck`, `build`, `migrate:latest` | 4000 | Database, JWT, CORS, proxy tin cậy, local/R2 storage trong `api/.env`; mẫu là [api/.env.example](api/.env.example). |
 | `admin/` | `npm.cmd run dev`, `typecheck`, `build` | 3001 | URL API trình duyệt, CSP/preview origin, auth state. |
-| `frontend/` | `npm.cmd run dev`, `typecheck`, `test`, `build` | 3000 | URL API, public site URL, redirect proxy và Next image config. |
+| `frontend/` | `npm.cmd run dev`, `typecheck`, `build` | 3000 | URL API, public site URL, redirect proxy và Next image config. |
 
 Không đưa `api/.env`, tệp storage, database dump hoặc `songthanh-media.tar` vào Git. File `.gitignore` hiện loại trừ các đường này. `seed:run` chỉ dùng cho database mới đã đặt mật khẩu Admin riêng; đọc [README](README.md), [API README](api/README.md) và [dev scripts README](scripts/dev/README.md) trước khi chạy.
 
@@ -72,9 +72,8 @@ Không đưa `api/.env`, tệp storage, database dump hoặc `songthanh-media.ta
 | [api/src/common](api/src/common/) | Auth, permission, workflow guard, validation, security, audit, lỗi, response. | Kiểm tra các ranh giới xuyên module. |
 | [api/src/modules](api/src/modules/) | Mỗi domain có controller/service/repository/types/DTO khi cần. | Tìm luật nghiệp vụ và API thật. |
 | [api/migrations](api/migrations/), [api/seeds](api/seeds/) | Schema thay đổi và dữ liệu nền. | Vẽ ERD, kiểm ràng buộc và trạng thái khởi tạo. |
-| [scripts/qa](scripts/qa/), [api/tests](api/tests/), [admin/tests](admin/tests/), [frontend/tests](frontend/tests/) | Unit, smoke, Playwright, kiểm dữ liệu và inventory. | Phân biệt test đã chạy với test chỉ tồn tại trong source. |
 
-Kiểm kê source ngày 26/10 ghi nhận 243 file TypeScript ở `api/src`, 184 file TS/TSX ở `admin/src`, 157 file TS/TSX ở `frontend/src`; 221 endpoint API, 47 route Admin, 19 route Frontend, 118 mã quyền, 48 migration và 62 bảng. Đây là **số file/route/schema**, không phải số workflow đã kiểm thử xong. Cách tạo lại số liệu: [generate-system-inventory.mjs](scripts/qa/generate-system-inventory.mjs).
+Kiểm kê source ngày 26/10 ghi nhận 243 file TypeScript ở `api/src`, 184 file TS/TSX ở `admin/src`, 157 file TS/TSX ở `frontend/src`; 221 endpoint API, 47 route Admin, 19 route Frontend, 118 mã quyền, 48 migration và 62 bảng. Đây là **số file/route/schema**, không phải số workflow đã kiểm thử xong. Cách tạo lại số liệu: generate-system-inventory.mjs.
 
 ## 4. Toàn bộ route giao diện
 
@@ -183,7 +182,7 @@ Sơ đồ chỉ nhấn quan hệ cần cho các hành trình chính; cardinality
 | Có trong schema nhưng chưa là luồng quản trị độc lập (2) | `certificate`, `partner` | Không suy ra feature từ tên bảng. |
 | Metadata migration (2) | `knex_migrations`, `knex_migrations_lock` | Cơ chế Knex, không phải dữ liệu nghiệp vụ. |
 
-Kiểm tra database local ngày 02/11 cho thấy 62 bảng, 48 migration áp dụng và 13/13 phép kiểm tra toàn vẹn đạt ([database-integrity-audit.mjs](scripts/qa/database-integrity-audit.mjs)). File [schema snapshot](database/ddl/schema.sql) được chụp từ schema local hiện hành, gồm ledger Knex tương ứng; các migration phát sinh sau snapshot vẫn cần áp dụng.
+Kiểm tra database local ngày 02/11 cho thấy 62 bảng, 48 migration áp dụng và 13/13 phép kiểm tra toàn vẹn đạt (database-integrity-audit.mjs). File [schema snapshot](database/ddl/schema.sql) được chụp từ schema local hiện hành, gồm ledger Knex tương ứng; các migration phát sinh sau snapshot vẫn cần áp dụng.
 
 ### 6.3 Bốn trục trạng thái không được gộp
 
@@ -217,7 +216,7 @@ Mỗi mục dưới đây nối **màn giao diện → API → bảng/điều ki
 
 - **Admin:** gắn ảnh gallery/thứ tự/alt text, thông số nổi bật, thuộc tính của biến thể; tạo tài liệu gắn nhóm hoặc biến thể và đặt `status`, `is_public`.
 - **Khách:** chỉ xem ảnh/thông số/tài liệu qua sản phẩm đủ điều kiện công khai; tài liệu gắn biến thể chỉ hiện khi biến thể được phép public. Ảnh sản phẩm đi qua đường cấp có watermark; tệp thư viện khác không tự có quyền public.
-- **Dữ liệu/API:** `product_image`, `product_highlight_spec`, `variant_attribute`, `technical_document`, `file_metadata`, `file_usage`; nguồn [technical-document.service.ts](api/src/modules/technical-document/technical-document.service.ts), [public-product-file.repository.ts](api/src/modules/public/public-product-file.repository.ts), [publicFileAccess.test.ts](api/tests/unit/publicFileAccess.test.ts).
+- **Dữ liệu/API:** `product_image`, `product_highlight_spec`, `variant_attribute`, `technical_document`, `file_metadata`, `file_usage`; nguồn [technical-document.service.ts](api/src/modules/technical-document/technical-document.service.ts), [public-product-file.repository.ts](api/src/modules/public/public-product-file.repository.ts).
 
 ### 7.4 Thương hiệu và trang thương hiệu
 
@@ -235,7 +234,7 @@ Mỗi mục dưới đây nối **màn giao diện → API → bảng/điều ki
 
 - **Admin:** `/page-contents` lưu loại `page`/`news`, slug, tiêu đề, thân bài/khối cấu trúc, ảnh/SEO; tin có chuyên mục, ngày đăng, nổi bật. Có preview trước xuất bản. `/news-categories` không có route độc lập trong Admin App Router nhưng API/màn nội dung quản lý chuyên mục.
 - **Khách:** `/tin-tuc*`, `/gioi-thieu`, `/ho-so-nang-luc`, `/<slug>` lấy phần biên tập public; tin có chuyên mục và bài liên quan. Nội dung HTML được xử lý trước khi cấp/hiển thị.
-- **Ranh giới:** bản ghi Page Content của một trang hệ thống chỉ quản lý **phần biên tập**. Ví dụ thay `publish_status` của phần biên tập `/san-pham` không tự tắt route catalogue, danh mục hay banner từ module khác. Nguồn: [page-content.service.ts](api/src/modules/page-content/page-content.service.ts), [public.repository.ts](api/src/modules/public/public.repository.ts), [publicRouteVisibility.test.mjs](frontend/tests/publicRouteVisibility.test.mjs).
+- **Ranh giới:** bản ghi Page Content của một trang hệ thống chỉ quản lý **phần biên tập**. Ví dụ thay `publish_status` của phần biên tập `/san-pham` không tự tắt route catalogue, danh mục hay banner từ module khác. Nguồn: [page-content.service.ts](api/src/modules/page-content/page-content.service.ts), [public.repository.ts](api/src/modules/public/public.repository.ts).
 
 ### 7.7 Banner, menu, thông tin công ty và redirect
 
@@ -343,7 +342,7 @@ flowchart LR
   Official --> Publish[Duyệt và xuất bản riêng]
 ```
 
-Mapping/staging không xuất hiện trên website. Dòng tạm được duyệt vẫn phải qua bước `apply`. Bản tạo mới sau apply chưa `published`. Tệp Excel có ảnh nhúng hiện được cảnh báo số lượng, chưa gắn ảnh. Nếu trình bày “nhập sản phẩm có ảnh tự động từ Excel” như chức năng hoàn tất sẽ sai code hiện tại ([import-workbook-reader.test.ts](api/tests/unit/import-workbook-reader.test.ts)).
+Mapping/staging không xuất hiện trên website. Dòng tạm được duyệt vẫn phải qua bước `apply`. Bản tạo mới sau apply chưa `published`. Tệp Excel có ảnh nhúng hiện được cảnh báo số lượng, chưa gắn ảnh. Nếu trình bày “nhập sản phẩm có ảnh tự động từ Excel” như chức năng hoàn tất sẽ sai code hiện tại.
 
 ### 8.5 Quản trị và cấp file công khai
 
@@ -365,7 +364,7 @@ Admin chọn tập dữ liệu/bộ lọc; UI tải các trang API đọc và t�
 | Public content/file | Bộ lọc duyệt/xuất bản/trạng thái và quan hệ; cổng file public kiểm nơi dùng, ảnh sản phẩm watermark. | [public.repository.ts](api/src/modules/public/public.repository.ts), [public-product-file.repository.ts](api/src/modules/public/public-product-file.repository.ts) |
 | HTTP/browser | CORS origin, proxy tin cậy theo CIDR, security headers, CSP ở frontend/admin và sanitizer nội dung. | [main.ts](api/src/main.ts), [env.ts](api/src/config/env.ts), [admin/next.config.ts](admin/next.config.ts), [frontend/next.config.ts](frontend/next.config.ts) |
 
-Đây là bản đồ **cơ chế bảo vệ trong source**, không phải chứng nhận an toàn tuyệt đối. Rà soát trước khi đưa lên Git đã giảm cảnh báo dependency production theo `npm audit --omit=dev` từ **4 xuống 0 ở API**; Admin và Frontend đều **0**. Các cảnh báo ở dependency dev và giới hạn quét secret, cài đặt/test sau đổi lockfile được ghi cụ thể trong [AUDIT.md, mục 8.1](AUDIT.md#81-rà-soát-bảo-mật-trước-khi-đưa-lên-git-2610). Không kiểm tra hệ thống bên ngoài local hoặc thử khai thác dữ liệu thật chỉ để viết tài liệu.
+Đây là bản đồ **cơ chế bảo vệ trong source**, không phải chứng nhận an toàn tuyệt đối.
 
 ### 9.2 Phần chưa nên trình bày như đã hoàn tất
 
@@ -378,18 +377,7 @@ Admin chọn tập dữ liệu/bộ lọc; UI tải các trang API đọc và t�
 | Assistant/guided selection trong plan | Một số task tạm gác; không thấy luồng public hoàn chỉnh tương ứng. | Đề xuất/hướng phát triển, không ghi vào danh sách thành tựu. |
 | Môi trường production/staging | Repo có cấu hình/lệnh local, chưa đủ bằng chứng về hạ tầng bàn giao. | Chỉ mô tả môi trường đã trực tiếp kiểm chứng. |
 
-## 10. Kiểm thử hiện có và cách xác minh từng lớp
-
-| Lớp | Bộ kiểm tra hiện có | Điều đã được chứng minh trong lần kiểm kê 26/10 | Điều còn thiếu |
-| --- | --- | --- | --- |
-| API logic/guard/DTO | `api/tests/unit/*.test.ts` | 142/142 unit test đạt ở worktree hiện tại trước khi sửa tài liệu này. | Không thay thế giao dịch DB/E2E trên môi trường bàn giao. |
-| Frontend logic/route | `frontend/tests/*.test.mjs` | 32/32 đạt. | Website cổng 3000 không chạy trong lần audit; cần mở trang thật/chụp ảnh trên build cuối. |
-| Admin helpers/UI unit | `admin/tests/unit/*.test.mjs` | 18/18 đạt. | Cần E2E các vai trò/màn quan trọng. |
-| Admin/browser E2E | `admin/tests/e2e/*.spec.ts` (46 file) | Có source test và tình huống; **không chạy** trong lần audit này. | Chạy trên DB/kho tệp QA cô lập, đọc teardown trước. |
-| Hợp đồng quyền/API/schema | `scripts/qa/generate-system-inventory.mjs`, `database-integrity-audit.mjs` | Quyền seed/controller/Admin constant khớp; DB local 13/13 integrity pass. | Đối chiếu lại sau thay đổi code/schema và trên môi trường bàn giao. |
-| Smoke liên thông | `scripts/qa/run-current-suite.ps1` và các smoke thành phần | Có công cụ tạo DB QA và kiểm các domain. | Chưa chạy ở lượt này; có bài tạo/xóa dữ liệu QA. |
-
-Lệnh đọc-only cơ bản theo [README](README.md): `npm.cmd run typecheck` trong ba app; `npm.cmd run test:unit` tại `api`; `npm.cmd test` tại `frontend`; `node --test tests/unit/*.test.mjs` tại `admin`. Trước khi tuyên bố workflow đạt, cần kiểm bằng tài khoản đúng role, dữ liệu đầu vào, response/status, hàng DB sau thao tác và ảnh màn hình. Không dùng số endpoint/route để suy ra mức phủ test.
+## 10. Xác minh chức năng
 
 ### Ma trận ca kiểm tra nên có trong chương thực nghiệm
 
@@ -414,6 +402,6 @@ Lệnh đọc-only cơ bản theo [README](README.md): `npm.cmd run typecheck` t
 | Thiết kế database | 6 và migration/DB thật | FK, cardinality, trigger/constraint và dữ liệu bàn giao. |
 | Thiết kế bảo mật | 9 và review riêng trong AUDIT | Cấu hình triển khai, advisory dependency, phiên bản khóa. |
 | Cài đặt minh họa | 7–8, controller/service/repository và route tương ứng | Chọn vài lát cắt đại diện, không dán toàn bộ 221 endpoint vào chương chính. |
-| Kiểm thử/đánh giá | 10, test code và biên bản `tasks/qa*.md` | Chạy lại E2E trên build cuối, ghi pass/fail thực tế. |
+| Kiểm thử/đánh giá | Mục 10 | Chạy lại E2E trên build cuối, ghi pass/fail thực tế. |
 
-Tài liệu này **mô tả code đang có**, không phê chuẩn workflow mới. Các quyết định cần người dùng xác nhận trước khi đóng phạm vi: tên đề tài; chính sách sửa nội dung đang public (có chấp nhận tạm ẩn chờ duyệt không); quy trình nhân viên sau khi nhận contact/quote; phạm vi import đường dẫn local; kỳ vọng ảnh Excel/export; môi trường dùng trình bày LVTN. Danh sách câu hỏi và bằng chứng kiểm thử cụ thể ở [AUDIT.md](AUDIT.md#12-điểm-cần-người-dùng-xác-nhận-trước-khi-xem-là-đặc-tả).
+Tài liệu này **mô tả code đang có**, không phê chuẩn workflow mới. Các quyết định cần người dùng xác nhận trước khi đóng phạm vi: tên đề tài; chính sách sửa nội dung đang public (có chấp nhận tạm ẩn chờ duyệt không); quy trình nhân viên sau khi nhận contact/quote; phạm vi import đường dẫn local; kỳ vọng ảnh Excel/export; môi trường dùng trình bày LVTN.

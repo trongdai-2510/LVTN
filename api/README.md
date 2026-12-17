@@ -11,10 +11,10 @@ npm.cmd ci
 Copy-Item .env.example .env
 ```
 
-Điền biến môi trường trước. Với **database mới, trống**, khôi phục schema nền bằng PostgreSQL client, tạo tài khoản/quyền nền trước, rồi chạy migration mới (một số migration cần các quyền nền này):
+Điền biến môi trường trước. Tạo database trống bằng lệnh `createdb -h 127.0.0.1 -U postgres song_thanh_cms` và kiểm tra DATABASE_NAME trong .env trùng với tên này. Với **database mới, trống**, khôi phục schema nền bằng PostgreSQL client, tạo tài khoản/quyền nền trước, rồi chạy migration mới (một số migration cần các quyền nền này):
 
 ```powershell
-psql -h 127.0.0.1 -U postgres -d ten_database_moi -v ON_ERROR_STOP=1 -f ..\database\ddl\schema.sql
+psql -h 127.0.0.1 -U postgres -d song_thanh_cms -v ON_ERROR_STOP=1 -f ..\database\ddl\schema.sql
 npm.cmd run seed:admin
 npm.cmd run migrate:latest
 npm.cmd run dev
@@ -22,16 +22,6 @@ npm.cmd run dev
 
 API mặc định chạy tại `http://localhost:4000`. Hai endpoint kiểm tra sức khỏe là
 `GET /health` và `GET /health/db`.
-
-## Kiểm tra
-
-```powershell
-npm.cmd run typecheck
-npm.cmd run test:unit
-npm.cmd run build
-```
-
-Bộ kiểm thử nằm ngay trong project: `api/tests/`, `admin/tests/`, `frontend/tests/` và `scripts/qa/`. Chỉ chạy các test ghi dữ liệu trên DB QA biệt lập, với transport HTTP giả trong thư mục kiểm thử, endpoint QA và khóa tổng hợp; lớp chặn mạng ngoài luôn được bật. Xem README gốc để biết vị trí harness và kết quả hồi quy.
 
 ## Dữ liệu và migration
 

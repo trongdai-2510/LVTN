@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium } from 'playwright-core';
 import songbot from '../src/features/mediaAssistant/songbot.ts';
 
 const engine = readFileSync(resolve('node_modules/wobnimo/dist/index.js'));
