@@ -3,15 +3,22 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 
 export function FeedbackForm() {
-  const [token, setToken] = useState(''),
-    [score, setScore] = useState(0),
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    const sync = () => setToken(window.location.hash.slice(1));
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  return token === null ? null : <Rating key={token} token={token} />;
+}
+
+function Rating({ token }: { token: string }) {
+  const [score, setScore] = useState(0),
     [callBack, setCallBack] = useState(false),
     [done, setDone] = useState(false);
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  useEffect(() => {
-    setToken(window.location.hash.slice(1));
-  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!score || busy) return;
