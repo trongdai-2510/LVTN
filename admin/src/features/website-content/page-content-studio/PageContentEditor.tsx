@@ -34,6 +34,7 @@ import {
   PublicPreviewDialog
 } from './PageLifecyclePanels';
 import { EditorSectionNav, NewsEditorLayout, SystemPageLayout } from './PageEditorLayouts';
+import {PageChangesPanel} from './PageChangesPanel';
 
 export function PageContentEditor({
   isCreate,
@@ -183,6 +184,7 @@ export function PageContentEditor({
         <EditorSectionNav template={template} />
       </div>
 
+      {!isCreate&&!archived&&<PageChangesPanel id={id} canReview={canPrivilegedWorkflow&&canSave} dirty={isDirty}/>}
       {!canSave ? (
         <ReadOnlyBanner>Không có quyền lưu dữ liệu, màn hình đang ở chế độ chỉ đọc.</ReadOnlyBanner>
       ) : null}

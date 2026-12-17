@@ -243,15 +243,18 @@ export function WebsiteContentDetailPage({
         savedForm.review_status === 'pending_review' &&
         savedForm.publish_status === 'unpublished';
       let successMessage = isCreate ? 'Đã tạo bản ghi.' : 'Đã lưu thay đổi.';
+      const queued=Boolean((result as {pending_change?:unknown}|null)?.pending_change);
       if (publishedByAction) successMessage = 'Đã xuất bản trên website.';
+      else if(queued)successMessage='Đã gửi thay đổi chờ Super Admin duyệt. Nội dung hiện tại trên website được giữ nguyên.';
       else if (savedNeedsPublication) {
         successMessage = 'Đã lưu bản sửa. Nội dung mới chưa hiện ngoài website; kiểm tra rồi chọn Xuất bản để áp dụng.';
       }
       showContentResult(
-        publishedByAction ? 'Đã xuất bản' : isCreate ? 'Đã tạo nội dung' : 'Đã lưu thay đổi',
+        queued?'Đã gửi duyệt':publishedByAction ? 'Đã xuất bản' : isCreate ? 'Đã tạo nội dung' : 'Đã lưu thay đổi',
         successMessage,
         isCreate ? String(nextRecord.id ?? '') : undefined
       );
+      window.dispatchEvent(new Event('operations-inbox-changed'));
     } catch (err) {
       setError(err);
       setResultDialog({ tone: 'error', title: 'Không lưu được', error: err, errorContext: 'module-save' });

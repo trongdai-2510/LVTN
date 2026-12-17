@@ -48,7 +48,8 @@ export async function loadSources(db:Database,module:NotificationSource,ids:read
     return result;
   }
   if(['page_content','project','service'].includes(module)){
-    const query=db(`${module} as p`).leftJoin('admin_user as a','a.logic_user_id','p.created_by').whereIn('p.id',[...ids]).orderBy('p.id').select('p.id','p.title','p.created_at','p.deleted_at','a.id as creator_id',db.raw('p.updated_at::text as version'),db.raw("case when p.publish_status in ('published','archived') then p.publish_status else p.review_status end as status"));if(lock)query.forShare('p');
+    const pending=module==='page_content'?"exists(select 1 from page_content_change pc where pc.page_content_id=p.id and pc.status='pending_review')":'false';
+    const query=db(`${module} as p`).leftJoin('admin_user as a','a.logic_user_id','p.created_by').whereIn('p.id',[...ids]).orderBy('p.id').select('p.id','p.title','p.created_at','p.deleted_at','a.id as creator_id',db.raw('p.updated_at::text as version'),db.raw(`case when ${pending} then 'pending_review' when p.publish_status in ('published','archived') then p.publish_status else p.review_status end as status`));if(lock)query.forShare('p');
     for(const row of await query)result.set(row.id,{module,id:row.id,exists:true,title:row.title,status:row.status,deleted_at:row.deleted_at?iso(row.deleted_at):null,assigned_to:null,assignee_name:null,version:row.version,creator_id:row.creator_id??null,created_at:iso(row.created_at),route:`/${module==='page_content'?'page-contents':module==='project'?'projects':'services'}/${row.id}`,customer_id:null});return result;
   }
   if(module!=='product_revision')throw new Error('OPERATIONS_SOURCE_UNSUPPORTED');

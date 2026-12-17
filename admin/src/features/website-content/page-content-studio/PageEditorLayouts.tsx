@@ -11,6 +11,7 @@ import { Field } from '@/components/form/Field';
 import { ExtraBlocksCard } from './ExtraBlocksCard';
 import { CapabilityDocumentCard } from './CapabilityDocumentCard';
 import { PageLayoutPanel } from './PageLayoutPanel';
+import {PageBannerCard} from './PageBannerCard';
 import { apiClient } from '@/lib/api-client';
 import { endpoints } from '@/lib/api-endpoints';
 import { cn } from '@/lib/cn';
@@ -154,6 +155,7 @@ function GenericPageLayout(props: EditorLayoutProps) {
     <PageStudioWorkspace props={props}>
       <div className="space-y-4">
         <BasicContentCard {...props} />
+        <PageBannerCard path={props.publicPath} readOnly={props.readOnly}/>
         <BodyEditorCard {...props} minHeight={300} />
         <MediaCard {...props} />
         <SeoCard {...props} />
@@ -327,6 +329,7 @@ export function EditorSectionNav({ template }: { template: PageContentTemplate }
       ? [{ href: '#page-section-layout', label: 'Bố cục hiển thị' }]
       : []),
     { href: '#page-section-basic', label: 'Thông tin trang' },
+    ...(template.mode==='generic'?[{href:'#page-section-banner',label:'Banner đầu trang'}]:[]),
     { href: '#page-section-body', label: template.bodyLabel },
     { href: '#page-section-media', label: template.imageLabel },
     ...(supportsExtraBlocks

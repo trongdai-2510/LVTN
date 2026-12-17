@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Extension, Mark, mergeAttributes, Node } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import {DOMParser as ProseMirrorDOMParser} from '@tiptap/pm/model';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { Table } from '@tiptap/extension-table';
@@ -75,14 +76,6 @@ function normalizeEditorHtml(html: string, editorIsEmpty = false): string {
   return html;
 }
 
-function comparableEditorHtml(html: string, editorIsEmpty = false): string {
-  return normalizeEditorHtml(html, editorIsEmpty)
-    .trim()
-    .replace(/>\s+</g, '><')
-    // Tiptap represents a plain legacy `<li>text</li>` as `<li><p>text</p></li>`.
-    // Treat both forms as equal so merely opening an older record does not mark it dirty.
-    .replace(/<li><p>((?:(?!<\/p>)[\s\S])*)<\/p><\/li>/gi, '<li>$1</li>');
-}
 
 function normalizeImageWidth(value: unknown): ImageWidth {
   const str = typeof value === 'string' ? value.trim() : '';
@@ -195,23 +188,7 @@ const EditorTextAlign = Extension.create({
   }
 });
 
-type MammothImageObject = {
-  read: (encoding: 'base64') => Promise<string>;
-  contentType: string;
-};
-
-type MammothModule = {
-  convertToHtml: (
-    input: { arrayBuffer: ArrayBuffer },
-    options?: {
-      styleMap?: string[];
-      convertImage?: (image: MammothImageObject) => Promise<{ src: string }>;
-    }
-  ) => Promise<{
-    value: string;
-    messages: Array<{ type?: string; message?: string }>;
-  }>;
-};
+type MammothModule = typeof import('mammoth');
 
 export function RichTextEditor({
   value,
@@ -270,7 +247,8 @@ export function RichTextEditor({
     },
     onUpdate({ editor: ed }) {
       const next = normalizeEditorHtml(ed.getHTML(), ed.isEmpty);
-      if (comparableEditorHtml(next, ed.isEmpty) === comparableEditorHtml(value)) return;
+      const previous=new DOMParser().parseFromString(normalizeEditorHtml(value),'text/html');
+      if(ed.state.doc.eq(ProseMirrorDOMParser.fromSchema(ed.schema).parse(previous.body)))return;
       onChange(next);
     }
   });
@@ -524,9 +502,14 @@ export function RichTextEditor({
     if (!file) return;
     event.target.value = '';
 
-    setIsImporting(true);
     setImportWarning(null);
     setImportSuccess(null);
+    if (!/\.docx$/i.test(file.name) || !file.size || file.size > 20 * 1024 * 1024) {
+      setImportWarning('Chọn tệp Word .docx có nội dung, tối đa 20 MB.');
+      return;
+    }
+    if (!editor.isEmpty && !window.confirm('Nhập từ Word sẽ thay thế nội dung hiện tại. Tiếp tục?')) return;
+    setIsImporting(true);
 
     let uploadedCount = 0;
     let failedCount = 0;
@@ -543,12 +526,9 @@ export function RichTextEditor({
             "p[style-name='Heading 2'] => h3:fresh",
             "p[style-name='Heading 3'] => h4:fresh"
           ],
-          convertImage: async (image) => {
+          convertImage: mammoth.images.imgElement(async (image) => {
             try {
-              const base64 = await image.read('base64');
-              const dataUrl = `data:${image.contentType};base64,${base64}`;
-              const resp = await fetch(dataUrl);
-              const blob = await resp.blob();
+              const blob = new Blob([await image.readAsArrayBuffer()], {type: image.contentType});
               const ext = image.contentType.split('/')[1] || 'jpg';
               const formData = new FormData();
               formData.append('file', blob, `word-import-${Date.now()}.${ext}`);
@@ -569,25 +549,14 @@ export function RichTextEditor({
               failedCount++;
               return { src: '' };
             }
-          }
+          })
         }
       );
 
       if (result.value) {
-        const currentContent = editor.getHTML();
-        const isEmpty =
-          currentContent === '' ||
-          currentContent === '<p></p>' ||
-          currentContent === '<p></p><p></p>';
-
-        if (!isEmpty) {
-          const confirmed = window.confirm(
-            'Nhập từ Word sẽ thay thế nội dung hiện tại. Tiếp tục?'
-          );
-          if (!confirmed) return;
-        }
-
-        editor.commands.setContent(result.value);
+        const document = new DOMParser().parseFromString(result.value, 'text/html');
+        document.querySelectorAll('img').forEach(image => { if (!image.getAttribute('src')) image.remove(); });
+        editor.commands.setContent(document.body.innerHTML);
 
         if (failedCount > 0) {
           setImportWarning(
@@ -595,13 +564,16 @@ export function RichTextEditor({
           );
         } else if (uploadedCount > 0) {
           setImportSuccess(`Đã nhập xong. ${uploadedCount} ảnh được upload tự động thành công.`);
-          setTimeout(() => setImportSuccess(null), 5000);
+        } else {
+          setImportSuccess('Đã nhập nội dung Word. Kiểm tra lại rồi lưu trang.');
         }
+      } else {
+        setImportWarning('Tệp Word không có nội dung có thể nhập. Nội dung hiện tại được giữ nguyên.');
       }
     } catch (error) {
       console.error('Word import failed:', error);
       setImportWarning('Không thể đọc file. Vui lòng đảm bảo file là .docx hợp lệ.');
-      setTimeout(() => setImportWarning(null), 4000);
+
     } finally {
       setIsImporting(false);
     }

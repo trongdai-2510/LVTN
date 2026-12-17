@@ -4,6 +4,8 @@ import type { Knex } from 'knex';
 import {authorizeContentOperation,recordContentTransitions} from '../operations/contentEvents';
 import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
 import {reopenPublishedContentAfterMajorEdit} from '../../common/workflow/public-content-review';
+import {submitPageChange,reviewPageChange} from './pageContentChanges';
+import {authorizeEffectiveActor} from '../../common/permissions/effective-access';
 
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
@@ -44,6 +46,7 @@ interface ListFilters {
 
 export type PageContentWriteOutcome =
   | { status: 'updated' }
+  | { status: 'pending_review'; change_id:string }
   | { status: 'not_found' }
   | { status: 'archived' }
   | { status: 'not_archived' }
@@ -52,6 +55,22 @@ export type PageContentWriteOutcome =
 @Injectable()
 export class PageContentRepository {
   constructor(private readonly knexService: KnexService) {}
+
+  async listChanges(id:string,actorId:string){
+    return this.knexService.db.transaction(async trx=>{
+      const actor=await authorizeEffectiveActor(trx,actorId,['page_content.read']);
+      const query=trx('page_content_change as c').leftJoin('admin_user as a','a.id','c.actor_id').where('c.page_content_id',id).select('c.id','c.status','c.patch','c.before_data','c.reason','c.created_at','c.reviewed_at','a.display_name as author').orderBy('c.created_at','desc').limit(30);
+      if(!actor.roles.includes('super_admin'))query.where('c.actor_id',actorId);
+      return {items:await query};
+    });
+  }
+  async decideChange(id:string,changeId:string,decision:'approve'|'reject',reason:string,actorId:string){
+    return this.knexService.db.transaction(trx=>reviewPageChange(trx,id,changeId,decision,reason,actorId,async(patch,current,logicId)=>{
+      const repository=new PageContentRepository({db:trx}as unknown as KnexService);
+      const outcome=await repository.update(id,{...patch,review_status:'approved',publish_status:'published'},logicId,new Date(current.updated_at).toISOString());
+      if(outcome.status!=='updated')throw new AppError({code:'PAGE_CHANGE_STALE',message:'Chưa áp dụng được thay đổi. Tải lại nội dung trước khi duyệt.',statusCode:409});
+    }));
+  }
 
   async list(params: { filters: ListFilters; limit: number; offset: number }): Promise<{ items: PageContentListItem[]; total: number }> {
     const alias = 'page_content_record';
@@ -75,6 +94,7 @@ export class PageContentRepository {
         `${alias}.created_at`,
         `${alias}.updated_at`,
         `${alias}.deleted_at`,
+        this.knexService.db.raw(`(select count(*)::int from page_content_change pc where pc.page_content_id=${alias}.id and pc.status='pending_review') as pending_change_count`),
         this.knexService.db.raw(
           `(
             NULLIF(
@@ -234,7 +254,7 @@ export class PageContentRepository {
         return { status: 'stale', current_updated_at: existing.updated_at };
       }
       input={...input};
-      reopenPublishedContentAfterMajorEdit(existing,input,['title','slug','content_type','excerpt','content_html','featured_image_file_id','news_category_id','published_at','is_featured','extra_blocks'],hasPrivilegedWorkflowAuthority(actor));
+      reopenPublishedContentAfterMajorEdit(existing,input,['title','slug','content_type','excerpt','content_html','featured_image_file_id','seo_title','seo_description','seo_og_image_file_id','news_category_id','published_at','is_featured','extra_blocks'],hasPrivilegedWorkflowAuthority(actor));
       assertPageContentPublishReadiness({...existing,...input});
       const nextFeatured = typeof input.featured_image_file_id === 'undefined' ? existing.featured_image_file_id : input.featured_image_file_id;
       const nextOg = typeof input.seo_og_image_file_id === 'undefined' ? existing.seo_og_image_file_id : input.seo_og_image_file_id;
@@ -258,6 +278,9 @@ export class PageContentRepository {
         content_html: nextContentHtml,
         extra_blocks: nextExtraBlocks
       });
+      if(!hasPrivilegedWorkflowAuthority(actor)&&input.review_status==='pending_review'){
+        return {status:'pending_review',change_id:await submitPageChange(trx,existing,input,actor.id)};
+      }
       const patch: Record<string, unknown> = { updated_by: actorId };
       for (const field of ['title', 'slug', 'content_type', 'excerpt', 'content_html', 'featured_image_file_id', 'review_status', 'publish_status', 'seo_title', 'seo_description', 'seo_og_image_file_id', 'news_category_id', 'published_at', 'is_featured'] as const) {
         if (typeof input[field] !== 'undefined') patch[field] = input[field];
@@ -497,7 +520,8 @@ export class PageContentRepository {
   private applyListFilters(query: Knex.QueryBuilder, alias: string, filters: ListFilters): Knex.QueryBuilder {
     if (filters.deleted_scope === 'active') query.whereNull(`${alias}.deleted_at`);
     else if (filters.deleted_scope === 'deleted') query.whereNotNull(`${alias}.deleted_at`);
-    if (filters.review_status !== 'all') query.where(`${alias}.review_status`, filters.review_status);
+    if(filters.review_status==='pending_review')query.where(scope=>scope.where(`${alias}.review_status`,'pending_review').orWhereExists(this.knexService.db('page_content_change as pc').whereRaw('pc.page_content_id=??',[`${alias}.id`]).where('pc.status','pending_review')));
+    else if (filters.review_status !== 'all') query.where(`${alias}.review_status`, filters.review_status);
     if (filters.publish_status !== 'all') query.where(`${alias}.publish_status`, filters.publish_status);
     if (filters.content_type !== 'all') query.where(`${alias}.content_type`, filters.content_type);
     if (filters.category_id) query.where(`${alias}.news_category_id`, filters.category_id);

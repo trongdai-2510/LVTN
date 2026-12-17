@@ -40,6 +40,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const [health, setHealth] = useState<{ provider: string; live_requests_enabled: boolean; configured?: boolean } | null>(null);
   const [question, setQuestion] = useState('');
   const [error, setError] = useState('');
+  const [connectionError,setConnectionError]=useState(''),[connectionAttempt,setConnectionAttempt]=useState(0);
   const [notice, setNotice] = useState('');
   const [memoryOpen,setMemoryOpen]=useState(false);
   const [memories,setMemories]=useState<{id:string;title:string;body:string;version:number;expires_at:string}[]>([]);
@@ -149,12 +150,12 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     Promise.all([apiClient.get<{ items: { id: string; title: string }[] }>(`${root}/conversations`), apiClient.get<{ provider: string; live_requests_enabled: boolean; configured?: boolean }>(`${root}/health`)])
       .then(([history, status]) => {
         if (!active) return;
-        setConversations(history.items); setHealth(status);
+        setConversations(history.items); setHealth(status); setConnectionError('');
         const previous = sessionStorage.getItem(storageKey);
         if (previous && history.items.some((item) => item.id === previous)) setSelected(previous);
-      }).catch((cause) => { if (active) setError(errorText(cause)); }).finally(() => { if (active) setLoading(false); });
+      }).catch((cause) => { if (active) {setConnectionError(errorText(cause));setHealth(null);} }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [auth.hydrated, allowed, storageKey, permissionRevision, visible]);
+  }, [auth.hydrated, allowed, storageKey, permissionRevision, visible,connectionAttempt]);
 
   useEffect(() => {
     if (!selected) { setDetail(null); return; }
@@ -288,7 +289,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     {!compact&&<aside className={styles.deskRail}><NiaWorkdesk onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/></aside>}
     <div className={styles.chatMain}>
       <header className={styles.header}>
-        <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{!health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
+        <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{connectionError ? 'Chưa kết nối hệ thống' : !health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
         <div className={styles.headerActions}><button type="button" className={styles.historyTrigger} aria-label="Mở lịch sử trò chuyện" onClick={() => setHistoryOpen(true)}><History size={18} /><span>Lịch sử</span></button><button type="button" aria-label="Tạo mới" disabled={busy || loading} onClick={startNew}><Plus size={18} /><span>Tạo mới</span></button>{compact && <><Link onClick={onClose} href={expandedHref} aria-label="Mở NIA toàn màn hình" title="Mở rộng cuộc trò chuyện"><ArrowUpRight size={18}/></Link><button type="button" onClick={onClose} aria-label="Đóng NIA"><X size={18}/></button></>}</div>
       </header>
       {compact&&<nav className={styles.deskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>{focusOnOpen.current=true;setDeskOpen(false);}}>Trao đổi</button></nav>}
@@ -306,6 +307,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
         {sending && <div className={styles.processing} role="status"><AssistantMascot state="thinking" size={36} paused /><span>NIA đang xử lý…</span></div>}
       </>}
       </div></div>
+      {connectionError&&<p role="alert" className={styles.error}>{connectionError}<button type="button" className={styles.retryMessage} disabled={loading} onClick={()=>setConnectionAttempt(value=>value+1)}>{loading?'Đang kết nối lại…':'Thử kết nối lại'}</button></p>}
       {error && !task && <p role="alert" className={styles.error}>{error}</p>}
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
       {(sending||activeWorkflow)&&selected&&<div className={styles.taskControls} role="group" aria-label="Điều khiển công việc NIA"><span>Tiến độ được lưu khi tạm dừng.</span><button type="button" aria-label="Tạm dừng công việc" disabled={controlBusy} onClick={()=>void control('pause')}>Tạm dừng</button><button type="button" aria-label="Kết thúc yêu cầu" disabled={controlBusy} onClick={()=>void control('cancel')}>Kết thúc</button></div>}

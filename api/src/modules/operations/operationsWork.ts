@@ -99,7 +99,8 @@ export class OperationsWork {
   }
   private sourceQuery(trx:Knex.Transaction,actor:OperationsActor,module:WorkSource) {
     const query=module==='contact'||module==='quote'?trx(`${module}_request as s`):module==='import'?trx('import_batch as s'):module==='media'?trx('media_intake_batch as s'):['page_content','project','service'].includes(module)?trx(`${module} as s`):trx('product_group_revision as s').join('product_group as g','g.id','s.product_group_id');
-    const id='s.id',status=['page_content','project','service'].includes(module)?trx.raw("case when s.publish_status in ('published','archived') then s.publish_status else s.review_status end"):'s.status';
+    const pendingPageChange=module==='page_content'?"exists(select 1 from page_content_change pc where pc.page_content_id=s.id and pc.status='pending_review')":'false';
+    const id='s.id',status=['page_content','project','service'].includes(module)?trx.raw(`case when ${pendingPageChange} then 'pending_review' when s.publish_status in ('published','archived') then s.publish_status else s.review_status end`):'s.status';
     let owner=trx.raw('null::integer'),creator=trx.raw('null::uuid'),title=trx.raw('??',['s.full_name']),version=trx.raw('s.version::text'),created='s.created_at',deleted='s.deleted_at',blocked:Knex.Raw=trx.raw('false');
     let owned:Knex.QueryBuilder|Knex.Raw=trx.raw('false'),available:Knex.QueryBuilder|Knex.Raw=trx.raw('false'),manageable:boolean|Knex.Raw=false;
     if(module==='contact'||module==='quote'){
@@ -121,7 +122,8 @@ export class OperationsWork {
       manageable=actor.permissions.includes('import.apply');
       blocked=trx.raw("(exists(select 1 from data_conflict cf where cf.import_batch_id=s.id and cf.status='open' and cf.deleted_at is null) or coalesce((select e.type='apply_failed' from business_event e where e.import_batch_id=s.id and e.type in ('applied','apply_failed','review_decided','review_requested') order by e.sequence desc limit 1),false))");
     }else if(['page_content','project','service'].includes(module)){
-      title=trx.raw('s.title');version=trx.raw('s.updated_at::text');creator=trx.raw('(select a.id from admin_user a where a.logic_user_id=s.created_by limit 1)');owned=trx.raw('s.created_by = ?',[actor.logic_user_id??-1]);manageable=actor.can_review_content===true&&actor.permissions.includes(`${module}.update`);if(manageable)available=trx.raw("s.review_status in ('pending_review','approved') and s.publish_status<>'published'");
+      title=trx.raw('s.title');version=trx.raw('s.updated_at::text');creator=trx.raw('(select a.id from admin_user a where a.logic_user_id=s.created_by limit 1)');owned=trx.raw('s.created_by = ?',[actor.logic_user_id??-1]);manageable=actor.can_review_content===true&&actor.permissions.includes(`${module}.update`);if(manageable)available=trx.raw(`(${pendingPageChange}) or (s.review_status in ('pending_review','approved') and s.publish_status<>'published')`);
+      if(module==='page_content'){owned=trx.raw(`s.created_by=? or exists(select 1 from page_content_change pc where pc.page_content_id=s.id and pc.actor_id=? and pc.status='pending_review')`,[actor.logic_user_id??-1,actor.id]);version=trx.raw("concat(s.updated_at::text,':',coalesce((select max(pc.created_at)::text from page_content_change pc where pc.page_content_id=s.id and pc.status='pending_review'),''))");}
     }else if(module==='media'){
       query.whereExists(trx('media_intake_item as uploaded').whereRaw('uploaded.batch_id=s.id'));
       title=trx.raw("coalesce(nullif(s.batch_name,''),'Đợt media')");version=trx.raw('s.updated_at::text');

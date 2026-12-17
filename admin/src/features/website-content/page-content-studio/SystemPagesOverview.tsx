@@ -1561,6 +1561,7 @@ function matchesContentKind(item: RecordMap, kind: ContentKindFilter) {
 function getContentLane(item: RecordMap): ContentLane {
   const readiness = getItemReadiness(item);
   if (readiness.lifecycleLane === 'archived') return 'archived';
+  if(Number(item.pending_change_count)>0)return 'review';
   // Live visibility is a stored workflow state, not an editorial-quality score.
   // Keep any outstanding issues visible on the row without mislabeling a live page.
   if (readiness.lifecycleLane === 'published' && item.review_status === 'approved') {

@@ -96,8 +96,21 @@ export class PageContentService {
       actorId,
       input.expected_updated_at
     );
+    if(outcome.status==='pending_review')return {...await this.getPageContentDetail(id),pending_change:{id:outcome.change_id,status:'pending_review'}};
     this.assertWriteOutcome(outcome);
     return this.getPageContentDetail(id);
+  }
+
+  async listChanges(id:string,user:CurrentUserContext|null){
+    if(!user)throw this.notFound('Tài khoản không hợp lệ.');
+    await this.getPageContentDetail(assertUuid('page_content_id',id));
+    return this.pageContentRepository.listChanges(id,user.id);
+  }
+  async reviewChange(id:string,changeId:string,decision:'approve'|'reject',reason:string|undefined,user:CurrentUserContext|null){
+    if(!user)throw this.notFound('Tài khoản không hợp lệ.');
+    if(decision==='reject'&&!reason?.trim())throw new AppError({code:'VALIDATION_ERROR',message:'Nhập lý do từ chối để người gửi chỉnh lại.',statusCode:400});
+    await this.logicUserReferenceRepository.requireLogicUserId(user);
+    return this.pageContentRepository.decideChange(assertUuid('page_content_id',id),assertUuid('change_id',changeId),decision,reason?.trim()??'',user.id);
   }
 
   async archivePageContent(
@@ -250,6 +263,9 @@ export class PageContentService {
         'excerpt',
         'content_html',
         'featured_image_file_id',
+        'seo_title',
+        'seo_description',
+        'seo_og_image_file_id',
         'news_category_id',
         'published_at',
         'is_featured',

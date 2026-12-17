@@ -25,7 +25,7 @@ export function NiaEvidencePanel({ item, onSelect, canSelect }: { item: NiaEvide
     {item.tool_name==='operations_work_detail'&&record(data)&&<div className={styles.sourceRecord}><div><strong>{String(data.title??'Công việc đang hỗ trợ')}</strong>{typeof data.blocker_reason==='string'&&<p>{data.blocker_reason}</p>}{typeof data.completion==='string'&&<p>Hoàn tất khi: {data.completion}</p>}{typeof data.route==='string'&&workRoute.test(data.route)&&<Link href={data.route}>Mở công việc</Link>}</div></div>}
     {item.tool_name==='media_batch'&&record(data)&&record(data.counts)&&<p className={styles.meta}>Đã gán {Number(data.counts.applied)||0}/{Number(data.counts.total)||0} tệp · Còn {Number(data.counts.unfinished)||0} tệp cần xử lý.</p>}
     {item.tool_name==='media_apply_matches'&&record(data)&&<div className={styles.sourceList}>
-      <p>Đã xử lý {Number(data.processed_now)||0} tệp trong lượt này; {Number(data.duplicates)||0} ảnh đã có sẵn, không thêm ảnh lặp.</p>
+      <p>Đã xử lý {Number(data.processed_now)||0} tệp trong lượt này; {Number(data.duplicates)||0} tệp đã có sẵn, không thêm trùng.</p>
       <p>Còn {Number(data.remaining_eligible)||0} tệp đã khớp có thể làm tiếp · {Number(data.needs_information)||0} tệp cần xác minh mã.</p>
       {Number(data.pending_review)>0&&<p>{Number(data.pending_review)} thay đổi đang chờ duyệt.</p>}
       {Number(data.failed_count)>0&&<p>{Number(data.failed_count)} tệp chưa lưu được trong lượt này.</p>}

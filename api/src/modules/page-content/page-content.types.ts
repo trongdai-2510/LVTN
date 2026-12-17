@@ -132,6 +132,7 @@ export type PageContentListItem = Pick<
   has_meaningful_body: boolean;
   has_seo_description: boolean;
   has_seo_title: boolean;
+  pending_change_count:number;
 };
 
 export interface PageContentMutationInput {

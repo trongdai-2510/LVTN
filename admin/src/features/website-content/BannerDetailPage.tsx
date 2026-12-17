@@ -66,11 +66,11 @@ import {
   InfoLine
 } from './bannerDetailHelpers';
 
-export function BannerDetailPage({ id }: { id: string }) {
+export function BannerDetailPage({ id,position,onSaved,onCancel,onStateChange }: { id: string;position?:string;onSaved?:()=>void;onCancel?:()=>void;onStateChange?:(state:{dirty:boolean;saving:boolean})=>void }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const permissions = usePermissions();
-  const initialPosition = normalizeInitialBannerPosition(searchParams.get('position'));
+  const initialPosition = normalizeInitialBannerPosition(position??searchParams.get('position'));
   const [record, setRecord] = useState<RecordMap>({});
   const [form, setForm] = useState<BannerForm>(() => emptyBannerForm(initialPosition));
   const [initialForm, setInitialForm] = useState<BannerForm>(() => emptyBannerForm(initialPosition));
@@ -99,6 +99,7 @@ export function BannerDetailPage({ id }: { id: string }) {
     () => !areBannerFormsEqual(form, initialForm),
     [form, initialForm]
   );
+  useEffect(()=>onStateChange?.({dirty,saving}),[dirty,saving,onStateChange]);
   const imageLinkDisabled = form.cta_buttons.length > 0;
 
   useEffect(() => {
@@ -271,7 +272,7 @@ export function BannerDetailPage({ id }: { id: string }) {
   }
 
   async function handleSave(event: FormEvent) {
-    event.preventDefault();
+    event.preventDefault();event.stopPropagation();
     if (!canSave || saving || archived) return;
 
     const nextErrors = validateBannerForm(form);
@@ -321,6 +322,7 @@ export function BannerDetailPage({ id }: { id: string }) {
       setInitialForm(nextForm);
       setFieldErrors({});
       setCtaErrors([]);
+      if(onSaved){onSaved();return;}
       if (createMode && nextRecord.id) {
         pushAdminFlash({
           message: 'Đã tạo banner.',
@@ -371,7 +373,7 @@ export function BannerDetailPage({ id }: { id: string }) {
       <UnsavedChangesGuard when={dirty && !saving} />
 
       <div className="space-y-3">
-        <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <nav className={onSaved?'hidden':'flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground'}>
           <Link href="/dashboard" className="hover:text-text">Tổng quan</Link>
           <ChevronRight className="h-3.5 w-3.5" />
           <Link href="/banners" className="hover:text-text">Banner</Link>
@@ -380,14 +382,14 @@ export function BannerDetailPage({ id }: { id: string }) {
         </nav>
 
         <div className="flex flex-col gap-3 rounded-sm border border-border bg-panel px-5 py-4 shadow-[0_1px_2px_rgb(15_23_42_/_0.04)] lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
+          <div hidden={Boolean(onSaved)} className="min-w-0">
             <h1 className="truncate text-2xl font-semibold leading-8 tracking-tight text-text">
               {createMode ? 'Tạo banner mới' : 'Chỉnh sửa banner'}
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">Tạo banner để hiển thị trên website.</p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <LinkButton href="/banners" variant="secondary">Hủy</LinkButton>
+            {onCancel?<Button type="button" variant="secondary" onClick={onCancel}>Đóng</Button>:<LinkButton href="/banners" variant="secondary">Hủy</LinkButton>}
             <Button type="submit" form={BANNER_FORM_ID} disabled={!canSave || saving || archived}>
               <Save className="h-4 w-4" />
               {saving ? 'Đang lưu' : 'Lưu banner'}
@@ -407,13 +409,7 @@ export function BannerDetailPage({ id }: { id: string }) {
         </div>
       ) : null}
       <form id={BANNER_FORM_ID} onSubmit={handleSave} ref={formRef}>
-        <div data-banner-preview-workspace="true" className="mt-4">
-          <BannerScaledPreview
-            form={form}
-            imageFile={imageFile}
-            mobileImageFile={mobileImageFile}
-          />
-        </div>
+        {onSaved?<details className="mt-4"><summary className="cursor-pointer text-sm text-primary">Xem trước banner</summary><div className="mx-auto max-w-2xl"><BannerScaledPreview form={form} imageFile={imageFile} mobileImageFile={mobileImageFile}/></div></details>:<div data-banner-preview-workspace="true" className="mt-4"><BannerScaledPreview form={form} imageFile={imageFile} mobileImageFile={mobileImageFile}/></div>}
         <div className="admin-two-column-form mt-4">
           {/* ── LEFT COLUMN ── */}
           <div data-banner-creative="true" className="order-2 space-y-4 xl:order-none">

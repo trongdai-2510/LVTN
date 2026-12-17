@@ -121,18 +121,19 @@ export class NiaActions {
       const current=await trx('page_content').where({id}).whereNull('deleted_at').forUpdate().first();
       if(!current)throw aiError('NOT_FOUND','Không tìm thấy trang đang hoạt động.',404);
       const privileged=hasPrivilegedWorkflowAuthority(actor);
-      if(current.publish_status==='published'&&!privileged)throw aiError('NIA_ACTION_INVALID','Trang đang hiển thị. Cần người có quyền xuất bản kiểm tra và lưu thay đổi.',409);
       const connection={db:trx}as unknown as KnexService;
       const service=new PageContentService(new PageContentRepository(connection),new LogicUserReferenceRepository(connection));
       const changes=Object.fromEntries([...Object.keys(fields),...imageFields].filter(name=>args[name]!==null).map(name=>[name,args[name]]));
       const keepPublished=current.publish_status==='published'&&privileged;
-      const review_status=keepPublished?'approved':args.publish?(privileged?'approved':'pending_review'):'draft';
+      const review_status=!privileged?'pending_review':keepPublished||args.publish?'approved':'draft';
       const publish_status=(args.publish||keepPublished)&&privileged?'published':'unpublished';
-      const saved=(await service.updatePageContent(id,{...changes,expected_updated_at:args.expected_updated_at as string,review_status,publish_status},actor)).page_content;
-      const state=saved.publish_status==='published'?'published':saved.review_status==='pending_review'?'pending_review':'draft';
-      const changed_fields=Object.keys(changes).filter(name=>current[name]!==saved[name as keyof typeof saved]);
-      const images={before:{featured_image_file_id:current.featured_image_file_id,seo_og_image_file_id:current.seo_og_image_file_id},after:{featured_image_file_id:saved.featured_image_file_id,seo_og_image_file_id:saved.seo_og_image_file_id}};
-      const result={page_content_id:id,title:saved.title,slug:saved.slug,public_path:saved.content_type==='news'?`/tin-tuc/${saved.slug}`:websitePagePath(saved.slug),state,review_status:saved.review_status,publish_status:saved.publish_status,updated_at:saved.updated_at,changed_fields,images,required_permissions:required};
+      const outcome=await service.updatePageContent(id,{...changes,expected_updated_at:args.expected_updated_at as string,review_status,publish_status},actor);
+      const saved=outcome.page_content,pending='pending_change' in outcome?outcome.pending_change:null;
+      const state=pending?'pending_review':saved.publish_status==='published'?'published':saved.review_status==='pending_review'?'pending_review':'draft';
+      const changed_fields=Object.keys(changes).filter(name=>current[name]!==(pending?changes[name]:saved[name as keyof typeof saved]));
+      const after=pending?{...current,...changes}:saved;
+      const images={before:{featured_image_file_id:current.featured_image_file_id,seo_og_image_file_id:current.seo_og_image_file_id},after:{featured_image_file_id:after.featured_image_file_id,seo_og_image_file_id:after.seo_og_image_file_id}};
+      const result={...(pending?{change_id:pending.id,current_content_unchanged:true}:{}),page_content_id:id,title:saved.title,slug:saved.slug,public_path:saved.content_type==='news'?`/tin-tuc/${saved.slug}`:websitePagePath(saved.slug),state,review_status:pending?'pending_review':saved.review_status,publish_status:saved.publish_status,updated_at:saved.updated_at,changed_fields,images,required_permissions:required};
       await trx('nia_action_proposal').insert({id:randomUUID(),conversation_id:conversationId,actor_id:actorId,idempotency_key:key,spec:{resource:'content',target_id:id,operation:'draft',value:saved.content_html??''},fingerprint:signature,required_permissions:JSON.stringify(required),preview:{field:'Trang nội dung',before:current.title,after:`${saved.title}\nĐường dẫn: ${result.public_path}`,warning:state==='published'?'Đã xuất bản lên website.':state==='pending_review'?'Đã gửi Super Admin duyệt.':'Đã lưu bản nháp.'},status:'completed',result,executed_at:trx.fn.now()});
       guard.signal.throwIfAborted();
       return result;
@@ -167,20 +168,25 @@ export class NiaActions {
   async applyMediaMatches(batchId:string,actorId:string,conversationId:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
     guard.signal.throwIfAborted();
     if(!await this.connection.db('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).first('id'))throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
-    const actor=await this.policy.actor(actorId);requirePermissions(actor,['product_group.read','product_group.update','product_variant.read','file.read']);
+    const actor=await this.policy.actor(actorId);requirePermissions(actor,['product_group.read','product_variant.read','file.read']);
+    if(!['product_group.update','technical_document.create'].some(code=>actor.permissions.includes(code)))throw aiError('AUTH_FORBIDDEN','Tài khoản chưa có quyền gán ảnh hoặc tài liệu.',403);
     await this.conversation(this.connection.db,conversationId,actorId);
     const batch=await this.connection.db('media_intake_batch').where({id:batchId}).whereNull('deleted_at').first();
     if(!batch||!['open','partially_applied'].includes(batch.status))throw aiError('NIA_ACTION_INVALID','Đợt ảnh không còn mở để xử lý.',409);
     if(batch.import_batch_id)requirePermissions(actor,['import.read']);
     const items=await this.connection.db('media_intake_item as mi').join('file_metadata as f','f.id','mi.file_id').where('mi.batch_id',batchId).whereIn('mi.status',['pending','suggested','unmatched']).whereNull('f.deleted_at').select('mi.*','f.original_filename','f.mime_type').orderBy('mi.created_at').orderBy('mi.id');
     const inspected=await readMediaSourceModels(this.connection.db,items,actor.permissions.includes('import.read'));
-    const eligible=inspected.flatMap(({item,matches})=>String(items.find(row=>row.id===item.id)?.mime_type).startsWith('image/')&&matches.length===1?[{item,match:matches[0]}]:[]);
+    const kindFor=(id:string):'image'|'document'|null=>{const mime=String(items.find(row=>row.id===id)?.mime_type);return mime.startsWith('image/')?'image':mime==='application/pdf'?'document':null;};
+    const canLink=(kind:string|null)=>actor.permissions.includes(kind==='image'?'product_group.update':'technical_document.create');
+    const eligible=inspected.flatMap(({item,matches})=>{const kind=kindFor(item.id);return kind&&canLink(kind)&&matches.length===1?[{item,match:matches[0],kind}]:[];});
+    const restricted=inspected.filter(({item,matches})=>matches.length===1&&kindFor(item.id)&&!canLink(kindFor(item.id)));
+
     const results:Array<{filename:string;state:string;duplicate?:boolean;message?:string}>=[];
-    for(const {item,match}of eligible.slice(0,40)){
+    for(const {item,match,kind}of eligible.slice(0,40)){
       guard.signal.throwIfAborted();
       let proposal:Proposal|undefined;
       try{
-        proposal=await this.prepare(conversationId,actorId,{resource:'media',target_id:item.id,operation:'link',value:{batch_id:batchId,product_group_id:match.groupId,product_variant_id:match.variantId,kind:'image'}},randomUUID());
+        proposal=await this.prepare(conversationId,actorId,{resource:'media',target_id:item.id,operation:'link',value:{batch_id:batchId,product_group_id:match.groupId,product_variant_id:match.variantId,kind}},randomUUID());
         const result=await this.executeRequested(proposal.id,actorId,conversationId,{...guard,batchRunId:guard.workflowId});
         results.push({filename:item.original_filename,state:String(result.state??'applied'),duplicate:'duplicate'in result&&result.duplicate===true});
       }catch(error){
@@ -192,13 +198,14 @@ export class NiaActions {
     }
     const completed=results.filter(row=>row.state!=='blocked').length;
     const eligibleIds=new Set(eligible.map(row=>row.item.id));
-    const unresolved=inspected.filter(row=>!eligibleIds.has(row.item.id)),library=await readExistingMediaImages(this.connection.db,unresolved.map(row=>row.item));
-    return {source_permissions:actor.permissions.includes('import.read')?['import.read']:[],checked_sources:['Danh mục và tên biến thể đang dùng',...(actor.permissions.includes('import.read')?['Mã và thương hiệu từ các lô đã áp dụng']:[]),'Nội dung ảnh trùng trong thư viện đã công bố'],batch_id:batchId,batch:{id:batchId,batch_name:batch.batch_name,created_at:batch.created_at,status:batch.status},checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-completed),needs_information:items.length-eligible.length,
-      results:results.filter(row=>row.state==='blocked').slice(0,5),processed_examples:results.filter(row=>row.state!=='blocked').slice(0,3),failed_count:results.filter(row=>row.state==='blocked').length,
+    const restrictedIds=new Set(restricted.map(row=>row.item.id));
+    const unresolved=inspected.filter(row=>!eligibleIds.has(row.item.id)&&!restrictedIds.has(row.item.id)),library=await readExistingMediaImages(this.connection.db,unresolved.map(row=>row.item));
+    return {source_permissions:[...(actor.permissions.includes('import.read')?['import.read']:[]),...['product_group.update','technical_document.create'].filter(code=>actor.permissions.includes(code))],checked_sources:['Danh mục và tên biến thể đang dùng',...(actor.permissions.includes('import.read')?['Mã và thương hiệu từ các lô đã áp dụng']:[]),'Nội dung ảnh trùng trong thư viện đã công bố'],batch_id:batchId,batch:{id:batchId,batch_name:batch.batch_name,created_at:batch.created_at,status:batch.status},checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-completed),needs_information:unresolved.length,blocked_permissions:restricted.length,
+      results:[...results.filter(row=>row.state==='blocked'),...restricted.map(row=>({filename:row.item.original_filename,state:'blocked',message:kindFor(row.item.id)==='document'?'Tài khoản chưa có quyền thêm tài liệu kỹ thuật. Cần người có quyền xử lý tệp này.':'Tài khoản chưa có quyền cập nhật ảnh sản phẩm. Cần người có quyền xử lý tệp này.'}))].slice(0,5),processed_examples:results.filter(row=>row.state!=='blocked').slice(0,3),failed_count:results.filter(row=>row.state==='blocked').length+restricted.length,
       verified_sources:eligible.filter(row=>row.match.source).slice(0,20).map(({item,match})=>({filename:item.original_filename,current_model:match.model_code,source:match.source})),
       library_check:{complete:library.complete,checked:library.checked,unreadable:library.unreadable},
       missing_examples:unresolved.slice(0,20).map(({item,sources,matches,conflicts})=>({item_id:item.id,file_id:item.file_id,filename:item.original_filename,sources:sources.slice(0,2),conflicts:conflicts.slice(0,5),existing_image_matches:library.matches.get(item.id)??[],reason:conflicts.length?'Mã ghi trong tên khớp nguồn nhưng trường model có phần số khác; cần xác nhận đúng mã và thông số trước khi gán.':matches.length>1?'Có nhiều đích cùng khớp; cần xác định đúng sản phẩm.':sources.length?'Có mã trong dữ liệu nhập, nhưng chưa tìm được đúng sản phẩm đang dùng theo cả mã và thương hiệu. Cần xác nhận bản ghi đích hoặc bổ sung sản phẩm từ nguồn này.':'Chưa tìm được mã khớp trong danh mục và dữ liệu nhập được phép đọc; cần mã hãng hoặc tài liệu ghi đúng đích.'})),
-      next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':unresolved.length?'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.':'Đã xử lý hết phần đã kiểm tra. Báo số tệp đã xử lý, tệp trùng và thay đổi chờ duyệt theo kết quả; không hỏi thêm sản phẩm nhận.'};
+      next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':unresolved.length?'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.':restricted.length?'Còn tệp cần người có quyền gán tương ứng xử lý. Không hỏi lại mã của các tệp đã nhận diện được.':'Đã xử lý hết phần đã kiểm tra. Báo số tệp đã xử lý, tệp trùng và thay đổi chờ duyệt theo kết quả; không hỏi thêm sản phẩm nhận.'};
   }
 
   async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal;batchRunId?:string}) {
@@ -371,6 +378,13 @@ export class NiaActions {
       const rows = await trx<Proposal>('nia_action_proposal').where({ conversation_id: conversationId, actor_id: actorId }).whereNot(query=>query.where('status','completed').whereRaw("result->>'batch_run_id' is not null")).orderBy('created_at', 'desc').limit(50);
       const visible=rows.reverse().filter(row=>row.required_permissions.every(code=>actor.permissions.includes(code)));
       return Promise.all(visible.map(async row=>{
+        if(row.spec.resource==='content'){
+          const result=row.result as {change_id?:string}|null;
+          if(result?.change_id){
+            const change=await trx('page_content_change').where({id:result.change_id,page_content_id:row.spec.target_id}).first('status');
+            if(change)return{...row,preview:minimize(row.preview),result:{...result,state:change.status==='approved'?'published':change.status==='rejected'?'rejected':'pending_review',review_status:change.status}};
+          }
+        }
         if(!['variant','product','media'].includes(row.spec.resource))return{...row,preview:minimize(row.preview)};
         const result=row.result as {revision_id?:string;product_group_id?:string}|null;
         const productId=result?.product_group_id||(row.spec.resource==='product'?row.spec.target_id:undefined);

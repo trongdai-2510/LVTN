@@ -5,6 +5,11 @@ import { POSTGRES_INTEGER_MAX } from '../../common/validation/databaseLimits';
 
 import { PAGE_CONTENT_DELETED_SCOPES, PAGE_CONTENT_PUBLISH_STATUSES, PAGE_CONTENT_REVIEW_STATUSES, PAGE_CONTENT_TYPES } from './page-content.types';
 
+export class ReviewPageChangeDto {
+  @IsIn(['approve','reject']) decision!: 'approve'|'reject';
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
+}
+
 export class PageContentListQueryDto {
   @IsOptional()
   @IsString()
