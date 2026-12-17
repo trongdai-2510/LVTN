@@ -51,11 +51,11 @@ export function NiaEvidencePanel({ item, onSelect, canSelect }: { item: NiaEvide
       const productId=item.tool_name==='product_revisions'&&typeof row.product_group_id==='string'&&/^[0-9a-f-]{36}$/i.test(row.product_group_id)?row.product_group_id:null;
       const href = workPath ?? (item.tool_name === 'navigation_find' && typeof row.path === 'string' && /^\/[a-z-]+$/.test(row.path) ? row.path
         : batchId?`/media?batch_id=${batchId}`:item.tool_name==='media_batch'?null:productId&&id?`/product-groups/${productId}?revision=${id}`:id && item.tool_name==='media_batches' ? `/media?batch_id=${id}` : id && directory ? `${directory}/${id}` : null);
-      const resource = directory === '/quotes' ? 'quote' : directory === '/contacts' ? 'contact' : directory === '/product-groups' ? 'product' : directory === '/product-variants' ? 'variant' : null;
+      const resource = directory === '/quotes' ? 'quote' : directory === '/contacts' ? 'contact' : directory === '/product-groups' ? 'product' : directory === '/product-variants' ? 'variant' : directory === '/page-contents' ? 'content' : null;
       return <div key={id ?? index} className={styles.sourceRecord}><div>{href ? <Link href={href}>{label}</Link> : <strong>{label}</strong>}{row.manufacturer_code || row.model_code ? <span>{String(row.manufacturer_code ?? row.model_code)}</span> : null}<span>{row.status || row.review_status ? statusLabel(row.status ?? row.review_status) : ''}</span>{typeof row.blocker_reason==='string'&&<span>{row.blocker_reason}</span>}</div>{onSelect && id && resource && canSelect?.(resource) && <button type="button" aria-label={`Cập nhật ${label}`} onClick={() => onSelect(resource, id, label)}>Cập nhật</button>}</div>;
     })}</div>}
 
-    {rows.length === 0 && (Array.isArray(data) || record(data) && Array.isArray(data.items)) && <p className={styles.meta}>{item.tool_name==='product_search'?'Không tìm thấy sản phẩm phù hợp với lần tìm này.':item.tool_name==='variant_list'?'Không tìm thấy model phù hợp với lần tìm này.':'Không có bản ghi phù hợp.'}</p>}
+    {rows.length === 0 && item.tool_name!=='media_batch' && (Array.isArray(data) || record(data) && Array.isArray(data.items)) && <p className={styles.meta}>{item.tool_name==='product_search'?'Không tìm thấy sản phẩm phù hợp với lần tìm này.':item.tool_name==='variant_list'?'Không tìm thấy model phù hợp với lần tìm này.':'Không có bản ghi phù hợp.'}</p>}
     {rows.length===0&&item.tool_name==='operations_overview'&&<p className={styles.meta}>Không có việc bị chặn hoặc đến hạn trong phạm vi hiện tại.</p>}
   </section>;
 }

@@ -10,13 +10,14 @@ import {workAction,workNextStep} from '@/features/operations/workGuidance';
 import {apiClient} from '@/lib/api-client';
 import {endpoints} from '@/lib/api-endpoints';
 import styles from './nia.module.css';
+import {editableNiaResources} from './niaCapabilities';
 
-export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk}:{context:{resource?:string;id?:string};permissions:string[];onLookup:()=>void;onUpdate:()=>void;onAsk:(question:string)=>void}){
+export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk,onNavigate}:{context:{resource?:string;id?:string};permissions:string[];onLookup:()=>void;onUpdate:()=>void;onAsk:(question:string)=>void;onNavigate?:()=>void}){
   const{data,loading,error}=useWorkOverview();
   const[batch,setBatch]=useState<{id:string;detail:MediaBatchDetail}|null>(null),[batchError,setBatchError]=useState(false);
   const canMedia=['file.read','product_group.read','product_variant.read'].every(code=>permissions.includes(code));
-  const canUpdate=permissions.some(code=>['product_group.update','product_variant.update','contact_note.create','quote_note.create','contact.assign','quote.assign','contact.update_status','quote.update_status'].includes(code));
-  const contextEditable=Boolean(context.id&&(context.resource==='product'?permissions.includes('product_group.update'):context.resource==='variant'?permissions.includes('product_variant.update'):['contact','quote'].includes(context.resource??'')&&[`${context.resource}_note.create`,`${context.resource}.assign`,`${context.resource}.update_status`].some(code=>permissions.includes(code))));
+  const editable=editableNiaResources(permissions),canUpdate=editable.length>0;
+  const contextEditable=Boolean(context.id&&editable.some(resource=>resource===context.resource));
   useEffect(()=>{
     let active=true,generation=0;setBatch(null);setBatchError(false);
     if(context.resource!=='media'||!context.id||!canMedia)return;
@@ -35,8 +36,8 @@ export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk}:{conte
     {context.resource==='media'&&context.id&&canMedia&&<section className={styles.deskContext} aria-label="Lượt ảnh đang mở"><h3>Lượt ảnh đang mở</h3>{currentBatch?<><div className={styles.deskBatchStats}><span><strong>{ready}</strong>Đã nhận ra sản phẩm</span><span><strong>{unresolved.length-ready}</strong>Cần kiểm tra</span></div><Link href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Kiểm tra và gán cả lượt<ArrowRight size={16}/></Link><button type="button" onClick={()=>onAsk('Xem lượt tệp đang mở, chỉ ra các tệp chưa xác định được sản phẩm và việc tôi cần làm tiếp theo.')}>Nhờ NIA xem các tệp còn vướng</button></>:batchError?<p role="alert">Chưa đọc được lượt ảnh. <Link href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Mở lại lượt ảnh</Link></p>:<p role="status">Đang xem lượt ảnh…</p>}</section>}
     <div className={styles.deskActions} aria-label="Chọn việc cùng NIA">
       <button type="button" onClick={onLookup}><Search size={20}/><span><strong>Tìm thông tin</strong><small>Sản phẩm, khách hàng và yêu cầu</small></span><ArrowRight size={16}/></button>
-      {canUpdate&&<button type="button" onClick={onUpdate}><Pencil size={20}/><span><strong>{contextEditable?'Sửa nội dung đang mở':'Chỉnh sửa nội dung'}</strong><small>Sửa sản phẩm, ghi chú hoặc trạng thái yêu cầu</small></span><ArrowRight size={16}/></button>}
-      {canMedia&&<Link href={context.resource==='media'&&context.id?`/media?batch_id=${encodeURIComponent(context.id)}`:'/media'}><FileImage size={20}/><span><strong>Đưa ảnh vào sản phẩm</strong><small>Kéo cả thư mục, kiểm tra rồi gán chung</small></span><ArrowRight size={16}/></Link>}
+      {canUpdate&&<button type="button" onClick={onUpdate}><Pencil size={20}/><span><strong>{contextEditable?'Sửa nội dung đang mở':'Chỉnh sửa nội dung'}</strong><small>Sản phẩm, trang nội dung và yêu cầu</small></span><ArrowRight size={16}/></button>}
+      {canMedia&&<Link onClick={onNavigate} href={context.resource==='media'&&context.id?`/media?batch_id=${encodeURIComponent(context.id)}`:'/media'}><FileImage size={20}/><span><strong>Đưa ảnh vào sản phẩm</strong><small>Kéo cả thư mục, kiểm tra rồi gán chung</small></span><ArrowRight size={16}/></Link>}
     </div>
     <section className={styles.deskWork} aria-label="Công việc cần tiếp tục"><header><h3>Cần tiếp tục</h3><Link href="/work?view=mine">Việc của tôi{data?` · ${data.counts.mine}`:''}<ArrowRight size={14}/></Link></header>
       {loading&&!data&&<p role="status">Đang xem công việc…</p>}{Boolean(error)&&<p role="alert">Chưa tải được công việc. <Link href="/work">Mở danh sách công việc</Link></p>}

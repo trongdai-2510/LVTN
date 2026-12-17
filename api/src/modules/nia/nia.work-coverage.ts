@@ -42,6 +42,18 @@ export function workMissingInformation(sources:Source[]){
   return [...batches.values()].filter(batch=>batch.count>0);
 }
 
+export function mediaCompletedReply(sources:(Source&{evidence_id?:string})[]){
+  const actions=sources.filter(source=>source.tool_name==='media_apply_matches');
+  if(!actions.length||workMissingInformation(sources).length)return null;
+  const latest=new Map<string,Source>();
+  for(const source of actions){const data=object(source.data);if(typeof data.batch_id==='string')latest.set(data.batch_id,source);}
+  if(!latest.size||[...latest.values()].some(source=>Number(object(source.data).remaining_eligible)>0||Number(object(source.data).failed_count)>0))return null;
+  const sum=(key:string)=>actions.reduce((total,source)=>total+(Number(object(source.data)[key])||0),0);
+  const processed=sum('processed_now'),duplicates=sum('duplicates'),pending=sum('pending_review');
+  const answer=[processed?`Đã xử lý ${processed} tệp trong yêu cầu này.`:'Lượt tệp này đã được xử lý xong; không gán thêm tệp mới.',duplicates?`${duplicates} tệp đã có sẵn, không thêm trùng.`:'',pending?`${pending} thay đổi đang chờ duyệt.`:'','Không còn tệp cần bổ sung thông tin trong lượt đã kiểm tra.'].filter(Boolean).join('\n');
+  return {answer,source_ids:[...new Set(actions.flatMap(source=>source.evidence_id?[source.evidence_id]:[]))].slice(-24)};
+}
+
 export function mediaMissingReply(sources:(Source&{evidence_id?:string})[]){
   const latest=new Map<string,Source&{evidence_id?:string}>();
   for(const source of sources){const data=object(source.data);if(source.tool_name==='media_apply_matches'&&typeof data.batch_id==='string')latest.set(data.batch_id,source);}

@@ -4,15 +4,17 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { ApiClientError, apiClient } from '@/lib/api-client';
-import type { NiaDetail, NiaTool,NiaContext,NiaWorkContext,NiaWorkRequest,NiaMediaReply } from './nia.types';
+import type { NiaDetail,NiaContext,NiaWorkContext,NiaWorkRequest,NiaMediaReply } from './nia.types';
 import { NiaWorkdesk } from './NiaWorkdesk';
 import { NiaConversation } from './NiaConversation';
 import { NiaCurrentActivity } from './NiaCurrentActivity';
 import {mediaWorkStates,mediaQuestionFiles} from './NiaMediaWorkState';
 import {questionLabel} from './niaPresentation';
 import { NiaTaskPanel, type NiaActionTarget } from './NiaTaskPanel';
+import {editableNiaResources} from './niaCapabilities';
 import { Modal } from '@/components/ui/Modal';
 import styles from './nia.module.css';
+import {MEDIA_BATCH_UPDATED_EVENT} from '@/features/mediaAssistant/mediaAssistantTypes';
 import { AssistantMascot } from '@/features/mediaAssistant/AssistantMascot';
 import { niaErrorText as errorText } from './niaErrors';
 import { canReadOperationsSource, sourceLabels } from '@/features/operations/operations.types';
@@ -35,7 +37,6 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const [conversations, setConversations] = useState<{ id: string; title: string }[]>([]);
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState<NiaDetail | null>(null);
-  const [tools, setTools] = useState<NiaTool[]>([]);
   const [health, setHealth] = useState<{ provider: string; live_requests_enabled: boolean; configured?: boolean } | null>(null);
   const [question, setQuestion] = useState('');
   const [error, setError] = useState('');
@@ -49,7 +50,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [task, setTask] = useState<'lookup' | 'update' | null>(null);
-  const [actionTarget, setActionTarget] = useState<NiaActionTarget | null>(() => context.id && context.resource ? { resource: context.resource, record: { id: context.id, label: 'Nội dung đang mở' } } : null);
+  const [actionTarget, setActionTarget] = useState<NiaActionTarget | null>(null);
   const [submittedQuestion, setSubmittedQuestion] = useState<string | null>(null);
   const [submittedWork,setSubmittedWork]=useState<NiaWorkContext|null>(null);
   const [composerOpen,setComposerOpen]=useState(false);
@@ -60,10 +61,24 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const latestFlow=detail?.workflows.at(-1);
   const readableLatest=latestFlow?.evidence.every(source=>source.required_permissions.every(code=>auth.permissions.includes(code)));
   const awaitingInput=Boolean(latestFlow?.result&&readableLatest&&!latestFlow.needs_refresh&&!['running','cancelled','failed'].includes(latestFlow.status)&&mediaWorkStates(latestFlow.evidence).some(state=>mediaQuestionFiles(state).length>0&&!(Number(state.analysis.remaining_eligible)>0)));
+  const refreshedMedia=useRef(new Set<string>());
   useEffect(()=>setComposerOpen(false),[latestFlow?.id]);
+  useEffect(()=>{
+    if(!latestFlow||['running','paused'].includes(latestFlow.status))return;
+    const key=`${latestFlow.id}:${latestFlow.steps.length}`;
+    if(refreshedMedia.current.has(key))return;
+    const batches=latestFlow.evidence.filter(source=>['media_apply_matches','action_apply'].includes(source.tool_name)&&source.required_permissions.every(code=>auth.permissions.includes(code))).flatMap(source=>{
+      const data=source.data as {batch_id?:unknown}|null;
+      return typeof data?.batch_id==='string'?[data.batch_id]:[];
+    });
+    if(!batches.length)return;
+    refreshedMedia.current.add(key);
+    for(const id of new Set(batches))window.dispatchEvent(new CustomEvent(MEDIA_BATCH_UPDATED_EVENT,{detail:id}));
+  },[latestFlow,auth.permissions]);
+
   const messageRetry = useRef<{ signature: string; key: string } | null>(null);
+  const requestContext=useRef<NiaContext|null>(null);
   const handledWorkRequest=useRef('');
-  const proposalRetry = useRef<{ signature: string; key: string } | null>(null);
   const drafts = useRef<Record<string, string>>({});
   const draftOwner = useRef('');
   const composerMenu = useRef<HTMLDetailsElement>(null);
@@ -131,10 +146,10 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     if (!visible) return;
     let active = true;
     setLoading(true);
-    Promise.all([apiClient.get<{ items: { id: string; title: string }[] }>(`${root}/conversations`), apiClient.get<{ items: NiaTool[] }>(`${root}/tools`), apiClient.get<{ provider: string; live_requests_enabled: boolean; configured?: boolean }>(`${root}/health`)])
-      .then(([history, catalog, status]) => {
+    Promise.all([apiClient.get<{ items: { id: string; title: string }[] }>(`${root}/conversations`), apiClient.get<{ provider: string; live_requests_enabled: boolean; configured?: boolean }>(`${root}/health`)])
+      .then(([history, status]) => {
         if (!active) return;
-        setConversations(history.items); setTools(catalog.items); setHealth(status);
+        setConversations(history.items); setHealth(status);
         const previous = sessionStorage.getItem(storageKey);
         if (previous && history.items.some((item) => item.id === previous)) setSelected(previous);
       }).catch((cause) => { if (active) setError(errorText(cause)); }).finally(() => { if (active) setLoading(false); });
@@ -204,7 +219,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     event.preventDefault();
     await sendQuestion(question);
   }
-  async function sendQuestion(submitted: string, clearDraft = true, messageContext = detail?.workflows.at(-1)?.context??context,profile='extended',workTitle?:string,restoreToComposer=true,mediaReply?:NiaMediaReply) {
+  async function sendQuestion(submitted: string, clearDraft = true, messageContext:NiaContext = requestContext.current??{...(context.id?context:detail?.workflows.at(-1)?.context??context),read_only:false},profile='extended',workTitle?:string,restoreToComposer=true,mediaReply?:NiaMediaReply) {
     if (!submitted.trim() || busy || activeWorkflow || loading || performing.current) return false;
     setDeskOpen(false);
     followLatest.current = true;
@@ -221,6 +236,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       // The accepted message is already in history, including failed runs.
       // Keep retries on that message instead of copying it into the composer.
       restoreDraft = false;
+      requestContext.current=null;
       // A terminal failure can be retried as new work. Unknown HTTP outcomes keep
       // the same key so a lost response cannot duplicate a committed workflow.
       if (response.status !== 'running') messageRetry.current = null;
@@ -236,19 +252,19 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     return accepted;
   }
   useEffect(()=>{if(!request||request.key===handledWorkRequest.current||!visible||loading||busy||activeWorkflow||!allowed)return;handledWorkRequest.current=request.key;onRequestHandled?.();void sendQuestion(request.question,false,request.context,'extended',request.work.title);},[request,visible,loading,busy,activeWorkflow,allowed]);
-  function startNew() { setDeskOpen(false);if (selected) drafts.current[selected] = question; setSelected(''); setDetail(null); setQuestion(''); setError(''); setNotice(''); messageRetry.current = null; proposalRetry.current = null; sessionStorage.removeItem(storageKey); questionInput.current?.focus(); }
+  function startNew() { setDeskOpen(false);if (selected) drafts.current[selected] = question; setSelected(''); setDetail(null); setQuestion(''); setError(''); setNotice(''); messageRetry.current = null; requestContext.current=null;sessionStorage.removeItem(storageKey); questionInput.current?.focus(); }
   function selectConversation(id: string) {
     setDeskOpen(false);
     if (id !== selected) {
       drafts.current[selected] = question;
       setQuestion(drafts.current[id] ?? ''); setSelected(id); setError(''); setNotice('');
-      messageRetry.current = null; proposalRetry.current = null;
+      messageRetry.current = null;requestContext.current=null;
     }
     setHistoryOpen(false);
   }
   const canUseMedia = ['file.read', 'product_group.read', 'product_variant.read'].every(code => auth.permissions.includes(code));
   const expandedHref = context.resource === 'media' && context.id ? `/nia?media_batch_id=${encodeURIComponent(context.id)}` : context.resource ? `/nia?context_resource=${encodeURIComponent(context.resource)}${context.id?`&context_id=${encodeURIComponent(context.id)}`:''}` : '/nia';
-  const canUpdate = auth.permissions.some((code) => ['product_group.update', 'product_variant.update', 'contact_note.create', 'quote_note.create', 'contact.assign', 'quote.assign', 'contact.update_status', 'quote.update_status'].includes(code));
+  const canUpdate = editableNiaResources(auth.permissions).length>0;
   const hasContent = Boolean(detail?.workflows.length || detail?.proposals.length);
   const historyContent = <>
     <button type="button" className={styles.newChat} disabled={busy || loading} onClick={() => { startNew(); setHistoryOpen(false); }}><Plus size={17} />Cuộc trò chuyện mới</button>
@@ -259,20 +275,21 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     </nav>
   </>;
   function closeTask(){if(!taskTrigger.current?.getClientRects().length)focusOnOpen.current=true;if(task==='update')setActionTarget(null);setTask(null);}
-  function openTask(mode: 'lookup' | 'update', fromComposer = false) {
+  function openTask(mode: 'lookup' | 'update', fromComposer = false,target?:NiaActionTarget) {
     taskTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     if (fromComposer && composerMenu.current) { composerMenu.current.open = false; composerMenu.current.querySelector('summary')?.focus(); }
+    setActionTarget(target??(context.id&&context.resource?{resource:context.resource,record:{id:context.id,label:'Nội dung đang mở'}}:null));
     setDeskOpen(false);setError(''); setTask(mode);
   }
 
   if (!allowed) return <p role="alert">Bạn chưa được cấp quyền sử dụng trợ lý.</p>;
   return <section className={`${styles.workspace} ${compact ? styles.compact : ''}`} aria-label="Không gian NIA" data-desk={deskOpen}>
     {!compact&&<nav className={styles.mobileDeskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>setDeskOpen(false)}>Trao đổi</button></nav>}
-    {!compact&&<aside className={styles.deskRail}><NiaWorkdesk context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/></aside>}
+    {!compact&&<aside className={styles.deskRail}><NiaWorkdesk onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/></aside>}
     <div className={styles.chatMain}>
       <header className={styles.header}>
         <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{!health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
-        <div className={styles.headerActions}><button type="button" className={styles.historyTrigger} aria-label="Mở lịch sử trò chuyện" onClick={() => setHistoryOpen(true)}><History size={18} /><span>Lịch sử</span></button><button type="button" aria-label="Tạo mới" disabled={busy || loading} onClick={startNew}><Plus size={18} /><span>Tạo mới</span></button>{compact && <><Link href={expandedHref} aria-label="Mở NIA toàn màn hình" title="Mở rộng cuộc trò chuyện"><ArrowUpRight size={18}/></Link><button type="button" onClick={onClose} aria-label="Đóng NIA"><X size={18}/></button></>}</div>
+        <div className={styles.headerActions}><button type="button" className={styles.historyTrigger} aria-label="Mở lịch sử trò chuyện" onClick={() => setHistoryOpen(true)}><History size={18} /><span>Lịch sử</span></button><button type="button" aria-label="Tạo mới" disabled={busy || loading} onClick={startNew}><Plus size={18} /><span>Tạo mới</span></button>{compact && <><Link onClick={onClose} href={expandedHref} aria-label="Mở NIA toàn màn hình" title="Mở rộng cuộc trò chuyện"><ArrowUpRight size={18}/></Link><button type="button" onClick={onClose} aria-label="Đóng NIA"><X size={18}/></button></>}</div>
       </header>
       {compact&&<nav className={styles.deskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>{focusOnOpen.current=true;setDeskOpen(false);}}>Trao đổi</button></nav>}
       {activeWork&&<section className={styles.workContext} aria-label="Công việc NIA đang hỗ trợ"><div><span>{sourceLabels[activeWork.source_module]} · {activeWorkflow?'NIA đang hỗ trợ':'Công việc trong cuộc trao đổi'}</span><strong>{activeWork.title}</strong></div><Link href={activeWork.route}>{activeWork.source_module==='media'?'Xem tệp':'Mở công việc'}<ArrowUpRight size={16}/></Link></section>}
@@ -282,9 +299,9 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       {!compact && selected && <div className={styles.conversationTitle}>{detail?.conversation.title ?? conversations.find((item) => item.id === selected)?.title}</div>}
       <div ref={timeline} className={styles.timeline} onScroll={event => { const container=event.currentTarget,away=container.scrollHeight-container.clientHeight-container.scrollTop>80;followLatest.current=!away||Math.abs(container.scrollTop-latestPosition(container))<24;setScrollAway(away&&!currentStepVisible(container)); }} aria-label="Lịch sử công việc" aria-busy={busy || loading} tabIndex={0}><div className={styles.timelineInner}>
         {loading && <div className={styles.loading} role="status"><span /><span /><span /><span className="sr-only">Đang tải cuộc trò chuyện…</span></div>}
-        {compact&&deskOpen?<NiaWorkdesk context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/>:<>
+        {compact&&deskOpen?<NiaWorkdesk onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/>:<>
         {!hasContent&&!loading&&!sending&&<div className={styles.conversationEmpty}><AssistantMascot state="idle" size={56} label="Robot Songbot, trợ lý NIA"/><h2>Trao đổi về việc cần làm</h2><p>{context.id?'NIA sẽ dùng nội dung đang mở khi bạn gửi yêu cầu.':'Mô tả việc bạn muốn làm hoặc chọn một thao tác cùng NIA.'}</p></div>}
-        {detail && <NiaConversation detail={detail} permissions={auth.permissions} busy={busy||activeWorkflow||sending} perform={perform} refresh={refresh} onNotice={setNotice} onRetry={(text, source) => void sendQuestion(text, false, source ?? context)} onReply={(text,source,reply)=>sendQuestion(text,false,source??context,'extended',undefined,false,reply)} onSelect={(resource, id, label) => { setActionTarget({ resource, record: { id, label } }); openTask('update'); }} />}
+        {detail && <NiaConversation detail={detail} permissions={auth.permissions} busy={busy||activeWorkflow||sending} perform={perform} refresh={refresh} onNotice={setNotice} onRetry={(text, source) => void sendQuestion(text, false, source ?? context)} onReply={(text,source,reply)=>sendQuestion(text,false,source??context,'extended',undefined,false,reply)} onSelect={(resource, id, label) => openTask('update',false,{resource,record:{id,label}})} />}
         {sending && detail?.workflows.at(-1)?.question !== submittedQuestion && <div className={styles.userMessage}><p>{questionLabel(submittedQuestion!)}</p></div>}
         {sending && <div className={styles.processing} role="status"><AssistantMascot state="thinking" size={36} paused /><span>NIA đang xử lý…</span></div>}
       </>}
@@ -303,7 +320,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
             <div className={styles.composerTools}><details ref={composerMenu} className={styles.composerMenu} onKeyDown={(event) => { if (event.key === 'Escape' && composerMenu.current?.open) { event.preventDefault(); event.stopPropagation(); composerMenu.current.open = false; composerMenu.current.querySelector('summary')?.focus(); } }}>
               <summary title="Tra cứu và cập nhật dữ liệu" role="button" aria-label="Thêm thao tác" aria-disabled={busy || loading} onClick={(event) => { if (busy || loading) event.preventDefault(); }}><Plus size={18}/><span>Công cụ</span></summary>
               <div className={styles.actionMenu}><button type="button" disabled={busy} onClick={()=>void perform(async()=>{const data=await apiClient.get<{items:typeof memories}>('/song-thanh/nia/memories');setMemories(data.items);setMemoryOpen(true);})}>Ghi nhớ của tôi</button><button type="button" disabled={busy || loading} onClick={() => openTask('lookup', true)}><Search size={17}/><span>Tra cứu</span></button>{canUpdate&&<button type="button" disabled={busy || loading} onClick={() => openTask('update', true)}><Pencil size={17}/><span>Cập nhật</span></button>}{auth.permissions.includes('file.read')&&<Link href="/files"><FileText size={17}/><span>Thư viện tệp</span></Link>}</div>
-            </details>{canUseMedia && <Link className={styles.mediaLink} href="/media" aria-label="Xử lý ảnh và PDF"><FileImage size={18}/><span>Ảnh/PDF</span></Link>}</div>
+            </details>{canUseMedia && <Link onClick={compact?onClose:undefined} className={styles.mediaLink} href="/media" aria-label="Xử lý ảnh và PDF"><FileImage size={18}/><span>Ảnh/PDF</span></Link>}</div>
             {sending||activeWorkflow?<span className={styles.meta}>Đang xử lý…</span>:<button type="submit" className={styles.sendButton} disabled={busy || loading || !question.trim()} aria-label="Gửi NIA"><ArrowUp size={20} /><span>Gửi</span></button>}
           </div>
         </form>}
@@ -312,14 +329,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     </div>
     <Modal open={memoryOpen} title="Ghi nhớ của tôi" onClose={()=>setMemoryOpen(false)}><div className={styles.taskForm}>{memories.length?memories.map(item=><article key={item.id}><strong>{item.title}</strong><p>{item.body}</p><p className={styles.meta}>Hết hạn {new Date(item.expires_at).toLocaleDateString('vi-VN')}</p><button type="button" disabled={busy} onClick={()=>void perform(async()=>{await apiClient.post(`${root}/memories/${item.id}/revoke`,{version:item.version});setMemories(items=>items.filter(row=>row.id!==item.id));})}>Thu hồi ghi nhớ</button></article>):<p>Chưa có ghi nhớ còn hiệu lực trong quyền hiện tại.</p>}</div></Modal>
     <Modal open={historyOpen} title="Lịch sử trò chuyện" onClose={() => setHistoryOpen(false)} panelClassName="max-w-md" bodyClassName={styles.historyModal}>{historyContent}</Modal>
-    <NiaTaskPanel mode={task} onClose={closeTask} tools={tools} permissions={auth.permissions} busy={busy} error={error} target={actionTarget}
-      onRead={(name, args, title) => perform(async () => { const id = await ensureConversation(title); await apiClient.post(`${root}/conversations/${id}/tools`, { name, arguments: args }); await refresh(id); })}
-      onPrepare={(spec, title) => perform(async () => {
-        const id = await ensureConversation(title);
-        const signature = JSON.stringify({ id, spec });
-        if (proposalRetry.current?.signature !== signature) proposalRetry.current = { signature, key: crypto.randomUUID() };
-        await apiClient.post(`${root}/conversations/${id}/proposals`, { ...spec, request_key: proposalRetry.current.key });
-        await refresh(id); proposalRetry.current = null;
-      })} />
+    {task&&<NiaTaskPanel mode={task} onClose={closeTask} permissions={auth.permissions} busy={busy||activeWorkflow||loading} error={error} target={actionTarget}
+      onAsk={(text,source)=>{if(busy||activeWorkflow||loading||performing.current)return Promise.resolve(false);requestContext.current=source;closeTask();return sendQuestion(text,false,source,'extended');}}/>}
   </section>;
 }

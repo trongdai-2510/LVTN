@@ -9,7 +9,7 @@ import { discoverTool, domainForTool, parsePlan, planTool, taskLimits, toolDomai
 import type { AiCall, AiResponse } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
 import {workSources} from '../operations/operationsRules';
-import {isWholeWorkRequest,workCoverageGaps,workMissingInformation,mediaMissingReply} from './nia.work-coverage';
+import {isWholeWorkRequest,workCoverageGaps,workMissingInformation,mediaMissingReply,mediaCompletedReply} from './nia.work-coverage';
 import {bindMediaReply,type MediaReply,type SavedMediaReply} from './nia.media-reply';
 
 export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];details?:string;follow_up?:{item_id:string;question:string} }
@@ -134,16 +134,17 @@ export class NiaService implements OnModuleDestroy {
         return {workflow_id:replay.id,replayed:true,status:replay.status};
       }
     }
-    if (!context || Object.keys(context).some(key => !['resource','id','work_source','work_id'].includes(key))) throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
+    if (!context || Object.keys(context).some(key => !['resource','id','work_source','work_id','read_only'].includes(key))||context.read_only!=null&&typeof context.read_only!=='boolean') throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
+    if(context.read_only===true&&mediaReply)throw aiError('NIA_READ_ONLY','Yêu cầu tra cứu không được gán hoặc cập nhật tệp.',400);
     if(context.work_source!=null||context.work_id!=null){
       if(!workSources.includes(context.work_source as typeof workSources[number]))throw aiError('VALIDATION_ERROR','Nguồn công việc chưa hợp lệ.',400);
       const workId=uuid(context.work_id),source=await this.tools.execute('operations_work_detail',{id:workId,q:context.work_source},actorId,id);
       const work=source.data as {product_group_id?:string};
       const mapping:Record<string,string>={contact:'contact',quote:'quote',media:'media',import:'import',product_revision:'product',page_content:'content',project:'project',service:'service'};
-      context={resource:mapping[String(context.work_source)],id:work.product_group_id??workId,work_source:context.work_source,work_id:workId};
+      context={resource:mapping[String(context.work_source)],id:work.product_group_id??workId,work_source:context.work_source,work_id:workId,...(context.read_only===true?{read_only:true}:{})};
     }
     if (context.id != null) context = { ...context, id: uuid(context.id) };
-    if (context.resource != null && !['product','variant','quote','contact','customer','import','file','content','media','operations','dashboard','project','service'].includes(String(context.resource))) throw aiError('VALIDATION_ERROR','Nguồn ngữ cảnh không hợp lệ.',400);
+    if (context.resource != null && !['product','variant','quote','contact','customer','import','file','content','media','operations','dashboard','project','service','audit'].includes(String(context.resource))) throw aiError('VALIDATION_ERROR','Nguồn ngữ cảnh không hợp lệ.',400);
     const workflow = await this.connection.db.transaction(async trx => {
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))',[`nia-message:${actorId}`]);
       const replay = await trx<Workflow>('nia_workflow').where({conversation_id:id,request_key:requestKey}).first();
@@ -319,7 +320,7 @@ export class NiaService implements OnModuleDestroy {
           await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result,error_code:null,usage,finished_at:this.connection.db.fn.now()});
           return {workflow_id:flow.id,status,replayed:false};
         }
-        const fullCatalog = this.tools.catalog(actor);
+        const fullCatalog = this.tools.catalog(actor).filter(tool=>flow.context.read_only!==true||tool.effect==='read');
         const catalog = replyOnly?[]:[...fullCatalog.filter(tool=>domains.has(domainForTool(tool.name)) || ['navigation_find','permission_explain','prepare_action','action_apply'].includes(tool.name)),discoverTool,planTool];
         if (!pending.length) {
           if (JSON.stringify(input).length > 100000) throw aiError('NIA_CONTEXT_LIMIT','Nguồn dữ liệu quá lớn cho một nhiệm vụ. Hãy tách phần còn lại thành yêu cầu mới.');
@@ -394,6 +395,8 @@ export class NiaService implements OnModuleDestroy {
               result.answer=mediaReply?.answer??`Còn ${missing.reduce((sum,item)=>sum+item.count,0)} tệp chưa hoàn tất.\nĐể xử lý tệp ${example}, bạn cho biết mã trên tem hoặc chọn sản phẩm nhận.`;
               if(mediaReply)result.source_ids=mediaReply.source_ids;
             }
+            const mediaCompleted=flow.context.resource==='media'?mediaCompletedReply(evidence):null;
+            if(mediaCompleted&&!result.follow_up){Object.assign(result,mediaCompleted,{kind:'source'});delete result.details;}
             const status=proposalPending?'awaiting_confirmation':result.kind==='insufficient'||recoverableErrors||plan?.steps.some(step=>step.status!=='completed')?'partial':'completed';
             await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result:{...result,answer:String(minimize(result.answer,0,true,12000))},usage,finished_at:this.connection.db.fn.now()});
             return {workflow_id:flow.id,status,replayed:false};
@@ -420,6 +423,7 @@ export class NiaService implements OnModuleDestroy {
           else {
             if (++calls > initialCalls+limits.tools) throw aiError('NIA_TOOL_LIMIT','Lượt xử lý đã đạt hạn mức công cụ.');
             if (!catalog.some(tool=>tool.name===call.name)) {
+              if(flow.context.read_only===true&&(this.tools.isPreparation(call.name)||isProposalTool(call.name)))throw aiError('NIA_READ_ONLY','Yêu cầu tra cứu không được thay đổi dữ liệu. Chọn Chỉnh sửa nội dung để giao việc cập nhật.',400);
               if (!fullCatalog.some(tool=>tool.name===call.name) && !controls.has(call.name)) throw aiError('AUTH_FORBIDDEN','Công cụ không nằm trong quyền hiệu lực.',403);
               throw aiError('NIA_TOOL_UNKNOWN','Cần mở nhóm công cụ trước khi dùng.',400);
             }

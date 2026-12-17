@@ -3,6 +3,7 @@ import { ApiClientError } from '@/lib/api-client';
 export function niaErrorText(error: unknown) {
   if (!(error instanceof ApiClientError)) return 'Chưa thể hoàn tất thao tác. Hãy thử lại.';
   const messages: Record<string,string> = {
+    NIA_READ_ONLY:'Mục Tìm thông tin chỉ tra cứu dữ liệu. Chọn Chỉnh sửa nội dung nếu bạn muốn NIA cập nhật.',
     NIA_MEDIA_REPLY_STALE:'Câu hỏi hoặc tệp đã thay đổi. Mở lại cuộc trao đổi để NIA lấy tiến độ mới; câu trả lời bạn nhập vẫn được giữ.',
     NIA_MEDIA_MODEL_REQUIRED:'Sản phẩm có nhiều model. Chọn đúng model nhận ảnh để NIA xử lý tiếp.',
     NIA_UNVERIFIED_SOURCE:'NIA chưa kiểm chứng được nguồn của câu trả lời. Các bước đã lưu vẫn được giữ lại; hãy kiểm tra lại kết quả trong cuộc trao đổi.',

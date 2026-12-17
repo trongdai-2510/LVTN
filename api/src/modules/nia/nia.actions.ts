@@ -121,12 +121,13 @@ export class NiaActions {
       const current=await trx('page_content').where({id}).whereNull('deleted_at').forUpdate().first();
       if(!current)throw aiError('NOT_FOUND','Không tìm thấy trang đang hoạt động.',404);
       const privileged=hasPrivilegedWorkflowAuthority(actor);
-      if(current.publish_status==='published'&&(!privileged||!args.publish))throw aiError('NIA_ACTION_INVALID','Trang đang hiển thị. Cần người có quyền xuất bản kiểm tra và lưu thay đổi.',409);
+      if(current.publish_status==='published'&&!privileged)throw aiError('NIA_ACTION_INVALID','Trang đang hiển thị. Cần người có quyền xuất bản kiểm tra và lưu thay đổi.',409);
       const connection={db:trx}as unknown as KnexService;
       const service=new PageContentService(new PageContentRepository(connection),new LogicUserReferenceRepository(connection));
       const changes=Object.fromEntries([...Object.keys(fields),...imageFields].filter(name=>args[name]!==null).map(name=>[name,args[name]]));
-      const review_status=args.publish?(privileged?'approved':'pending_review'):'draft';
-      const publish_status=args.publish&&privileged?'published':'unpublished';
+      const keepPublished=current.publish_status==='published'&&privileged;
+      const review_status=keepPublished?'approved':args.publish?(privileged?'approved':'pending_review'):'draft';
+      const publish_status=(args.publish||keepPublished)&&privileged?'published':'unpublished';
       const saved=(await service.updatePageContent(id,{...changes,expected_updated_at:args.expected_updated_at as string,review_status,publish_status},actor)).page_content;
       const state=saved.publish_status==='published'?'published':saved.review_status==='pending_review'?'pending_review':'draft';
       const changed_fields=Object.keys(changes).filter(name=>current[name]!==saved[name as keyof typeof saved]);
@@ -197,7 +198,7 @@ export class NiaActions {
       verified_sources:eligible.filter(row=>row.match.source).slice(0,20).map(({item,match})=>({filename:item.original_filename,current_model:match.model_code,source:match.source})),
       library_check:{complete:library.complete,checked:library.checked,unreadable:library.unreadable},
       missing_examples:unresolved.slice(0,20).map(({item,sources,matches,conflicts})=>({item_id:item.id,file_id:item.file_id,filename:item.original_filename,sources:sources.slice(0,2),conflicts:conflicts.slice(0,5),existing_image_matches:library.matches.get(item.id)??[],reason:conflicts.length?'Mã ghi trong tên khớp nguồn nhưng trường model có phần số khác; cần xác nhận đúng mã và thông số trước khi gán.':matches.length>1?'Có nhiều đích cùng khớp; cần xác định đúng sản phẩm.':sources.length?'Có mã trong dữ liệu nhập, nhưng chưa tìm được đúng sản phẩm đang dùng theo cả mã và thương hiệu. Cần xác nhận bản ghi đích hoặc bổ sung sản phẩm từ nguồn này.':'Chưa tìm được mã khớp trong danh mục và dữ liệu nhập được phép đọc; cần mã hãng hoặc tài liệu ghi đúng đích.'})),
-      next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.'};
+      next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':unresolved.length?'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.':'Đã xử lý hết phần đã kiểm tra. Báo số tệp đã xử lý, tệp trùng và thay đổi chờ duyệt theo kết quả; không hỏi thêm sản phẩm nhận.'};
   }
 
   async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal;batchRunId?:string}) {
