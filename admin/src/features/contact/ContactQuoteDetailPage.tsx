@@ -476,7 +476,7 @@ export function ContactQuoteDetailPage({
             </div>
 
             {/* Người phụ trách */}
-            <div id="assign-request" className="border-t border-border p-4">
+            <div id="assign-request" className="scroll-mt-24 border-t border-border p-4">
               <p className="mb-2 text-sm font-semibold text-text">Người phụ trách</p>
               {canAssign && !isArchived && ['new','in_progress'].includes(currentStatus) && (!careStage || ['open','consulting','quoted'].includes(careStage)) && assigneeOptions.length > 0 ? (
                 <Select

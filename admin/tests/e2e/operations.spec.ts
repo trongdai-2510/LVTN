@@ -31,11 +31,21 @@ test('B7 SLA starts disabled, requires the company calendar and confirmation to 
   await expect(page.getByLabel('Bật quy tắc sau khi lưu bản nháp',{exact:true})).toBeDisabled();
   await page.getByLabel('Thời lượng (phút làm việc)',{exact:true}).fill('525600');
   await page.getByLabel('Chu kỳ nhắc (phút, tối thiểu 10)',{exact:true}).fill('60');
-  await page.getByLabel('Thứ hai',{exact:true}).check();await page.getByLabel('Thứ ba',{exact:true}).check();await page.getByLabel('Thứ tư',{exact:true}).check();await page.getByLabel('Thứ năm',{exact:true}).check();await page.getByLabel('Thứ sáu',{exact:true}).check();
+  await page.getByRole('button',{name:'Chọn thứ hai đến thứ sáu'}).click();
+  await expect(page.getByLabel('Thứ hai',{exact:true})).toBeChecked();
+  await expect(page.getByLabel('Chủ nhật',{exact:true})).not.toBeChecked();
+  await page.getByRole('button',{name:'Thêm ngày nghỉ'}).click();
+  await page.getByLabel('Ngày nghỉ 1',{exact:true}).fill('2030-01-01');
+  await page.getByRole('button',{name:'Bỏ ngày nghỉ 1'}).click();
+  await expect(page.getByLabel('Ngày nghỉ 1',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Thêm ngày nghỉ'}).click();
+  await page.getByLabel('Ngày nghỉ 1',{exact:true}).fill('2030-01-01');
   await page.getByLabel('Ca 1 bắt đầu',{exact:true}).fill('08:00');await page.getByLabel('Ca 1 kết thúc',{exact:true}).fill('17:00');
   await page.getByRole('button',{name:'Lưu bản nháp đang tắt',exact:true}).click();await expect(page.getByText('Đã lưu quy tắc đang tắt. Chưa phát sinh SLA hay thông báo từ quy tắc này.',{exact:true})).toBeVisible();
   const getRule=async()=>((await (await request.get(`${api}/song-thanh/operations/rules`,{headers})).json()).data.sla_rules as Array<{id:string;name:string;enabled:boolean;version:number;config:Record<string,unknown>}>).find(row=>row.name===name)!;
   let rule=await getRule();expect(rule.enabled).toBe(false);
+  await expect(page.getByLabel('Ngày nghỉ 1',{exact:true})).toHaveValue('2030-01-01');
+  expect(rule.config.calendar).toMatchObject({holidays:['2030-01-01'],weekdays:[1,2,3,4,5]});
   try{
     await page.getByLabel('Bật quy tắc sau khi lưu bản nháp',{exact:true}).check();await expect(page.getByRole('button',{name:'Lưu thay đổi quy tắc',exact:true})).toBeDisabled();
     await page.getByLabel('Tôi xác nhận lịch, thời lượng và trách nhiệm người nhận đã được thống nhất.',{exact:true}).check();

@@ -54,6 +54,9 @@ test('confirmed human interaction survives refresh, cannot duplicate and never c
   await page.addInitScript(value => sessionStorage.setItem('song-thanh-admin-auth', JSON.stringify({accessToken:value.access_token,refreshToken:value.refresh_token,user:value.user,roles:value.roles,permissions:value.permissions})),auth);
   await page.goto(`/admin/contacts/${id}`);
   await page.getByText('Ghi nhận tương tác đã thực hiện', {exact:true}).click();
+  const disclosure = page.getByRole('button', {name: 'Ghi nhận tương tác đã thực hiện', exact:true});
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByLabel('Thời điểm thực hiện (giờ địa phương của thiết bị)')).not.toHaveValue('');
   await page.getByLabel('Kênh tương tác',{exact:true}).selectOption('phone');
   await page.getByLabel('Kết quả tương tác',{exact:true}).selectOption('waiting_customer');
   const instant = new Date(Date.now()-60000);
@@ -63,6 +66,10 @@ test('confirmed human interaction survives refresh, cannot duplicate and never c
   await page.getByLabel('Tóm tắt trao đổi',{exact:true}).fill(summary);
   await page.getByLabel('Thông tin cần bổ sung',{exact:true}).fill('Công suất thực tế của tải');
   await page.getByLabel('Bước tiếp theo',{exact:true}).fill('Khách gửi thông số tải');
+  await disclosure.click();
+  await expect(page.getByLabel('Tóm tắt trao đổi')).toBeHidden();
+  await disclosure.click();
+  await expect(page.getByLabel('Tóm tắt trao đổi')).toHaveValue(summary);
   await expect(page.getByRole('button',{name:'Lưu tương tác',exact:true})).toBeDisabled();
   await page.getByLabel('Tôi xác nhận tương tác này đã thực sự diễn ra và thông tin trên là đúng.').check();
   const submitted = page.waitForRequest(r => r.method()==='POST' && r.url().endsWith(`/request-work/contact/${id}/interactions`));

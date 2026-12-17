@@ -1,4 +1,5 @@
 'use client';
+import { CollapsibleSection } from '@/components/ui/CollapsibleSection';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
@@ -277,8 +278,7 @@ export function FollowupQueue({
           </div>
         )}
         {data.results.length > 0 && (
-          <details>
-            <summary>Kết quả nhân viên và hoa hồng</summary>
+          <CollapsibleSection compact title="Kết quả nhân viên và hoa hồng" className="border-t border-border pt-2">
             <div className={styles.table}>
               <table>
                 <thead>
@@ -315,7 +315,7 @@ export function FollowupQueue({
               Tính trên hồ sơ đang hoạt động. Chưa chi bao gồm đơn đang cần gọi lại. Chỉ ghi phiếu chi sau khi
               xử lý xong.
             </small>
-          </details>
+          </CollapsibleSection>
         )}
       </div>
     </section>

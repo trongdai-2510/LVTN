@@ -152,11 +152,13 @@ test('sales aftercare keeps the paid commission, private evaluations and monthly
   await sales.locator('a[href$="/contacts/' + id + '"]').click({ timeout: 20000 });
   await panel.getByRole('button', { name: 'Chăm sóc sau bán', exact: true }).click();
   await panel.getByLabel('Loại hỗ trợ').selectOption('Bảo hành');
-  const tomorrow = new Date(Date.now() + 31 * 3600000).toISOString().slice(0, 10);
-  await panel.getByLabel('Ngày giờ hẹn').fill(tomorrow + 'T09:00');
+  await panel.getByRole('button', { name: '9 giờ sáng mai' }).click();
+  await expect(panel.getByLabel('Ngày giờ hẹn')).toHaveValue(/T09:00$/);
   await panel.getByLabel('Việc cần làm').fill('Kiểm tra bộ nguồn đèn');
   await panel.getByRole('button', { name: 'Lưu lịch sau bán' }).click();
   await expect(panel.getByRole('button', { name: 'Hoàn tất hỗ trợ' })).toBeVisible();
+  await expect(panel.locator('[aria-current="step"]')).toContainText('Sau bán');
+  await expect(panel.getByRole('button', { name: 'Chăm sóc sau bán', exact: true })).toHaveCount(0);
   expect((await send(8, 'start_aftercare', { kind: 'Đổi trả' })).status()).toBe(409);
   await data(
     await request.post(api + '/public/service-feedback', {
@@ -173,6 +175,7 @@ test('sales aftercare keeps the paid commission, private evaluations and monthly
     .setInputFiles({ name: 'service.png', mimeType: 'image/png', buffer: png });
   await panel.getByRole('button', { name: 'Xác nhận đã xử lý' }).click();
   await expect(panel).toContainText('Đã hỗ trợ sau bán');
+  await expect(panel.locator('[aria-current="step"]')).toContainText('Sau bán');
   const done = await data(await request.get(follow, { headers }));
   expect((await request.post(contact + '/archive', { headers: manager })).status()).toBe(409);
   expect(done.stage).toBe('won');

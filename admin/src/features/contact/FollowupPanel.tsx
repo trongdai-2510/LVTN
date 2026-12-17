@@ -145,7 +145,20 @@ export function FollowupPanel({
     [hidden, setHidden] = useState(false);
   const [proof, setProof] = useState('');
   const [quantities, setQuantities] = useState<number[]>([]);
+  const panelRef = useRef<HTMLElement>(null);
+  const activeForm = useRef<HTMLFormElement>(null);
+  const appointmentInput = useRef<HTMLInputElement>(null);
   const dirty = useRef(false);
+  function suggestTime(tomorrow: boolean) {
+    if (!appointmentInput.current) return;
+    const time = new Date();
+    if (tomorrow) {
+      time.setDate(time.getDate() + 1);
+      time.setHours(9, 0, 0, 0);
+    } else time.setMinutes(time.getMinutes() + 60);
+    appointmentInput.current.value = localTime(time.toISOString());
+    dirty.current = true;
+  }
   const [stale, setStale] = useState(false);
   const [retry, setRetry] = useState(0);
   const [rate, setRate] = useState('');
@@ -237,6 +250,16 @@ export function FollowupPanel({
       window.removeEventListener('operations-inbox-changed', check);
     };
   }, [action, archived, busy, data, load, stale]);
+  useEffect(() => {
+    if (!action) return;
+    const form = activeForm.current;
+    if (
+      form &&
+      (form.getBoundingClientRect().top < 88 || form.getBoundingClientRect().bottom > window.innerHeight - 20)
+    ) {
+      form.scrollIntoView({ block: 'start' });
+    }
+  }, [action]);
   if (hidden || (closed && !data?.version)) return null;
   const latest = data?.latest_lines ?? [];
   const options = (commands[data?.stage ?? ''] ?? []).filter(
@@ -273,7 +296,8 @@ export function FollowupPanel({
         : options[0];
   const consultationOnly = data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref);
   const resolution = consultationOnly ? data?.entries.find((e) => e.action === 'resolved') : undefined;
-  const sale = !consultationOnly && (source === 'quote' || !!latest.length || choice === 'quote');
+  const sale =
+    !consultationOnly && (!!data?.order_ref || source === 'quote' || !!latest.length || choice === 'quote');
   const steps = sale
     ? ['Tiếp nhận', 'Báo giá', 'Chốt đơn', 'Minh chứng', 'Đối soát', 'Sau bán']
     : ['Tiếp nhận', 'Tư vấn', 'Xác nhận', 'Đánh giá'];
@@ -366,6 +390,9 @@ export function FollowupPanel({
         await refresh();
       }
       setData(await load());
+      if (panelRef.current && panelRef.current.getBoundingClientRect().top < 80) {
+        panelRef.current.scrollIntoView({ block: 'start' });
+      }
       setNotice(
         result.token
           ? 'Đã tạo liên kết riêng.'
@@ -379,7 +406,13 @@ export function FollowupPanel({
                   ? 'Đã chuyển minh chứng cho quản lý.'
                   : choice === 'approve'
                     ? 'Đã ghi nhận doanh số và hoa hồng.'
-                    : 'Đã lưu thay đổi.',
+                    : choice === 'order'
+                      ? 'Đã chốt đơn. Chờ chứng từ giao hàng và thu tiền.'
+                      : choice === 'start_aftercare'
+                        ? 'Đã lên lịch chăm sóc sau bán.'
+                        : choice === 'finish_aftercare'
+                          ? 'Đã hoàn tất hỗ trợ sau bán.'
+                          : 'Đã lưu thay đổi.',
       );
       setQuantities([]);
       setRate('');
@@ -405,7 +438,7 @@ export function FollowupPanel({
     }
   }
   return (
-    <section data-step={current} className={styles.panel} aria-label="Theo dõi chăm sóc">
+    <section ref={panelRef} data-step={current} className={styles.panel} aria-label="Theo dõi chăm sóc">
       <div className={styles.head}>
         <div>
           <h2>Theo dõi chăm sóc</h2>
@@ -614,6 +647,8 @@ export function FollowupPanel({
             )}
             {!archived && choice && (
               <form
+                ref={activeForm}
+                className="scroll-mt-24"
                 key={data.version + '-' + choice}
                 onChange={() => {
                   dirty.current = true;
@@ -668,16 +703,35 @@ export function FollowupPanel({
                   </p>
                 )}
                 {['start_aftercare', 'schedule', 'reschedule'].includes(choice) && (
-                  <label>
-                    Ngày giờ hẹn
-                    <input
-                      required
-                      name="appointment"
-                      type="datetime-local"
-                      min={localTime(new Date().toISOString())}
-                      defaultValue={data.appointment ? localTime(data.appointment) : undefined}
-                    />
-                  </label>
+                  <div>
+                    <label>
+                      Ngày giờ hẹn
+                      <input
+                        ref={appointmentInput}
+                        required
+                        name="appointment"
+                        type="datetime-local"
+                        min={localTime(new Date().toISOString())}
+                        defaultValue={data.appointment ? localTime(data.appointment) : undefined}
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-4 text-sm font-medium text-primary">
+                      <button
+                        type="button"
+                        className="min-h-10 hover:underline"
+                        onClick={() => suggestTime(false)}
+                      >
+                        Sau 1 giờ
+                      </button>
+                      <button
+                        type="button"
+                        className="min-h-10 hover:underline"
+                        onClick={() => suggestTime(true)}
+                      >
+                        9 giờ sáng mai
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {[
                   'start_aftercare',
