@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Clock } from '@/components/icons';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { RequestWriteGate } from './requestWriteGate';
 import { CareStage, stageLabels, stageKey } from './CareStage';
@@ -10,6 +11,9 @@ const label: Record<string, string> = {
   share_quote: 'Tạo liên kết báo giá',
   payout: 'Xác nhận đã chi',
   schedule: 'Đặt lịch chăm sóc',
+  reschedule: 'Lưu lịch mới',
+  complete_schedule: 'Ghi nhận kết quả hẹn',
+  cancel_schedule: 'Xác nhận hủy lịch',
   quote: 'Lưu phiên bản báo giá',
   order: 'Ghi nhận khách đặt hàng',
   submit: 'Nộp minh chứng',
@@ -29,6 +33,9 @@ const commands: Record<string, string[]> = {
 };
 const actions: Record<string, string> = {
   schedule: 'Hẹn liên hệ',
+  reschedule: 'Đổi lịch',
+  complete_schedule: 'Hoàn tất hẹn',
+  cancel_schedule: 'Hủy lịch',
   quote: 'Lập báo giá',
   order: 'Chốt đơn',
   lost: 'Không chốt',
@@ -41,19 +48,10 @@ const actions: Record<string, string> = {
   payout: 'Ghi phiếu chi',
   close_callback: 'Ghi kết quả',
 };
-const guidance: Record<string, string> = {
-  open: 'Ghi lịch gọi lại hoặc lập báo giá. Nếu đã tư vấn xong, ghi lại kết quả.',
-  quoted: 'Gửi báo giá cho khách. Nếu khách đã xác nhận qua điện thoại hoặc Zalo, chọn Chốt đơn.',
-  accept: 'Xác nhận số lượng khách mua và nhập mã đơn thực tế.',
-  change: 'Cập nhật vật tư, số lượng hoặc giá rồi gửi lại bản mới.',
-  decline: 'Ghi nhận lý do không chốt hoặc lập báo giá mới nếu khách đổi ý.',
-  ordered: 'Đối chiếu đơn hàng, sau đó gửi ảnh giao hàng và thu tiền.',
-  review: 'Kiểm tra mã đơn, số tiền và ảnh chứng từ trước khi duyệt.',
-  won: 'Hoa hồng đã được duyệt. Ghi phiếu chi sau khi thanh toán cho nhân viên.',
-  paid: 'Đã ghi nhận chi trả. Có thể tra lại mã phiếu và người xác nhận trong lịch sử.',
-  lost: 'Hồ sơ đã đóng. Không phát sinh hoa hồng.',
-  resolved: 'Đã hoàn tất tư vấn. Không phát sinh hoa hồng bán hàng.',
-  callback: 'Liên hệ lại với khách và ghi kết quả xử lý phản hồi.',
+const appointmentActions = ['complete_schedule', 'reschedule', 'cancel_schedule'];
+const localTime = (stamp: string) => {
+  const time = new Date(stamp);
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 type Line = { name: string; quantity: number; price: number };
 type Entry = {
@@ -65,6 +63,7 @@ type Entry = {
     receipt?: string;
     proof?: boolean;
     note?: string;
+    previous?: string;
     appointment?: string;
     lines?: Line[];
     total?: number;
@@ -98,12 +97,13 @@ type State = {
   callback?: boolean;
 };
 const money = (amount: number | string) => Number(amount).toLocaleString('vi-VN') + ' đ';
-const date = (value: string) => new Date(value).toLocaleString('vi-VN');
+const date = (value: string) => new Date(value).toLocaleString('vi-VN',{dateStyle:'medium',timeStyle:'short'});
 const emptyLine = (): Line => ({ name: '', quantity: 1, price: 0 });
 export function FollowupPanel({
   source,
   id,
   archived,
+  closed,
   version,
   assignee,
   defaults = [],
@@ -117,6 +117,7 @@ export function FollowupPanel({
   source: string;
   id: string;
   archived: boolean;
+  closed: boolean;
   version: unknown;
   assignee: string;
   defaults?: Line[];
@@ -130,15 +131,19 @@ export function FollowupPanel({
     [hidden, setHidden] = useState(false);
   const [proof, setProof] = useState('');
   const [quantities, setQuantities] = useState<number[]>([]);
+  const dirty = useRef(false);
   const [stale, setStale] = useState(false);
   const [retry, setRetry] = useState(0);
   const [rate, setRate] = useState('');
   const [notice, setNotice] = useState(''),
     [url, setUrl] = useState(''),
     [image, setImage] = useState('');
+  const refreshParent = useRef(refresh);
+  useEffect(() => { refreshParent.current = refresh; }, [refresh]);
   const load = useCallback(async () => apiClient.get<State>(path), [path]);
   useEffect(() => {
     let active = true;
+    dirty.current = false;
     setHidden(false);
     setStale(false);
     setQuantities([]);
@@ -182,69 +187,72 @@ export function FollowupPanel({
     };
   }, [submission, path]);
   useEffect(() => {
-    if (!data || busy || stale || archived) return;
+    if (!data || busy || archived) return;
     let active = true;
     const check = async () => {
       try {
         const next = await load();
-        if (!active || next.version === data.version) return;
-        // A customer reply can replace a shared link. Preserve drafts in other forms.
-        if (
-          data.stage === 'quoted' &&
-          data.assigned &&
-          !data.response &&
-          next.response &&
-          (!action || action === 'share_quote')
-        ) {
-          setData(next);
-          setAction('');
-          setUrl('');
-          setNotice('Đã nhận phản hồi mới của khách.');
-        } else setStale(true);
+        if (!active || stale || next.version === data.version) return;
+        if (dirty.current) return setStale(true);
+        setData(next);
+        setAction('');
+        setUrl('');
+        setNotice(next.response && !data.response ? 'Đã nhận phản hồi mới của khách.' : '');
+        await refreshParent.current();
       } catch (e) {
         if (active && e instanceof ApiClientError && [403, 404].includes(e.status)) {
           setHidden(true);
           setData(null);
           setUrl('');
           setImage('');
+          await refreshParent.current();
         }
       }
     };
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void check();
+    }, 20000);
     window.addEventListener('focus', check);
     window.addEventListener('operations-inbox-changed', check);
     return () => {
       active = false;
+      window.clearInterval(timer);
       window.removeEventListener('focus', check);
       window.removeEventListener('operations-inbox-changed', check);
     };
   }, [action, archived, busy, data, load, stale]);
-  if (hidden) return null;
+  if (hidden || (closed && !data?.version)) return null;
   const latest = data?.latest_lines ?? [];
   const options = (commands[data?.stage ?? ''] ?? []).filter(
     (a) =>
+      (a !== 'schedule' || !data?.appointment) &&
+      (a !== 'order' || data?.assigned) &&
       (a !== 'share_quote' || (!data?.response && data?.assigned)) &&
       (a !== 'order' || !data?.response || data.response === 'accept') &&
       (a !== 'payout' || (data?.manager && !data.paid_at && Number(data.commission) > 0)) &&
       (a !== 'submit' || data?.can_submit) &&
-      (!['approve', 'revise'].includes(a) || data?.manager) &&
+      (!['approve', 'revise'].includes(a) || (data?.manager && !data.can_submit)) &&
       !(a === 'invite' && data?.score),
   );
   const current = stageKey(data?.stage ?? '', data?.response, data?.paid_at);
-  const choice = options.includes(action)
-    ? action
-    : options[0] === 'lost' || options[0] === 'quote'
-      ? undefined
-      : options[0];
+  const choice =
+    options.includes(action) || (data?.appointment && appointmentActions.includes(action))
+      ? action
+      : data?.stage === 'open' || options[0] === 'lost' || options[0] === 'quote'
+        ? undefined
+        : options[0];
+  const consulting = source === 'contact' && data?.stage === 'open' && choice !== 'quote';
   const steps =
-    data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref)
+    consulting || data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref)
       ? ['Tiếp nhận', 'Tư vấn', 'Kết quả']
       : ['Tiếp nhận', 'Báo giá', 'Chốt đơn', 'Đối soát', 'Hoàn tất'];
-  const step =
+  const step = consulting && data?.appointment ? 1 :
     data?.stage === 'resolved'
       ? 2
       : ['open', 'quoted', 'ordered', 'review', 'won'].indexOf(data?.stage ?? '');
   function selectAction(key: string) {
     if (key === choice) return;
+    dirty.current = false;
     setAction(key);
     setNotice('');
     setError('');
@@ -261,7 +269,7 @@ export function FollowupPanel({
     const form = new FormData(event.currentTarget);
     const body: Record<string, unknown> = { version: data.version, action: choice };
     for (const key of ['reference', 'note']) if (form.has(key)) body[key] = form.get(key);
-    if (choice === 'schedule') {
+    if (['schedule', 'reschedule'].includes(choice)) {
       const appointment = new Date(String(form.get('appointment')));
       if (!Number.isFinite(appointment.getTime())) return setError('Ngày giờ hẹn chưa hợp lệ.');
       body.appointment = appointment.toISOString();
@@ -280,6 +288,7 @@ export function FollowupPanel({
         choice === 'submit' || (choice === 'lost' && Boolean((form.get('proof') as File)?.size))
           ? await apiClient.postForm<{ token?: string }>(path, form)
           : await apiClient.post<{ token?: string }>(path, body);
+      dirty.current = false;
       if (result.token)
         setUrl(
           (process.env.NEXT_PUBLIC_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '') +
@@ -291,7 +300,7 @@ export function FollowupPanel({
         await refresh();
       }
       setData(await load());
-      setNotice(result.token ? 'Đã tạo liên kết. Sao chép và gửi riêng cho khách.' : 'Đã lưu thay đổi.');
+      setNotice(result.token ? 'Đã tạo liên kết riêng.' : 'Đã lưu thay đổi.');
       setQuantities([]);
       setRate('');
       setAction('');
@@ -327,7 +336,7 @@ export function FollowupPanel({
       <div className={styles.body}>
         {stale && (
           <div role="alert" className={styles.guide}>
-            Hồ sơ đã thay đổi. Sao chép nội dung đang nhập trước khi tải lại.{' '}
+            Có thay đổi mới. Tải lại sẽ bỏ bản nháp.{' '}
             <button
               type="button"
               onClick={async () => {
@@ -351,18 +360,45 @@ export function FollowupPanel({
                 ))}
               </ol>
             )}
-            <div className={styles.guide}>
-              {data.stage === 'quoted' && !data.assigned
-                ? 'Phân công nhân viên để gửi báo giá và chốt đơn.'
-                : data.stage === 'review' && !data.manager
-                  ? 'Đã nộp chứng từ. Chờ quản lý kiểm tra.'
-                  : data.stage === 'ordered' && !data.can_submit
-                    ? 'Chờ ' + data.beneficiary_name + ' nộp ảnh giao hàng và thu tiền.'
-                    : current === 'won' && (!data.manager || !Number(data.commission))
-                      ? 'Quản lý đã đối soát đơn hàng.'
-                      : guidance[current]}
-              {data.stage === 'quoted' && data.response_note && <p>Khách nhắn · {data.response_note}</p>}
-            </div>
+            {data.stage === 'quoted' && !data.assigned && (
+              <a href="#assign-request">Chọn người phụ trách →</a>
+            )}
+            {data.stage === 'ordered' && !data.can_submit && (
+              <strong>Chờ chứng từ từ {data.beneficiary_name}</strong>
+            )}
+            {data.stage === 'quoted' && data.response_note && (
+              <p className={styles.guide}>Khách nhắn · {data.response_note}</p>
+            )}
+            {data.appointment && (
+              <section
+                className={styles.appointment}
+                aria-label="Lịch hẹn hiện tại"
+                data-late={Date.parse(data.appointment) < Date.now()}
+              >
+                <div>
+                  <Clock className="h-5 w-5" aria-hidden />
+                  <time dateTime={data.appointment}>{date(data.appointment)}</time>
+                  {Date.parse(data.appointment) < Date.now() && <CareStage stage="due" />}
+                </div>
+                <p>{data.next_step}</p>
+                {!archived && (
+                  <div className={styles.actions}>
+                    {appointmentActions.map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={writeGate.busy}
+                        aria-pressed={choice === key}
+                        data-action={key}
+                        onClick={() => selectAction(key)}
+                      >
+                        {actions[key]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
             {latest.length > 0 && (
               <details>
                 <summary>
@@ -377,20 +413,6 @@ export function FollowupPanel({
               </details>
             )}
             <dl>
-              {data.appointment && (
-                <div>
-                  <dt>
-                    {Date.parse(data.appointment) < Date.now() ? (
-                      <CareStage stage="due" />
-                    ) : (
-                      'Lịch hẹn tiếp theo'
-                    )}
-                  </dt>
-                  <dd>
-                    {date(data.appointment)} · {data.next_step}
-                  </dd>
-                </div>
-              )}
               {data.order_ref && (
                 <div>
                   <dt>
@@ -437,7 +459,7 @@ export function FollowupPanel({
                 )}
               </div>
             )}
-            {!archived && options.length > 0 && (
+            {!archived && (options.length > 1 || (options.length === 1 && !choice)) && (
               <div className={styles.actions} role="group" aria-label="Thao tác">
                 {options.map((key) => (
                   <button
@@ -454,7 +476,14 @@ export function FollowupPanel({
               </div>
             )}
             {!archived && choice && (
-              <form key={data.version + '-' + choice} onSubmit={save} data-action={choice}>
+              <form
+                key={data.version + '-' + choice}
+                onChange={() => {
+                  dirty.current = true;
+                }}
+                onSubmit={save}
+                data-action={choice}
+              >
                 {choice === 'payout' && (
                   <>
                     <p>
@@ -480,25 +509,44 @@ export function FollowupPanel({
                       : 'Khách xem giá và phản hồi một lần trong 7 ngày qua liên kết riêng.'}
                   </p>
                 )}
-                {choice === 'schedule' && (
+                {['schedule', 'reschedule'].includes(choice) && (
                   <label>
                     Ngày giờ hẹn
-                    <input required name="appointment" type="datetime-local" />
+                    <input
+                      required
+                      name="appointment"
+                      type="datetime-local"
+                      min={localTime(new Date().toISOString())}
+                      defaultValue={data.appointment ? localTime(data.appointment) : undefined}
+                    />
                   </label>
                 )}
-                {['schedule', 'submit', 'revise', 'lost', 'resolved', 'close_callback'].includes(choice) && (
+                {[
+                  'schedule',
+                  ...appointmentActions,
+                  'submit',
+                  'revise',
+                  'lost',
+                  'resolved',
+                  'close_callback',
+                ].includes(choice) && (
                   <label>
-                    {choice === 'schedule'
+                    {['schedule', 'reschedule'].includes(choice)
                       ? 'Việc cần làm'
-                      : choice === 'lost'
-                        ? 'Lý do không chốt'
-                        : choice === 'revise'
-                          ? 'Nội dung cần bổ sung'
-                          : 'Nội dung xác nhận'}
+                      : choice === 'cancel_schedule'
+                        ? 'Lý do hủy hẹn'
+                        : choice === 'complete_schedule'
+                          ? 'Kết quả cuộc hẹn'
+                          : choice === 'lost'
+                            ? 'Lý do không chốt'
+                            : choice === 'revise'
+                              ? 'Nội dung cần bổ sung'
+                              : 'Nội dung xác nhận'}
                     <textarea
                       required
                       maxLength={1000}
                       name="note"
+                      defaultValue={choice === 'reschedule' ? data.next_step : undefined}
                       placeholder={
                         choice === 'lost'
                           ? 'Ví dụ: Khách dừng dự án, đã xác nhận qua Zalo.'
@@ -680,7 +728,9 @@ export function FollowupPanel({
                         · {e.actor || 'Khách hàng'} · {date(e.created_at)}
                       </small>
                       <p>
-                        {e.details.note} {e.details.appointment && date(e.details.appointment)}
+                        {e.details.note} {e.details.previous && date(e.details.previous)}{' '}
+                        {e.details.previous && e.details.appointment && '→'}{' '}
+                        {e.details.appointment && date(e.details.appointment)}
                       </p>
                       {e.details.receipt && (
                         <p>

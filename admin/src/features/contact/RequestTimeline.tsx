@@ -52,7 +52,7 @@ export function RequestTimeline({ source, id, version, canReadInteractions, canC
     finally {writeGate.end();setSaving(false); }
   }
   return <section className="min-w-0 overflow-hidden rounded-sm border border-border bg-panel" aria-labelledby={`request-timeline-${id}`}>
-    <div className="border-b border-border px-4 py-3"><h2 id={`request-timeline-${id}`} className="text-sm font-semibold text-text">Lịch sử xử lý và tương tác</h2><p className="mt-1 text-xs text-muted-foreground">Tương tác được nhân viên xác nhận; ghi chú nội bộ và trạng thái yêu cầu là các dữ liệu riêng.</p></div>
+    <div className="border-b border-border px-4 py-3"><h2 id={`request-timeline-${id}`} className="text-sm font-semibold text-text">Lịch sử xử lý và tương tác</h2></div>
     <div className="space-y-4 p-4">
       {loading && <p role="status" className="text-sm text-muted-foreground">Đang tải lịch sử…</p>}
       {error && <div role="alert" className="text-sm text-red-800"><p>{error}</p><Button type="button" variant="secondary" onClick={() => void load()}>Tải lại lịch sử</Button></div>}
@@ -62,9 +62,8 @@ export function RequestTimeline({ source, id, version, canReadInteractions, canC
           const interaction = canReadInteractions ? history.interactions.find(row => row.id === item.payload.interaction_id) : null;
           return <li key={item.id} className="space-y-1 py-3 text-sm">
             <p className="font-medium text-text">{labels[item.type] || 'Cập nhật yêu cầu'}</p>
-            <p className="text-xs text-muted-foreground">{formatDate(item.occurred_at)} · {item.actor_name || 'Khách gửi yêu cầu'}</p>
+            <p className="text-xs text-muted-foreground">{formatDate(item.occurred_at)} · {item.actor_name || (item.type === 'followup_due' ? 'Hệ thống' : 'Khách hàng')}</p>
             {item.type === 'status_changed' && <p>{labels[String(item.payload.previous_status)] || String(item.payload.previous_status)} → {labels[String(item.payload.next_status)] || String(item.payload.next_status)}</p>}
-            {item.type === 'assignee_changed' && <p>Người phụ trách đã được cập nhật. Xem phân công hiện tại ở phần xử lý yêu cầu.</p>}
             {interaction && <div className="space-y-1 border-l-2 border-primary pl-3">
               <p>{labels[interaction.channel]} · {labels[interaction.outcome]}</p><p className="text-xs text-muted-foreground">Thực hiện: {formatDate(interaction.occurred_at)} · Ghi nhận: {formatDate(interaction.created_at)}</p>
               <p className="whitespace-pre-wrap break-words">{interaction.summary}</p>

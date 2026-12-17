@@ -502,7 +502,7 @@
 }
 .quick {
   display: grid;
-  grid-template-columns: 1.6fr repeat(6, 1fr);
+  grid-template-columns: 1.6fr repeat(8, minmax(0, 1fr));
   align-items: stretch;
   gap: 6px;
   min-width: 0;
@@ -538,9 +538,9 @@
   font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 1150px) {
+@media (max-width: 1400px) {
   .quick {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .quick a:first-child {
     grid-column: 1/-1;
@@ -560,4 +560,47 @@
     justify-content: start;
     padding: 8px;
   }
+}
+:is(.badge, .quick a, .filters button)[data-step='assigned'] {
+  --wash: #e0f2fe;
+  --ink: #075985;
+}
+:is(.badge, .quick a, .filters button)[data-step='scheduled'] {
+  --wash: #ccfbf1;
+  --ink: #115e59;
+}
+:is(.badge, .quick a, .filters button)[data-step='unassigned'] {
+  --wash: #fff1d2;
+  --ink: #85430b;
+}
+.appointment {
+  padding: 16px;
+  border-radius: 10px;
+  background: #effaf8;
+  border: 1px solid #9ed9ce;
+  color: #115e59;
+}
+.appointment[data-late='true'] {
+  background: #fff4f0;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.appointment > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.appointment p {
+  margin: 6px 0 12px;
+  color: #132238;
+  overflow-wrap: anywhere;
+}
+.appointment button[data-action='cancel_schedule'] {
+  color: #a51b24;
+}
+.appointment button[data-action='complete_schedule'] {
+  background: #126759;
+  color: white;
 }

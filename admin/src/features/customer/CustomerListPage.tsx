@@ -1,4 +1,5 @@
 'use client';
+import { OfflineIntake } from '../contact/OfflineIntake';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -9,7 +10,6 @@ import {
   FileText,
   MessageSquare,
   MoreHorizontal,
-  Plus,
   Search
 } from '@/components/icons';
 
@@ -199,9 +199,7 @@ export function CustomerListPage({
           <h1 className="mt-1 text-[22px] font-semibold leading-7 tracking-tight text-text">
             Thông tin khách hàng
           </h1>
-          <p className="mt-1 max-w-3xl text-sm text-[#444653]">
-            Hồ sơ khách hàng tổng hợp từ các liên hệ và yêu cầu báo giá đã gửi vào hệ thống.
-          </p>
+
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" disabled={exporting} onClick={downloadCustomers}>
@@ -209,11 +207,9 @@ export function CustomerListPage({
             {exporting ? 'Đang xuất...' : 'Xuất Excel'}
           </Button>
           {canCreate ? (
-            <LinkButton href={createPath}>
-              <Plus className="h-4 w-4" />
-              Tạo khách hàng
-            </LinkButton>
+            <LinkButton href={createPath} variant="secondary">Thêm vào danh bạ</LinkButton>
           ) : null}
+          <OfflineIntake />
         </div>
       </div>
 
@@ -331,14 +327,14 @@ export function CustomerListPage({
                           <span>{formatValue(item.email)}</span>
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
-                          {canReadContacts && <Badge tone="info">
+                          {canReadContacts && <Link className="hover:underline" href={`/contacts?customer_id=${id}`}><Badge tone="info">
                             <MessageSquare className="mr-1 h-3.5 w-3.5" />
                             {Number(item.contact_count ?? 0)} liên hệ
-                          </Badge>}
-                          {canReadQuotes && <Badge tone="warning">
+                          </Badge></Link>}
+                          {canReadQuotes && <Link className="hover:underline" href={`/quotes?customer_id=${id}`}><Badge tone="warning">
                             <FileText className="mr-1 h-3.5 w-3.5" />
                             {Number(item.quote_count ?? 0)} báo giá
-                          </Badge>}
+                          </Badge></Link>}
                         </div>
                       </div>
                     </div>
@@ -360,7 +356,8 @@ export function CustomerListPage({
                       </div>
                     </div>
 
-                    <div className="flex items-start justify-start gap-2 lg:justify-end">
+                    <div className="flex flex-wrap items-start justify-start gap-2 lg:justify-end">
+                      {!archived && <OfflineIntake customer={{id,full_name:String(item.full_name),phone:item.phone ? String(item.phone) : null}} />}
                       <LinkButton href={`${detailPath}/${encodeURIComponent(id)}`} variant="secondary" size="sm">
                         Xem
                       </LinkButton>
@@ -509,10 +506,10 @@ function interactionKindBadge(value: unknown) {
   const kind = String(value ?? '').toLowerCase();
 
   if (kind === 'contact') {
-    return <Badge tone="info">Lead từ liên hệ</Badge>;
+    return <Badge tone="info">Liên hệ gần nhất</Badge>;
   }
   if (kind === 'quote') {
-    return <Badge tone="warning">Lead từ báo giá</Badge>;
+    return <Badge tone="warning">Báo giá gần nhất</Badge>;
   }
   if (kind === 'both') {
     return <Badge tone="success">Có cả hai nguồn</Badge>;

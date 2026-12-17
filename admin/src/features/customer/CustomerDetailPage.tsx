@@ -1,4 +1,6 @@
 'use client';
+import { eventLabels } from '../operations/operations.types';
+import { OfflineIntake } from '../contact/OfflineIntake';
 
 import Link from 'next/link';
 import {
@@ -295,17 +297,18 @@ function CustomerDetailContent({
           </p>
           <h1 className="mt-1 text-[22px] font-semibold leading-7 tracking-tight text-text">
             {effectiveMode === 'create'
-              ? 'Tạo khách hàng'
+              ? 'Thêm vào danh bạ'
               : formatValue(customer.full_name || customer.company_name || customer.id)}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {effectiveMode === 'create'
-              ? 'Tạo hồ sơ khách hàng để gom lịch sử liên hệ và báo giá vào một nơi quản lý.'
+              ? 'Chỉ lưu thông tin liên hệ'
               : `Tạo lúc ${formatDate(customer.created_at)} • Cập nhật ${formatDate(customer.updated_at)}`}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {effectiveMode === 'view' && id && !archived && <OfflineIntake customer={{id,full_name:String(customer.full_name),phone:customer.phone ? String(customer.phone) : null}} />}
           {effectiveMode === 'view' && id && canUpdate && !archived ? (
             <Button type="button" variant="secondary" disabled={mutationBusy} onClick={() => setMode('edit')}>
               Sửa thông tin
@@ -336,7 +339,7 @@ function CustomerDetailContent({
               </LinkButton>
               <Button type="button" disabled={mutationBusy||sourceConflict} onClick={save}>
                 <Plus className="h-4 w-4" />
-                {saving ? 'Đang tạo...' : 'Tạo khách hàng'}
+                {saving ? 'Đang tạo...' : 'Lưu hồ sơ'}
               </Button>
             </>
           ) : null}
@@ -347,10 +350,11 @@ function CustomerDetailContent({
         <ReadOnlyBanner>
           Hồ sơ này đang ở trạng thái lưu trữ. Bạn vẫn xem được lịch sử nhưng không chỉnh sửa cho tới khi khôi phục.
         </ReadOnlyBanner>
-      ) : readOnly && id ? (
-        <ReadOnlyBanner>
-          Hồ sơ khách hàng được mở ở chế độ xem. Chuyển sang “Sửa thông tin” khi cần cập nhật tên, số điện thoại, email hoặc công ty.
-        </ReadOnlyBanner>
+      ) : readOnly && Boolean(customer.phone || customer.email) ? (
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-semibold text-primary">
+          {customer.phone ? <a className="inline-flex min-h-11 items-center hover:underline" href={'tel:' + String(customer.phone).replace(/[^+0-9]/g, '')}>Gọi {String(customer.phone)}</a> : null}
+          {customer.email ? <a className="inline-flex min-h-11 items-center break-all hover:underline" href={'mailto:' + encodeURIComponent(String(customer.email)).replace('%40','@')}>Gửi email</a> : null}
+        </div>
       ) : null}
 
       {actionError ? (
@@ -432,7 +436,6 @@ function CustomerDetailContent({
         <SectionHeader
           icon={<UserRound className="h-4 w-4" />}
           title="Thông tin hồ sơ"
-          description="Đây là hồ sơ tổng hợp, không ghi đè dữ liệu gốc của Liên hệ hoặc Yêu cầu báo giá."
         />
         <div className="grid gap-4 p-4 md:grid-cols-2">
           <Field label="Họ và tên" readOnly={readOnly||mutationBusy} required>
@@ -487,13 +490,12 @@ function CustomerDetailContent({
           {activePanel === 'timeline' ? (
             <div className="max-h-[560px] divide-y divide-border overflow-auto">
               {(canReadContacts || canReadQuotes) && <div className="space-y-2 px-4 py-3 text-sm text-muted-foreground">
-                <p>Đây là lịch sử gần đây. Mở từng danh sách để xem đầy đủ yêu cầu, kể cả bản đã lưu trữ.</p>
                 <div className="flex flex-wrap gap-4">
                   {canReadContacts && <Link className="font-medium text-primary hover:underline" href={`/contacts?customer_id=${encodeURIComponent(id ?? '')}&deleted_scope=all`}>Xem toàn bộ liên hệ</Link>}
                   {canReadQuotes && <Link className="font-medium text-primary hover:underline" href={`/quotes?customer_id=${encodeURIComponent(id ?? '')}&deleted_scope=all`}>Xem toàn bộ báo giá</Link>}
                 </div>
               </div>}
-              {workHistory.length > 0 ? <ol aria-label="Lịch sử xử lý khách hàng" className="divide-y divide-border">{workHistory.map(item => <li key={String(item.id)} className="px-4 py-3 text-sm"><Link className="font-medium text-primary hover:underline" href={`/${item.source_module === 'contact' ? 'contacts' : 'quotes'}/${encodeURIComponent(String(item.source_record_id))}`}>{({created:'Tiếp nhận yêu cầu',status_changed:'Đổi trạng thái',assignee_changed:'Đổi người phụ trách',internal_note_added:'Thêm ghi chú nội bộ',interaction_recorded:'Ghi nhận tương tác',archived:'Lưu trữ',restored:'Khôi phục'} as Record<string,string>)[String(item.type)] || 'Cập nhật yêu cầu'} · {item.source_module === 'contact' ? 'Liên hệ' : 'Báo giá'}</Link><p className="mt-1 text-xs text-muted-foreground">{formatDate(item.occurred_at)} · {String(item.actor_name || 'Khách gửi yêu cầu')}</p></li>)}</ol> : <p className="px-4 py-3 text-sm text-muted-foreground">Chưa có dữ liệu lịch sử xử lý chi tiết.</p>}
+              {workHistory.length > 0 ? <ol aria-label="Lịch sử xử lý khách hàng" className="divide-y divide-border">{workHistory.map(item => <li key={String(item.id)} className="px-4 py-3 text-sm"><Link className="font-medium text-primary hover:underline" href={`/${item.source_module === 'contact' ? 'contacts' : 'quotes'}/${encodeURIComponent(String(item.source_record_id))}`}>{({created:'Tiếp nhận yêu cầu',status_changed:'Đổi trạng thái',assignee_changed:'Đổi người phụ trách',internal_note_added:'Thêm ghi chú nội bộ',interaction_recorded:'Ghi nhận tương tác',archived:'Lưu trữ',restored:'Khôi phục'} as Record<string,string>)[String(item.type)] || eventLabels[String(item.type)] || 'Cập nhật yêu cầu'} · {item.source_module === 'contact' ? 'Liên hệ' : 'Báo giá'}</Link><p className="mt-1 text-xs text-muted-foreground">{formatDate(item.occurred_at)} · {String(item.actor_name || (item.type === 'followup_due' ? 'Hệ thống' : 'Khách hàng'))}</p></li>)}</ol> : <p className="px-4 py-3 text-sm text-muted-foreground">Chưa có dữ liệu lịch sử xử lý chi tiết.</p>}
               {interactions.length > 0 && <h3 className="px-4 py-3 text-sm font-semibold">Các yêu cầu đã tiếp nhận</h3>}
               {interactions.length === 0 ? (
                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">

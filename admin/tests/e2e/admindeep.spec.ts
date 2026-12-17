@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const api = (process.env.API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
-const admin = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
+const adminHost = (process.env.ADMIN_BASE_URL || 'http://localhost:3001/admin').replace(/\/$/, '');
+const admin = adminHost.endsWith('/admin') ? adminHost : adminHost + '/admin';
 let session: Record<string, unknown>;
 
 test.beforeAll(async ({ request }) => {
@@ -100,17 +101,17 @@ test('admin creates a child category under the selected parent and reloads it', 
 test('admin customer form preserves input after invalid email and supports archive and restore', async ({ page }) => {
   await login(page);
   await page.goto(`${admin}/customers/new`);
-  await expect(page.getByRole('heading', { name: 'Tạo khách hàng' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Thêm vào danh bạ' })).toBeVisible();
   const name = `QA khách hàng ${Date.now()}`;
   await page.getByLabel('Họ và tên').fill(name);
   await page.getByLabel('Email').fill('invalid-email');
-  await page.getByRole('button', { name: 'Tạo khách hàng' }).click();
+  await page.getByRole('button', { name: 'Lưu hồ sơ' }).click();
   await expect(page).toHaveURL(/\/admin\/customers\/new$/);
   await expect(page.getByLabel('Họ và tên')).toHaveValue(name);
 
   const email = `qa-admin-${Date.now()}@example.test`;
   await page.getByLabel('Email').fill(email);
-  await page.getByRole('button', { name: 'Tạo khách hàng' }).click();
+  await page.getByRole('button', { name: 'Lưu hồ sơ' }).click();
   await expect(page).toHaveURL(/\/admin\/customers\/[0-9a-f-]{36}$/);
   await page.reload();
   await expect(page.getByLabel('Họ và tên')).toHaveValue(name);

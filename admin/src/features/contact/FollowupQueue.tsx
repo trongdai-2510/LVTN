@@ -9,6 +9,10 @@ type Task = {
   id: string;
   source: 'contact' | 'quote';
   full_name: string;
+  created_at: string;
+  phone?: string;
+  subject?: string;
+  channel: string;
   stage: string;
   paid_at?: string;
   commission?: string;
@@ -30,9 +34,18 @@ type Result = {
   score: string | null;
   ratings: string;
 };
-type Queue = { counts: Record<string, number>; items: Task[]; results: Result[]; more: boolean };
+type Queue = {
+  manager: boolean;
+  counts: Record<string, number>;
+  items: Task[];
+  results: Result[];
+  more: boolean;
+};
 const filters: Record<string, string> = {
   active: 'Đang xử lý',
+  unassigned: 'Chưa giao',
+  assigned: 'Mới giao',
+  scheduled: 'Sắp hẹn',
   due: 'Quá hẹn',
   callback: 'Cần gọi lại',
   quoted: 'Báo giá',
@@ -104,7 +117,16 @@ export function FollowupQueue({
           <strong>Chăm sóc khách hàng</strong>
           <small>Xem công việc →</small>
         </Link>
-        {['due', 'callback', 'quoted', 'ordered', 'review', 'pending'].map((key) => (
+        {[
+          data.manager ? 'unassigned' : 'assigned',
+          'scheduled',
+          'due',
+          'callback',
+          'quoted',
+          'ordered',
+          'review',
+          'pending',
+        ].map((key) => (
           <Link key={key} data-step={key} href={'/work?care=' + key}>
             <b>{data.counts?.[key] ?? 0}</b>
             {filters[key]}
@@ -116,7 +138,7 @@ export function FollowupQueue({
     <section className={styles.panel} aria-label="Lịch chăm sóc">
       <div className={styles.head}>
         <h2>Chăm sóc khách hàng</h2>
-        {data.results.length > 1 && (
+        {data.manager && (staff || data.results.length > 0) && (
           <select
             aria-label="Lọc theo nhân viên"
             value={staff}
@@ -136,32 +158,38 @@ export function FollowupQueue({
       </div>
       <div className={styles.body}>
         <div className={styles.filters} role="group" aria-label="Lọc lịch chăm sóc">
-          {Object.entries(filters).map(([key, title]) => (
-            <button
-              key={key}
-              data-step={key}
-              aria-pressed={key === filter}
-              onClick={() => {
-                setFilter(key);
-                setOffset(0);
-              }}
-            >
-              {title} <b>{data.counts?.[key] ?? 0}</b>
-            </button>
-          ))}
+          {Object.entries(filters)
+            .filter(([key]) => key !== 'unassigned' || data.manager)
+            .map(([key, title]) => (
+              <button
+                key={key}
+                data-step={key}
+                aria-pressed={key === filter}
+                onClick={() => {
+                  setFilter(key);
+                  setOffset(0);
+                }}
+              >
+                {title} <b>{data.counts?.[key] ?? 0}</b>
+              </button>
+            ))}
         </div>
         {data.items.map((item) => (
           <Link className={styles.task} key={item.source + item.id} href={'/' + item.source + 's/' + item.id}>
             <div>
-              <strong>{item.full_name}</strong>
+              <strong>{item.full_name}</strong> {item.phone && <span>· {item.phone}</span>}
               <small>
-                {item.source === 'quote' ? 'Báo giá' : 'Liên hệ'} · {item.display_name || 'Chưa phân công'}
+                {item.source === 'quote' ? 'Báo giá' : 'Liên hệ'} · {item.channel} ·{' '}
+                {item.display_name || 'Chưa phân công'}
               </small>
             </div>
             <div>
               <CareStage stage={stageKey(item.stage, item.response, item.paid_at)} />
-              <small>{item.next_step}</small>
+              <small>{item.next_step || item.subject}</small>
             </div>
+            {!item.appointment && !item.order_ref && (
+              <small>Nhận lúc {new Date(item.created_at).toLocaleString('vi-VN')}</small>
+            )}
             {item.order_ref && !item.appointment && (
               <div>
                 <strong>{item.order_ref}</strong>

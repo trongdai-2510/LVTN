@@ -34,7 +34,7 @@ import { useAdminToast } from '@/components/feedback/ToastProvider';
 import { authStore } from '@/features/auth/auth.store';
 import type { AuthState } from '@/features/auth/auth.types';
 import { extractRecord } from '@/features/shared/extract';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiClientError } from '@/lib/api-client';
 import { byId } from '@/lib/api-endpoints';
 import { formatAdminError } from '@/lib/admin-error-messages';
 import { formatDate, formatValue } from '@/lib/formatters';
@@ -167,11 +167,21 @@ export function ContactQuoteDetailPage({
       setActionError('');
     }
     try {
-      const result = await apiClient.get<unknown>(detailPath);
+      const result = await apiClient.get<unknown>(detailPath).catch(async (err) => {
+        if (!(err instanceof ApiClientError) || err.status !== 0) throw err;
+        await new Promise(resolve => setTimeout(resolve, 350));
+        if (epoch !== loadEpoch.current || activeScope.current !== scope) throw err;
+        return apiClient.get<unknown>(detailPath);
+      });
       if(epoch!==loadEpoch.current)return;
       showDetail(result);
     } catch (err) {
       if(activeScope.current!==scope||epoch!==loadEpoch.current)return;
+      if (err instanceof ApiClientError && [403, 404].includes(err.status)) {
+        setData(null);
+        setError('Yêu cầu không còn trong phạm vi xử lý của bạn.');
+        return;
+      }
       const message = formatAdminError(err, refresh ? 'contact-quote-action' : 'contact-quote-load').message;
       if (refresh) {refreshRequiredRef.current=true;setRefreshRequired(true);setActionError(message);}
       else setError(message);
@@ -213,16 +223,6 @@ export function ContactQuoteDetailPage({
   const hasProjectBrief = Boolean(
     projectName || projectContext || projectRequirements.length > 0
   );
-  const allowedActions = [
-    canUpdateStatus && 'đổi trạng thái',
-    canAssign && 'phân công',
-    canCreateNote && 'ghi chú',
-    canArchive && 'lưu trữ'
-  ].filter(Boolean).join(' · ');
-  const permissionSummary = isArchived
-    ? canRestore ? 'Đã lưu trữ · Bạn có thể khôi phục yêu cầu.' : 'Đã lưu trữ · Bạn chỉ có thể xem yêu cầu.'
-    : `Quyền của bạn: ${allowedActions || 'chỉ xem yêu cầu'}.`;
-
   async function applyStatus(nextStatus: string) {
     if (!nextStatus) return;
     if(refreshRequiredRef.current||mutationRef.current&&mutationRef.current!=='status')return;
@@ -378,7 +378,7 @@ export function ContactQuoteDetailPage({
         <div className="flex flex-wrap gap-3 text-sm font-semibold text-blue-800">
           {entity.phone ? <a className="underline" href={'tel:'+String(entity.phone).replace(/[^+0-9]/g,'')}>Gọi {String(entity.phone)}</a> : null}
           {entity.email ? <a className="underline" href={'mailto:'+encodeURIComponent(String(entity.email)).replace('%40','@')}>Gửi email</a> : null}
-          {!assigneeId&&canAssign&&!isArchived&&<a className="rounded-md bg-amber-100 px-3 py-1 text-amber-950" href="#assign-request">Phân công ngay</a>}
+          {!assigneeId&&canAssign&&!isArchived&&['new','in_progress'].includes(currentStatus)&&<a className="rounded-md bg-amber-100 px-3 py-1 text-amber-950" href="#assign-request">Phân công ngay</a>}
         </div>
       </div>
 
@@ -394,7 +394,7 @@ export function ContactQuoteDetailPage({
             <Card className="overflow-hidden">
               <div className="flex items-center gap-2 border-b border-border bg-muted px-4 py-3">
                 <MessageSquare className="h-4 w-4 text-primary" />
-                <span className="text-sm font-semibold text-text">Nội dung gửi kèm</span>
+                <span className="text-sm font-semibold text-text">Nhu cầu · {['Hotline','Zalo','Trực tiếp','Email'].includes(String(entity.source_page)) ? String(entity.source_page) : 'Website'}</span>
               </div>
               <div className="p-4">
                 <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
@@ -411,6 +411,7 @@ export function ContactQuoteDetailPage({
             refresh={() => load(true)}
             source={type}
             id={id}
+            closed={currentStatus === 'done'}
             version={entity.version}
             archived={isArchived || !canUpdateStatus || ['spam', 'invalid'].includes(currentStatus)}
             defaults={quoteItems.map(item => ({
@@ -446,7 +447,7 @@ export function ContactQuoteDetailPage({
               ) : (
                 <div className="divide-y divide-border">
                   {quoteItems.map((item, index) => (
-                    <ProductRow key={String(item.id ?? index)} item={item} />
+                    <ProductRow key={String(item.id ?? index)} item={item} canPreview={permissions.includes('file.read')} />
                   ))}
                 </div>
               )}
@@ -471,7 +472,43 @@ export function ContactQuoteDetailPage({
                 <ClipboardList className="h-4 w-4" />
                 <h2 className="text-sm font-semibold text-text">Xử lý yêu cầu</h2>
               </div>
-              <p className="mt-1 text-xs leading-5 text-slate-700">{permissionSummary}</p>
+
+            </div>
+
+            {/* Người phụ trách */}
+            <div id="assign-request" className="border-t border-border p-4">
+              <p className="mb-2 text-sm font-semibold text-text">Người phụ trách</p>
+              {canAssign && !isArchived && ['new','in_progress'].includes(currentStatus) && (!careStage || ['open','quoted'].includes(careStage)) && assigneeOptions.length > 0 ? (
+                <Select
+                  aria-label="Người phụ trách"
+                  className="border-[#b9cddd] bg-white font-medium"
+                  value={assigneeDraft}
+                  disabled={mutationBusy}
+                  onChange={(e) => {
+                    if(mutationRef.current||refreshRequiredRef.current)return;
+                    setAssigneeDraft(e.target.value);
+                    void updateAssignee(e.target.value);
+                  }}
+                >
+                  <option value="">— Chưa giao —</option>
+                  {assigneeId && !assigneeIsAvailable ? (
+                    <option value={assigneeId}>{assigneeLabel} (không còn đủ điều kiện nhận việc)</option>
+                  ) : null}
+                  {assigneeOptions.map((opt) => (
+                    <option key={opt.id} value={String(opt.id)}>{opt.label}</option>
+                  ))}
+                </Select>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-text">{assigneeLabel}</p>
+
+                  {!isArchived && canAssign && assigneeOptions.length === 0 ? (
+                    <p className="mt-1 text-xs text-slate-600">Chưa có tài khoản đủ quyền để nhận việc.</p>
+                  ) : null}
+                </>
+              )}
+
+              {assigneeSaving && <p className="mt-1 text-xs font-medium text-primary">Đang lưu phân công...</p>}
             </div>
 
             {/* Trạng thái */}
@@ -494,62 +531,16 @@ export function ContactQuoteDetailPage({
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </Select>
-                  <p className="mt-2 text-xs text-slate-600">Chọn trạng thái để lưu ngay.</p>
+
                 </>
               ) : (
                 <>
                   <p className="text-sm font-medium text-text">{statusLabel(currentStatus)}</p>
-                  {careStage&&<p className="mt-1 text-xs text-slate-600">Tự động theo kết quả chăm sóc.</p>}
-                  {!isArchived && !canUpdateStatus ? (
-                    <p className="mt-1 text-xs text-slate-600">
-                      Bạn có thể xem nhưng không có quyền đổi trạng thái.
-                    </p>
-                  ) : null}
+
+
                 </>
               )}
               {statusSaving && <p className="mt-2 text-xs font-medium text-primary">Đang lưu trạng thái...</p>}
-            </div>
-
-            {/* Người phụ trách */}
-            <div id="assign-request" className="border-t border-border p-4">
-              <p className="mb-2 text-sm font-semibold text-text">Người phụ trách</p>
-              {canAssign && !isArchived && assigneeOptions.length > 0 ? (
-                <Select
-                  aria-label="Người phụ trách"
-                  className="border-[#b9cddd] bg-white font-medium"
-                  value={assigneeDraft}
-                  disabled={mutationBusy||!!careStage&&!['open','quoted'].includes(careStage)}
-                  onChange={(e) => {
-                    if(mutationRef.current||refreshRequiredRef.current)return;
-                    setAssigneeDraft(e.target.value);
-                    void updateAssignee(e.target.value);
-                  }}
-                >
-                  <option value="">— Chưa giao —</option>
-                  {assigneeId && !assigneeIsAvailable ? (
-                    <option value={assigneeId}>{assigneeLabel} (không còn đủ điều kiện nhận việc)</option>
-                  ) : null}
-                  {assigneeOptions.map((opt) => (
-                    <option key={opt.id} value={String(opt.id)}>{opt.label}</option>
-                  ))}
-                </Select>
-              ) : (
-                <>
-                  <p className="text-sm font-medium text-text">{assigneeLabel}</p>
-                  {!isArchived && !canAssign ? (
-                    <p className="mt-1 text-xs text-slate-600">
-                      Bạn có thể xem nhưng không có quyền phân công.
-                    </p>
-                  ) : null}
-                  {!isArchived && canAssign && assigneeOptions.length === 0 ? (
-                    <p className="mt-1 text-xs text-slate-600">Chưa có tài khoản đủ quyền để nhận việc.</p>
-                  ) : null}
-                </>
-              )}
-              <p className="mt-2 text-xs leading-5 text-slate-600">
-                Chỉ tài khoản có quyền xem và đổi trạng thái mới nhận việc. Người được giao hiển thị trên danh sách để theo dõi.
-              </p>
-              {assigneeSaving && <p className="mt-1 text-xs font-medium text-primary">Đang lưu phân công...</p>}
             </div>
 
             {/* Ghi chú nội bộ */}
@@ -606,17 +597,11 @@ export function ContactQuoteDetailPage({
                     <Send className="mr-1.5 h-3 w-3" />
                     {noteSaving ? 'Đang gửi...' : 'Gửi ghi chú'}
                   </Button>
-                  {!noteDraft.trim() && !noteSaving ? (
-                    <p className="text-xs text-slate-600">Nhập ghi chú để bật nút gửi.</p>
-                  ) : null}
+
                 </div>
               ) : (
                 <>
-                  {!isArchived && !canCreateNote ? (
-                    <p className="text-xs text-slate-600">
-                      Bạn có thể xem nhưng không có quyền thêm ghi chú nội bộ.
-                    </p>
-                  ) : null}
+
                   {notes.length === 0 && (
                     <p className="text-sm text-muted-foreground">Chưa có ghi chú nào.</p>
                   )}
@@ -789,7 +774,7 @@ function CustomerCard({
   );
 }
 
-function ProductRow({ item }: { item: WorkbenchRecord }) {
+function ProductRow({ item,canPreview }: { item: WorkbenchRecord; canPreview:boolean }) {
   const productDeleted = Boolean(item.product_group_deleted_at);
   const productName    = formatValue(item.product_group_name ?? item.product_name_snapshot);
   const variantName    = (item.product_variant_name ?? item.variant_name_snapshot) as string | null;
@@ -811,7 +796,7 @@ function ProductRow({ item }: { item: WorkbenchRecord }) {
     <div className="flex gap-3 p-4">
       <div className="h-16 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
         <FileImage
-          fileId={thumbnailId}
+          fileId={canPreview ? thumbnailId : null}
           alt={productName}
           className="h-full w-full object-cover"
           fallback={

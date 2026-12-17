@@ -64,8 +64,9 @@ export class OfflineIntakeController {
     @Query('filter') filter = 'active',
     @Query('staff') staff = '',
     @Query('summary') summary = '',
+    @Query('customer_id') customerId?: string,
   ) {
-    return this.service.queue(actor.id, Number(offset), filter, staff, summary === '1');
+    return this.service.queue(actor.id, Number(offset), filter, staff, summary === '1', customerId);
   }
   @Post('offline-intake')
   create(@CurrentUser() actor: Actor, @Body() input: Record<string, unknown>) {

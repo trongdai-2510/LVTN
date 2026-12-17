@@ -192,7 +192,7 @@ test('khách gửi liên hệ, kinh doanh lọc yêu cầu mới, ghi chú và k
       await expect(contactRow).toBeVisible();
       await contactRow.click();
       await expect(page).toHaveURL(new RegExp(`/contacts/${escapeRegex(contactId)}$`));
-      await expect(page.getByText('Nội dung gửi kèm')).toBeVisible();
+      await expect(page.getByText('Nhu cầu · Website')).toBeVisible();
     });
 
     await test.step('Ghi chú nội bộ và chuyển new → in_progress → done', async () => {
@@ -304,15 +304,18 @@ test('nhân viên chỉ xem liên hệ chỉ thấy đúng phần việc, không
     expect(viewerSession.permissions).not.toContain('contact.update_status');
 
     await seedAuth(page, viewerSession);
+    const hidden = await adminRequest(request, viewerSession, 'GET', `/song-thanh/contacts/${contactId}`);
+    expect(hidden.status()).toBe(404);
     await page.goto(adminPath(`/contacts/${contactId}`));
-    await expect(page.getByRole('heading', { name: contactName, level: 1 })).toBeVisible();
+    await expect(page.getByText('Yêu cầu không còn trong phạm vi xử lý của bạn.')).toBeVisible();
+    await expect(page.getByText(contactName)).toHaveCount(0);
 
     const sidebar = page.locator('[data-admin-sidebar="true"]');
     await expect(sidebar.getByRole('link', { name: 'Liên hệ', exact: true })).toBeVisible();
     await expect(sidebar.getByRole('link', { name: 'Sản phẩm', exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Trạng thái')).toHaveCount(0);
-    await expect(page.getByText('Bạn có thể xem nhưng không có quyền đổi trạng thái.')).toBeVisible();
-    await expect(page.getByText('Bạn có thể xem nhưng không có quyền thêm ghi chú nội bộ.')).toBeVisible();
+    await expect(page.getByRole('combobox', {name:'Người phụ trách'})).toHaveCount(0);
+    await expect(page.getByRole('button', {name:'Hẹn liên hệ'})).toHaveCount(0);
     await expect(page.getByPlaceholder('Ghi chú nội bộ...')).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });

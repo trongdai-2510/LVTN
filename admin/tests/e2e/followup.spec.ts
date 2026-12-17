@@ -29,7 +29,8 @@ test('Zalo intake, closed consultation, private feedback and callback', async ({
   const auth = await getQaAuth(request, api);
   await signIn(page, auth);
   await page.goto('/admin/contacts');
-  await page.getByText('Ghi nhận khách ngoài website', { exact: true }).click();
+  await page.getByRole('button', { name: 'Tiếp nhận yêu cầu' }).click();
+  await page.getByRole('button', { name: 'Khách mới' }).click();
   await page.getByLabel('Tên khách', { exact: true }).fill('QA Zalo ' + randomUUID());
   await page.getByLabel('Số điện thoại', { exact: true }).fill('0908724156');
   await page.getByLabel('Kênh tiếp nhận').selectOption('Zalo');
@@ -47,6 +48,9 @@ test('Zalo intake, closed consultation, private feedback and callback', async ({
   await customer.getByLabel('Ý kiến thêm').fill('Xin tư vấn thêm về công suất');
   await customer.getByRole('button', { name: 'Gửi đánh giá' }).click();
   await expect(customer.getByRole('heading', { name: 'Cảm ơn anh/chị đã phản hồi' })).toBeVisible();
+  await expect(customer.getByText('Đã ghi nhận 2/5 sao')).toBeVisible();
+  await expect(customer.getByText(/Đang cập nhật/)).toHaveCount(0);
+  await customer.screenshot({ path: '../tmp/nia-qa/feedback-thanks.png' });
   await customer.close();
   expect(
     (
@@ -114,6 +118,12 @@ test('assigned quote, partial order, proof and independent commission approval',
   const id = (await fixture.json()).data.quote_request.id;
   const parent = api + '/song-thanh/quotes/' + id,
     follow = api + '/song-thanh/followup/quote/' + id;
+  async function salesQueue() {
+    const response = await request.get(api + '/song-thanh/followup-queue', { headers: sales });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data.items;
+  }
+  expect(await salesQueue()).not.toContainEqual(expect.objectContaining({ id }));
   expect((await request.get(follow, { headers: sales })).status()).toBe(404);
   expect((await request.get(parent, { headers: sales })).status()).toBe(404);
   expect(
@@ -131,20 +141,55 @@ test('assigned quote, partial order, proof and independent commission approval',
       })
     ).ok(),
   ).toBeTruthy();
+  expect(
+    await salesQueue(),
+    'A newly assigned quote is work even before the first appointment',
+  ).toContainEqual(expect.objectContaining({ id, source: 'quote' }));
+  const mine = await request.get(api + '/song-thanh/operations/work?view=mine', { headers: sales });
+  expect(mine.ok(), await mine.text()).toBeTruthy();
+  expect((await mine.json()).data.items).toContainEqual(expect.objectContaining({ source_record_id: id }));
+  const agent = await page
+    .context()
+    .browser()!
+    .newPage({ viewport: { width: 390, height: 830 } });
+  await signIn(agent, staffAuth);
+  await agent.goto('/admin/work?care=assigned');
+  const assignedLink = agent.locator('a[href$="/quotes/' + id + '"]');
+  await expect(assignedLink).toContainText('Mới giao');
+  await assignedLink.click();
+  await expect(agent.getByRole('button', { name: 'Hẹn liên hệ' })).toBeVisible();
   async function change(version: number, action: string, fields: Record<string, unknown> = {}) {
     return request.post(follow, { headers: sales, data: { version, action, ...fields } });
   }
+  const appointment = new Date(Date.now() + 3000).toISOString();
   expect(
     (
       await change(0, 'schedule', {
-        appointment: new Date(Date.now() + 3000).toISOString(),
+        appointment,
         note: 'Gọi lại xác nhận',
       })
     ).ok(),
   ).toBeTruthy();
-  const scheduled = await request.get(api + '/song-thanh/followup-queue', { headers: sales });
-  expect(scheduled.ok(), await scheduled.text()).toBeTruthy();
-  expect((await scheduled.json()).data.items[0].id).toBe(id);
+  const managerPage = await page.context().browser()!.newPage();
+  await signIn(managerPage, admin);
+  await managerPage.goto('/admin/quotes/' + id);
+  const managerPanel = managerPage.getByRole('region', { name: 'Theo dõi chăm sóc' });
+  await expect(managerPanel.getByRole('button', { name: 'Đổi lịch' })).toBeVisible();
+  await expect(managerPanel.getByRole('button', { name: 'Hẹn liên hệ' })).toHaveCount(0);
+  await managerPage.close();
+  const duplicate = await request.post(follow, {
+    headers,
+    data: {
+      version: 1,
+      action: 'schedule',
+      appointment: new Date(Date.now() + 3_600_000).toISOString(),
+      note: 'Quản lý đặt thêm lịch',
+    },
+  });
+  expect(duplicate.status(), 'A second schedule cannot silently replace the current appointment').toBe(409);
+  const unchanged = (await (await request.get(follow, { headers })).json()).data;
+  expect(unchanged).toMatchObject({ version: 1, appointment, next_step: 'Gọi lại xác nhận' });
+  expect((await salesQueue())[0]).toMatchObject({ id, appointment, next_step: 'Gọi lại xác nhận' });
   await expect
     .poll(async () => {
       const response = await request.get(api + '/song-thanh/operations/notifications', { headers: sales });
@@ -157,11 +202,6 @@ test('assigned quote, partial order, proof and independent commission approval',
   const quote = { lines: [{ name: 'Thiết bị A', quantity: 4, price: 200000 }] };
   expect((await change(0, 'quote', quote)).status()).toBe(409);
   expect((await change(1, 'quote', quote)).ok()).toBeTruthy();
-  const agent = await page
-    .context()
-    .browser()!
-    .newPage({ viewport: { width: 390, height: 830 } });
-  await signIn(agent, staffAuth);
   await agent.goto('/admin/quotes/' + id);
   const salesPanel = agent.getByRole('region', { name: 'Theo dõi chăm sóc' });
   await salesPanel.getByRole('button', { name: 'Tạo liên kết báo giá' }).click();
@@ -369,4 +409,82 @@ test('a rejected estimate needs a reason and earns no commission', async ({ requ
   expect(result.stage).toBe('lost');
   expect(result.commission).toBeNull();
   expect((await request.post(url, { headers, data: { action: 'invite', version: 2 } })).status()).toBe(409);
+});
+
+test('existing customer intake links a single profile and manages a single appointment', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90000);
+  const auth = await getQaAuth(request, api);
+  const headers = { Authorization: 'Bearer ' + auth.access_token };
+  const name = 'QA existing ' + randomUUID().slice(0, 8);
+  const created = await request.post(api + '/song-thanh/customers', {
+    headers,
+    data: { full_name: name, phone: '0907777865' },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  await signIn(page, auth);
+  await page.goto('/admin/customers');
+  await page.getByRole('button', { name: 'Tiếp nhận yêu cầu', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tiếp nhận yêu cầu' });
+  await dialog.getByLabel('Tìm khách hàng').fill(name);
+  await dialog.getByRole('button', { name: new RegExp(name) }).click();
+  await dialog.getByLabel('Nhu cầu mới').fill('Khảo sát đèn nhà xưởng');
+  await dialog.getByRole('button', { name: 'Tạo phiếu liên hệ' }).click();
+  await page.waitForURL(/contacts\/[\da-f-]+$/);
+  const id = page.url().split('/').pop();
+  const profile = await request.get(api + '/song-thanh/customers?q=' + encodeURIComponent(name), { headers });
+  const matches = (await profile.json()).data.items;
+  expect(matches).toHaveLength(1);
+  expect(Number(matches[0].contact_count)).toBe(1);
+  const panel = page.getByRole('region', { name: 'Theo dõi chăm sóc' });
+  const follow = api + '/song-thanh/followup/contact/' + id;
+  const appointment = new Date(Date.now() + 3600000).toISOString();
+  await expect(panel.getByRole('button', { name: 'Hẹn liên hệ' })).toBeVisible();
+  const due = await request.post(follow, {
+    headers,
+    data: { action: 'schedule', version: 0, appointment, note: 'Gọi khách' },
+  });
+  expect(due.ok(), await due.text()).toBeTruthy();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(panel.getByText('Gọi khách', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Hẹn liên hệ' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Đổi lịch' }).click();
+  await panel.getByLabel('Ngày giờ hẹn').fill('2035-06-01T10:00');
+  await panel.getByLabel('Việc cần làm').fill('Khảo sát tại chỗ');
+  await panel.getByRole('button', { name: 'Lưu lịch mới' }).click();
+  await expect(panel.getByText('Khảo sát tại chỗ', { exact: true })).toBeVisible();
+  await panel.scrollIntoViewIfNeeded();
+  await panel.screenshot({ path: '../tmp/nia-qa/appointment.png' });
+  await page.goto('/admin/customers/' + matches[0].id);
+  await page.getByRole('button', { name: 'Tiếp nhận', exact: true }).click();
+  const open = dialog.getByRole('region', { name: 'Đang xử lý' });
+  await expect(open).toContainText('Khảo sát tại chỗ');
+  await dialog.screenshot({ path: '../tmp/nia-qa/existing-intake.png' });
+  await open.getByRole('link').click();
+  await page.waitForURL('**/contacts/' + id);
+  await panel.getByRole('button', { name: 'Hoàn tất hẹn' }).click();
+  await panel.getByLabel('Kết quả cuộc hẹn').fill('Khách yêu cầu báo giá');
+  await panel.getByRole('button', { name: 'Ghi nhận kết quả hẹn' }).click();
+  await expect(panel.getByRole('button', { name: 'Hẹn liên hệ' })).toBeVisible();
+  const state = (await (await request.get(follow, { headers })).json()).data;
+  expect(state.appointment).toBeNull();
+  const change = (action: string, version: number, note: string) =>
+    request.post(follow, { headers, data: { action, version, appointment, note } });
+  const race = await Promise.all([
+    change('schedule', 3, 'Gọi lần hai'),
+    change('schedule', 3, 'Đặt lịch khác'),
+  ]);
+  expect(race.map((r) => r.status()).sort()).toEqual([201, 409]);
+  expect((await change('cancel_schedule', 4, '')).status()).toBe(400);
+  expect((await change('cancel_schedule', 4, 'Khách xin hủy')).ok()).toBeTruthy();
+  const cancelled = (await (await request.get(follow, { headers })).json()).data;
+  expect(cancelled.appointment).toBeNull();
+  expect(cancelled.entries[0].details.note).toBe('Khách xin hủy');
+  expect(state.entries.map((e: { action: string }) => e.action)).toEqual([
+    'complete_schedule',
+    'reschedule',
+    'schedule',
+  ]);
 });

@@ -285,9 +285,7 @@ export function ContactQuoteListPage({
 
   return (
     <section className="admin-page">
-      {type==='contact'&&auth.permissions.includes('contact.assign')&&auth.permissions.includes('contact.update_status')&&<OfflineIntake/>}
-      {/* Page header */}
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h1 className="text-[20px] font-semibold leading-7 tracking-tight text-text">
             {text.title}
@@ -298,6 +296,7 @@ export function ContactQuoteListPage({
             </span>
           )}
         </div>
+        {type === 'contact' && <OfflineIntake />}
       </div>
 
       {routeCustomer && <div className="flex flex-wrap items-center gap-3 rounded-sm border border-border bg-panel p-3 text-sm" role="region" aria-label="Bộ lọc hồ sơ khách hàng">
@@ -448,6 +447,7 @@ export function ContactQuoteListPage({
                     id={id}
                     name={name}
                     status={status}
+                    channel={['Hotline','Zalo','Trực tiếp','Email'].includes(String(item.source_page)) ? String(item.source_page) : 'Website'}
                     care={stageKey(String(item.care_stage||''),String(item.care_response||''),item.care_paid_at)}
                     appointment={String(item.care_appointment||'')}
                     phone={String(item.phone || '')}
@@ -501,7 +501,7 @@ function InboxRow({
   id,
   name,
   status,
-  care, appointment,
+  channel, care, appointment,
   phone,
   email,
   preview,
@@ -520,7 +520,7 @@ function InboxRow({
   id: string;
   name: string;
   status: string;
-  care: string; appointment:string;
+  channel: string; care: string; appointment:string;
   phone: string;
   email: string;
   preview: string;
@@ -569,16 +569,17 @@ function InboxRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="min-w-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]">{name}</span>
-          {care?<CareStage stage={care}/>:<Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>}
+          <Badge tone={channel==='Website'?'default':'info'}>{channel}</Badge>
+          {care?<CareStage stage={care}/>:assignee&&status==='new'?<CareStage stage="assigned"/>:<Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>}
           {!assignee&&!archived&&['new','in_progress'].includes(status)&&<CareStage stage="unassigned"/>}
           {appointment&&<span className={Date.parse(appointment)<Date.now()?'font-semibold text-rose-800':'text-slate-700'}>{Date.parse(appointment)<Date.now()?'Quá hẹn':'Hẹn'} · {new Date(appointment).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'})}</span>}
           {archived && <Badge tone="archived">Đã lưu trữ</Badge>}
         </div>
         {contact && (
-          <div className="mt-0.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{contact}</div>
+          <div className="mt-0.5 text-xs text-slate-600 [overflow-wrap:anywhere]">{contact}</div>
         )}
         {preview !== '—' && (
-          <div className="mt-0.5 max-w-[380px] truncate text-[11px] text-muted-foreground">
+          <div className="mt-0.5 max-w-[380px] truncate text-xs text-slate-600">
             {preview}
           </div>
         )}
@@ -586,8 +587,8 @@ function InboxRow({
 
       {/* Meta */}
       <div className="col-start-2 min-w-0 text-left sm:ml-auto sm:shrink-0 sm:text-right">
-        <div className="text-[11px] text-muted-foreground">{formatDate(createdAt)}</div>
-        <div className="mt-0.5 text-[11px] font-medium text-slate-700">
+        <div className="text-xs text-slate-600">{formatDate(createdAt)}</div>
+        <div className="mt-0.5 text-sm font-medium text-slate-700">
           Phụ trách: {assignee ?? 'Chưa giao'}
         </div>
       </div>

@@ -86,8 +86,16 @@ export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
         if (!lease) return;
         let slaValid=true;
         if(event.type==='followup_due' && ['contact','quote'].includes(event.source_module)){
-          slaValid=!!await trx('request_followup').where(event.source_module+'_id',event.source_record_id)
+          const current=await trx('request_followup').where(event.source_module+'_id',event.source_record_id)
             .where('appointment',event.payload.appointment).first('id');
+          slaValid=!!current;
+          if(current){
+            const last=await trx('request_followup_entry').where({followup_id:current.id})
+              .whereIn('action',['schedule','reschedule']).orderBy('id','desc').first('id','action');
+            slaValid=event.payload.schedule_entry != null
+              ? String(last?.id)===String(event.payload.schedule_entry)
+              : last?.action==='schedule';
+          }
         }
         if(['sla_reminder','sla_escalated'].includes(event.type)){
           const sla=await trx('operations_sla_rule').where({id:event.payload.sla_rule_id,enabled:true,version:event.payload.sla_rule_version}).forShare().first('id');

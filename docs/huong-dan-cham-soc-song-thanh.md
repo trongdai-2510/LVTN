@@ -13,16 +13,24 @@ Mở **Tổng quan → Chăm sóc khách hàng** để tìm việc theo giai đo
 
 Khi trình bày, mở hai hồ sơ trình duyệt riêng cho Super Admin và Sales Admin. Dùng cửa sổ riêng tư để đóng vai khách. Chỉ dùng khách và chứng từ giả lập khi diễn tập.
 
+## Khi khách gọi lại
+
+- Trong **Khách hàng**, chọn **Tiếp nhận** ở dòng của khách. Từ **Liên hệ**, dùng **Tiếp nhận yêu cầu → Khách có sẵn** và tìm theo số điện thoại, email hoặc tên.
+- Nếu khách hỏi tiếp về phiếu cũ, chọn đúng phiếu trong **Tiếp tục phiếu đang xử lý**. Xem người phụ trách và lịch hẹn trước khi ghi tương tác. Nhân viên chỉ thấy các phiếu được giao cho mình. Quản lý xem được cả những phiếu chưa giao.
+- Nếu là nhu cầu khác, chọn kênh, nhập **Nhu cầu mới** rồi tạo phiếu. Hồ sơ vẫn giữ lịch sử các lần trước. Các số **liên hệ** và **báo giá** trên danh sách khách mở đúng danh sách theo khách.
+- **Thêm vào danh bạ** chỉ lưu thông tin khách. Khi cần giao việc, dùng **Tiếp nhận yêu cầu**.
+- Khi có hẹn, chọn **Hoàn tất hẹn** để ghi kết quả, **Đổi lịch** để dời giờ hoặc **Hủy lịch** và ghi lý do. Hoàn tất hẹn vẫn giữ phiếu mở. Chọn **Kết thúc tư vấn**, lập báo giá hoặc ghi nhận không chốt tùy kết quả.
+
 ## Thử một đơn hàng có điều chỉnh
 
-1. Ở **Liên hệ → Ghi nhận khách ngoài website**, quản lý chọn Zalo hoặc Hotline, nhập số điện thoại, tên và nhu cầu. Nếu khách gửi từ website, mở thẳng hồ sơ ở **Liên hệ** hoặc **Báo giá**. Không nhập trùng. Việc tiếp nhận cuộc gọi và tin nhắn bên ngoài là thao tác thủ công.
-2. Chọn **Người phụ trách**. Nhân viên mở chuông hoặc **Công việc** để vào hồ sơ. Nhân viên khác không thấy hồ sơ. Nếu nhân viên bán hàng tự nhập khách ngoài website, hệ thống giao cho chính người nhập.
-3. Chọn **Hẹn liên hệ**, nhập thời điểm và việc cần làm. Sau cuộc gọi, ghi tương tác thực tế. Khi có giá, chọn **Lập báo giá**, nhập 4 bộ đèn giá 200.000 đồng mỗi bộ và lưu. Chọn **Tạo liên kết báo giá**, sao chép và gửi riêng cho khách qua kênh đã thống nhất.
+1. Ở **Liên hệ → Tiếp nhận yêu cầu**, quản lý chọn Zalo hoặc Hotline. Với khách lần đầu, chọn **Khách mới**, nhập số điện thoại, tên và nhu cầu. Nếu khách gửi từ website, mở thẳng hồ sơ ở **Liên hệ** hoặc **Báo giá**. Không nhập trùng. Việc tiếp nhận cuộc gọi và tin nhắn bên ngoài là thao tác thủ công.
+2. Chọn **Người phụ trách**. Nhân viên mở chuông, **Công việc → Việc của tôi** hoặc **Chăm sóc và hoa hồng → Mới giao** để vào hồ sơ. Đọc thông báo không làm mất việc. Nhân viên khác không thấy hồ sơ. Nếu nhân viên bán hàng tự nhập khách ngoài website, hệ thống giao cho chính người nhập.
+3. Chọn **Hẹn liên hệ**, nhập thời điểm và việc cần làm. Sau cuộc gọi, chọn **Hoàn tất hẹn** và nhập kết quả. Khi có giá, chọn **Lập báo giá**, nhập 4 bộ đèn giá 200.000 đồng mỗi bộ và lưu. Chọn **Tạo liên kết báo giá**, sao chép và gửi riêng cho khách qua kênh đã thống nhất.
 4. Khách chọn **Cần điều chỉnh** và ghi “Chỉ lấy 2 bộ”. Nhân viên nhận thông báo. Bản này không thể chốt. Chọn **Sửa báo giá**, đổi số lượng thành 2, lưu và gửi liên kết mới. Khách chọn **Đồng ý báo giá**. Liên kết chỉ cho phản hồi một lần trong 7 ngày. Tạo lại liên kết hoặc sửa báo giá sẽ làm liên kết cũ mất hiệu lực.
 5. Nhân viên xác nhận số lượng và mã đơn. Nếu khách xác nhận trực tiếp qua điện thoại khi chưa có phản hồi trên link, ghi cuộc trao đổi rồi chọn **Chốt đơn**. Từ lúc chốt, hồ sơ khóa người hưởng hoa hồng.
 6. Khi đã giao hàng và thu tiền, chính nhân viên phụ trách nộp ảnh JPEG, PNG hoặc WebP tối đa 3 MB. Quản lý mở **Đối soát**. Nếu thiếu chứng từ, chọn **Trả lại** và ghi rõ lý do. Nhân viên nhận thông báo, bổ sung và nộp lại. Lịch sử giữ các lần nộp.
 7. Quản lý đối chiếu mã đơn, ảnh và số tiền. Thử nhập 3% cho đơn 400.000 đồng. Màn hình dự kiến 12.000 đồng cho người phụ trách. Chỉ sau khi xác nhận duyệt, khoản này mới xuất hiện ở **Chờ chi**. 3% chỉ là ví dụ. Hệ thống tính theo giá trị chốt, làm tròn đến đồng.
-8. Sau khi thanh toán bên ngoài hệ thống, quản lý chọn **Ghi phiếu chi**, nhập mã phiếu riêng cho đơn và xác nhận số tiền. Đối chiếu lại ở **Công việc → Đã chi** và **Kết quả nhân viên và hoa hồng**. Hệ thống ghi nhận thanh toán, không thực hiện chuyển tiền.
+8. Sau khi thanh toán bên ngoài hệ thống, quản lý chọn **Ghi phiếu chi**, nhập mã phiếu riêng cho đơn và xác nhận số tiền. Đối chiếu lại ở **Công việc → Chăm sóc và hoa hồng → Đã chi** và **Kết quả nhân viên và hoa hồng**. Hệ thống ghi nhận thanh toán, không thực hiện chuyển tiền.
 
 ## Các tình huống khác
 

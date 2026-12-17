@@ -12,6 +12,8 @@ import { field, integer, invalid, pricedLines } from './followupPolicy';
 const unavailable = () => requestError('FOLLOWUP_NOT_FOUND', 'Hồ sơ không khả dụng.', 404);
 const conflict = () =>
   requestError('FOLLOWUP_CONFLICT', 'Hồ sơ vừa thay đổi. Tải lại trước khi tiếp tục.', 409);
+const validCustomerId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 @Injectable()
@@ -97,9 +99,19 @@ export class FollowupService {
     });
   }
 
-  async queue(user: string, offset: number, filter = 'active', staff = '', summary = false) {
+  async queue(
+    user: string,
+    offset: number,
+    filter = 'active',
+    staff = '',
+    summary = false,
+    customerId?: string,
+  ) {
     const filters: Record<string, string> = {
       active: "q.stage not in ('won','lost','resolved')",
+      assigned: "q.stage='assigned'",
+      unassigned: "q.staff is null and q.stage not in ('won','lost','resolved')",
+      scheduled: 'q.appointment > now()',
       due: 'q.appointment <= now()',
       callback: "q.stage='callback'",
       quoted: "q.stage='quoted'",
@@ -120,16 +132,33 @@ export class FollowupService {
     return this.connection.db.transaction(async (trx) => {
       const actor = await authorizeEffectiveActor(trx, user, []);
       const manager = actor.roles.includes('super_admin');
+      if (
+        customerId !== undefined &&
+        (!validCustomerId(customerId) || !actor.permissions.includes('customer.read'))
+      )
+        throw unavailable();
       const queries = ['contact', 'quote']
         .filter((source) => actor.permissions.includes(source + '.read'))
         .map((source) => {
-          const query = trx('request_followup as f')
-            .join(source + '_request as p', 'p.id', 'f.' + source + '_id')
+          const query = trx(source + '_request as p')
+            .leftJoin('request_followup as f', 'p.id', 'f.' + source + '_id')
             .whereNull('p.deleted_at')
+            .whereNotIn('p.status', ['spam', 'invalid'])
+            .where((scope) => scope.whereNotNull('f.id').orWhereIn('p.status', ['new', 'in_progress']))
             .select(
               'p.id',
               'p.full_name',
-              'f.stage',
+              'p.created_at',
+              'p.phone',
+              trx.raw('left(p.message,120) as subject'),
+              source === 'contact'
+                ? trx.raw(
+                    "case when p.source_page in ('Hotline','Zalo','Trực tiếp','Email') then p.source_page else 'Website' end as channel",
+                  )
+                : trx.raw("'Website'::text as channel"),
+              trx.raw(
+                "coalesce(f.stage, case when p.assigned_to is null then 'unassigned' else 'assigned' end) as stage",
+              ),
               'f.appointment',
               'f.next_step',
               'f.commission',
@@ -141,7 +170,8 @@ export class FollowupService {
               trx.raw('?::text as source', [source]),
               trx.raw('coalesce(f.beneficiary,p.assigned_to) as staff'),
             );
-          if (!manager) query.where('p.assigned_to', actor.logic_user_id);
+          if (customerId) query.where('p.customer_id', customerId);
+          if (!manager) query.where('p.assigned_to', actor.logic_user_id ?? -1);
           return query;
         });
       if (!queries.length) return { items: [], results: [], more: false };
@@ -155,15 +185,17 @@ export class FollowupService {
           trx.raw('count(*) filter(where ' + sql + ')::int as ??', [key]),
         ),
       );
-      if (summary) return { counts };
+      if (summary) return { manager, counts };
       const items = await scoped()
         .select('q.*', 'a.display_name')
         .whereRaw(filters[filter])
         .orderByRaw(
-          "case when q.stage='callback' then 0 when q.appointment<=now() then 1 when q.stage='review' then 2 when q.response is not null then 3 else 4 end, q.appointment asc nulls last, q.paid_at desc nulls last, q.id",
+          "case when q.stage='callback' then 0 when q.appointment<=now() then 1 when q.stage='review' then 2 when q.response is not null then 3 when q.stage='assigned' then 4 else 5 end, q.appointment asc nulls last, q.paid_at desc nulls last, q.created_at desc, q.id",
         )
         .offset(offset)
         .limit(11);
+      if (customerId)
+        return { manager, counts, items: items.slice(0, 10), results: [], more: items.length > 10 };
       const results = await base()
         .whereNotNull('q.staff')
         .groupBy('q.staff', 'a.display_name')
@@ -175,7 +207,7 @@ export class FollowupService {
             "count(*) filter(where commission is not null) as won, count(*) filter(where stage='lost') as lost, sum(commission) as commission, sum(commission) filter(where paid_at is not null) as paid, sum(commission) filter(where paid_at is null) as pending, count(*) filter(where stage='resolved') as resolved, round(avg(score),1) as score, count(score) as ratings",
           ),
         );
-      return { counts, items: items.slice(0, 10), results, more: items.length > 10 };
+      return { manager, counts, items: items.slice(0, 10), results, more: items.length > 10 };
     });
   }
 
@@ -187,20 +219,41 @@ export class FollowupService {
       const channel = field(input.channel, 'Chọn kênh tiếp nhận.', 20);
       if (!['Hotline', 'Zalo', 'Trực tiếp', 'Email'].includes(channel))
         invalid('Kênh tiếp nhận chưa hợp lệ.');
-      const phone = field(input.phone, 'Nhập số điện thoại.', 20);
+      let profile;
+      if (input.customer_id !== undefined) {
+        if (!actor.permissions.includes('customer.read') || !validCustomerId(input.customer_id))
+          throw unavailable();
+        profile = await trx('customer_profile')
+          .where({ id: input.customer_id })
+          .whereNull('deleted_at')
+          .forShare()
+          .first('id', 'full_name', 'phone', 'email', 'company_name');
+        if (!profile) throw unavailable();
+      }
+      const phone = field(profile?.phone || input.phone, 'Nhập số điện thoại.', 20);
       if (!/^\+?[\d ()-]{7,20}$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, '')))
         invalid('Kiểm tra số điện thoại.');
-      const email = input.email ? field(input.email, 'Kiểm tra email.', 150).toLowerCase() : null;
+      const email = profile
+        ? profile.email
+        : input.email
+          ? field(input.email, 'Kiểm tra email.', 150).toLowerCase()
+          : null;
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) invalid('Kiểm tra email.');
       const identity = {
-        full_name: field(input.name, 'Nhập tên khách.', 150),
+        full_name: profile ? profile.full_name : field(input.name, 'Nhập tên khách.', 150),
         phone,
         email,
-        company_name: input.company ? field(input.company, 'Kiểm tra tên công ty.', 150) : null,
+        company_name: profile
+          ? profile.company_name
+          : input.company
+            ? field(input.company, 'Kiểm tra tên công ty.', 150)
+            : null,
       };
       const fields = { ...identity, message: field(input.message, 'Nhập nhu cầu.'), source_page: channel };
       await preventDuplicatePublicSubmission(trx, 'contact_request', fields);
-      const customer = await resolveCustomerIdentity(trx, identity);
+      const customer = profile
+        ? { customer_id: profile.id, review: null }
+        : await resolveCustomerIdentity(trx, identity);
       const [row] = await trx('contact_request')
         .insert({
           ...fields,
@@ -261,6 +314,7 @@ export class FollowupService {
           Number(input.version) !== row.version
         )
           throw conflict();
+        if (parent.status === 'done' && row.version === 0) throw conflict();
         const action = field(input.action, 'Chọn thao tác.', 30);
         const update: Record<string, unknown> = { version: row.version + 1 };
         const details: Record<string, unknown> = {};
@@ -270,10 +324,34 @@ export class FollowupService {
           if (!stages.includes(row.stage)) throw conflict();
         };
         switch (action) {
-          case 'schedule': {
+          case 'complete_schedule':
+          case 'cancel_schedule': {
             allow('open', 'quoted', 'callback');
+            if (!row.appointment) throw conflict();
+            details.previous = row.appointment;
+            details.note = field(
+              input.note,
+              action === 'cancel_schedule' ? 'Nhập lý do hủy hẹn.' : 'Nhập kết quả cuộc hẹn.',
+            );
+            update.appointment = update.next_step = null;
+            break;
+          }
+          case 'schedule':
+          case 'reschedule': {
+            allow('open', 'quoted', 'callback');
+            if (action === 'schedule' && row.appointment)
+              throw requestError(
+                'APPOINTMENT_EXISTS',
+                'Phiếu đã có lịch hẹn. Chọn Đổi lịch để điều chỉnh.',
+                409,
+              );
+            if (action === 'reschedule' && !row.appointment) throw conflict();
             const due = Date.parse(field(input.appointment, 'Chọn ngày hẹn.', 50));
             if (!Number.isFinite(due) || due <= Date.now()) invalid('Chọn lịch hẹn trong tương lai.');
+            if (row.appointment) {
+              if (due === new Date(row.appointment).getTime()) invalid('Chọn giờ hẹn khác lịch hiện tại.');
+              details.previous = row.appointment;
+            }
             update.appointment = details.appointment = new Date(due).toISOString();
             update.next_step = details.note = field(input.note, 'Nhập công việc cần thực hiện.');
             break;
@@ -459,9 +537,10 @@ export class FollowupService {
           user,
           { action },
         );
-        if (action === 'schedule') {
+        if (action === 'schedule' || action === 'reschedule') {
           const reminder = await appendRequestEvent(trx, source, id, 'followup_due', null, {
             appointment: update.appointment,
+            schedule_entry: entry.id,
           });
           await trx('event_outbox')
             .where({ event_id: reminder })
