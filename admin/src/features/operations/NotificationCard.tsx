@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Archive, ArchiveRestore, Check, Mail, Clock, ShieldCheck, Inbox } from '@/components/icons';
 import { formatDate } from '@/lib/formatters';
 import { eventLabels,priorityLabels,notificationSourceLabels,workLabels,type NotificationItem } from './operations.types';
 const securityLabels={status:'Trạng thái tài khoản',role:'Vai trò',permissions:'Quyền truy cập',password:'Mật khẩu',email:'Email đăng nhập'};
@@ -8,6 +9,34 @@ export function NotificationCard({item,busy,onChange,onOpen}:{item:NotificationI
   const care = item.source_module==='contact'||item.source_module==='quote';
   const steps:Record<string,string>={assignee_changed:'Xem phiếu được giao',followup_due:'Mở lịch hẹn',followup_review:'Đối chiếu minh chứng',followup_callback:'Xem yêu cầu gọi lại',proof_returned:'Xem lý do trả lại',quote_response:'Xem phản hồi',commission_approved:'Xem hoa hồng',commission_paid:'Xem phiếu chi'};
   const action=care&&!item.source_archived?(item.work_state==='done'?'Xem kết quả':steps[item.type]??'Xem phiếu'):null;
+  const readLabel=item.read_at?'Đánh dấu chưa đọc':'Đánh dấu đã đọc';
+  const archiveLabel=item.archived_at?'Khôi phục thông báo':'Lưu trữ thông báo';
+  const time = new Date(item.created_at);
+  const today = time.toDateString() === new Date().toDateString();
+  const Icon = item.mandatory ? ShieldCheck : item.type==='followup_due' ? Clock : Inbox;
+  const ReadIcon=item.read_at?Mail:Check, ArchiveIcon=item.archived_at?ArchiveRestore:Archive;
+  const event=eventLabels[item.type]??'Cập nhật nghiệp vụ';
+  const urgent=item.priority==='critical'||item.type==='followup_due';
+  if(onOpen) return <article data-testid="notification-card" className={`flex gap-3 px-4 py-3 ${item.read_at?'bg-panel':'bg-sky-50/70'}`}>
+    <div className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ${urgent?'bg-amber-100 text-amber-900':'bg-blue-100 text-blue-800'}`}><Icon size={17}/></div>
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {!item.read_at&&<span role="img" className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="Chưa đọc"/>}
+        <span>{notificationSourceLabels[item.source_module]}{item.mandatory?' · Bắt buộc':item.priority==='critical'?' · Quan trọng':''}</span>
+        <time className="ml-auto shrink-0 tabular-nums" dateTime={item.created_at} title={formatDate(item.created_at)}>{time.toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',...(today?{}:{day:'2-digit',month:'2-digit'})})}</time>
+      </div>
+      <Link href={item.route} onClick={()=>{if(!item.read_at&&!busy)onChange(item.id,{read:true});onOpen();}} className="group block pt-1 text-sm leading-5 [overflow-wrap:anywhere]">
+        <span className={`block group-hover:underline ${item.read_at?'font-medium':'font-semibold'}`}>{item.mandatory?event:item.title}</span>
+        {!item.mandatory&&<span className="block text-xs leading-5 text-muted-foreground">{event}</span>}
+        {item.source_archived&&<span className="block text-xs">Đã lưu trữ</span>}
+        <span className="inline-block pt-1 text-xs font-semibold text-primary group-hover:underline">{action||(item.mandatory?'Xem bảo mật':'Xem chi tiết')} →</span>
+      </Link>
+    </div>
+    <div className="flex shrink-0 flex-col">
+      <button type="button" disabled={busy} aria-label={readLabel} title={readLabel} onClick={()=>onChange(item.id,{read:!item.read_at})} className="grid size-10 place-items-center rounded-lg text-primary hover:bg-blue-100"><ReadIcon size={17}/></button>
+      {!item.mandatory&&<button type="button" disabled={busy} aria-label={archiveLabel} title={archiveLabel} onClick={()=>onChange(item.id,{archived:!item.archived_at})} className="grid size-10 place-items-center rounded-lg text-muted-foreground hover:bg-blue-100"><ArchiveIcon size={17}/></button>}
+    </div>
+  </article>
   return <article className={`min-w-0 space-y-2 px-4 py-3 ${!item.read_at?'bg-primary/5':''}`} data-testid="notification-card">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       {!item.read_at?<span role="img" className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="Chưa đọc"/>:null}

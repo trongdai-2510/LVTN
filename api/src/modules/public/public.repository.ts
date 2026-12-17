@@ -3093,6 +3093,7 @@ export class PublicRepository {
     items: Array<{
       product_group_id: string;
       product_variant_id: string | null;
+      expected_public_price?: number | null;
       quantity: number | null;
       quantity_raw: string | null;
       quantity_unit: string | null;
@@ -3185,6 +3186,14 @@ export class PublicRepository {
             product_group_id: item.product_group_id,
             product_variant_id: item.product_variant_id
           };
+        }
+      }
+
+      for (const item of input.items) {
+        if (!item.product_variant_id || item.expected_public_price === undefined) continue;
+        const actual = publicPriceAmountAtRequest(lockedVariantMap.get(item.product_variant_id));
+        if (actual !== item.expected_public_price) {
+          throw requestError('PUBLIC_PRICE_CHANGED', 'Giá tham khảo đã thay đổi. Vui lòng chọn lại mã sản phẩm trước khi gửi.', 409);
         }
       }
 

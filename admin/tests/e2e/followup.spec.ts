@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getQaAuth, loginQaActor, type QaAuth } from './qaAuth';
 import { postPublicQaFixture } from './publicQa';
 
@@ -54,6 +56,7 @@ test('Zalo intake, closed consultation, private feedback and callback', async ({
   await panel.getByRole('button', { name: 'Tạo liên kết đánh giá' }).click();
   const link = await panel.getByLabel('Liên kết gửi khách').inputValue();
   const customer = await browser.newPage();
+  expect(link).toMatch(/\/dg#[A-Za-z0-9_-]{22}$/);
   await customer.goto(link);
   await customer.getByRole('button', { name: '2 sao' }).click();
   await customer.getByLabel('Ý kiến thêm').fill('Xin tư vấn thêm về công suất');
@@ -164,6 +167,10 @@ test('assigned quote, partial order, proof and independent commission approval',
     .browser()!
     .newPage({ viewport: { width: 390, height: 830 } });
   await signIn(agent, staffAuth);
+  await agent.goto('/admin/dashboard');
+  const tasks = agent.getByRole('region', { name: 'Việc cần ưu tiên' });
+  await expect(tasks.locator('h3 a[href*="' + id + '"]')).toBeVisible();
+  await expect(tasks.getByText('Không có việc cần chú ý lúc này.')).toHaveCount(0);
   await agent.goto('/admin/work?care=assigned');
   const assignedLink = agent.locator('a[href$="/quotes/' + id + '"]');
   await expect(assignedLink).toContainText('Mới giao');
@@ -229,6 +236,7 @@ test('assigned quote, partial order, proof and independent commission approval',
   const salesPanel = agent.getByRole('region', { name: 'Theo dõi chăm sóc' });
   await salesPanel.getByRole('button', { name: 'Tạo liên kết báo giá' }).click();
   const url = await salesPanel.getByLabel('Liên kết gửi khách').inputValue();
+  expect(url).toMatch(/\/bg#[A-Za-z0-9_-]{22}$/);
   const token = url.split('#')[1];
   const feedback = api + '/public/service-feedback/';
   const preview = (await (await request.post(feedback + 'quote', { data: { token } })).json()).data;
@@ -538,4 +546,105 @@ test('existing customer intake links a single profile and manages a single appoi
     'reschedule',
     'schedule',
   ]);
+});
+
+test('reference price, negotiated price, private reason and expiring customer links', async ({ request }) => {
+  const database = process.env.DATABASE_NAME;
+  expect(database).toMatch(/_qa_nia_\d{13}$/);
+  expect(database).toBe(process.env.NIA_QA_DATABASE);
+  const db = createRequire(resolve('../api/package.json'))('knex')({
+    client: 'pg',
+    connection: {
+      host: process.env.DATABASE_HOST,
+      port: Number(process.env.DATABASE_PORT || 5432),
+      database,
+      user: process.env.DATABASE_USER,
+      password: process.env.DATABASE_PASSWORD,
+    },
+  });
+  try {
+    const v = await db('product_variant as v')
+      .join('product_group as g', 'v.product_group_id', 'g.id')
+      .where({
+        'v.status': 'active',
+        'g.status': 'active',
+        'v.publish_status': 'published',
+        'g.publish_status': 'published',
+        'v.review_status': 'approved',
+        'g.review_status': 'approved',
+      })
+      .whereNull('v.deleted_at')
+      .whereNull('g.deleted_at')
+      .whereNotNull('v.model_code')
+      .orderBy('v.id')
+      .first('v.id', 'v.model_code', 'v.product_group_id', 'v.public_price_mode', 'v.public_price_amount');
+    const variant = () => db('product_variant').where({ id: v.id });
+    const fixture = (expected_public_price: number) =>
+      postPublicQaFixture(request, '/public/quote-requests', {
+        full_name: 'QA price ' + randomUUID(),
+        phone: '0901234567',
+        email: randomUUID() + '@qa.invalid',
+        items: [
+          {
+            product_group_id: v.product_group_id,
+            product_variant_id: v.id,
+            quantity: 4,
+            expected_public_price,
+          },
+        ],
+      });
+    let id: string;
+    try {
+      await variant().update({ public_price_mode: 'public_price', public_price_amount: 250000 });
+      expect((await fixture(300000)).status()).toBe(409);
+      const accepted = await fixture(250000);
+      expect(accepted.ok(), await accepted.text()).toBeTruthy();
+      id = (await accepted.json()).data.quote_request.id;
+      await variant().update({ public_price_amount: 260000 });
+      const admin = await getQaAuth(request, api);
+      const headers = { Authorization: 'Bearer ' + admin.access_token };
+      const path = api + '/song-thanh/quotes/' + id;
+      const detail = (await (await request.get(path, { headers })).json()).data;
+      const assigned = await request.put(path + '/assignee', {
+        headers,
+        data: { assigned_to: detail.assignee_options[0].id, expected_version: detail.quote.version },
+      });
+      expect(assigned.ok(), await assigned.text()).toBeTruthy();
+      const change = (action: string, version: number, lines?: unknown[]) =>
+        request.post(api + '/song-thanh/followup/quote/' + id, { headers, data: { action, version, lines } });
+      const line = { name: v.model_code, variant_id: v.id, quantity: 4, price: 230000, reference: 250000 };
+      expect((await change('quote', 0, [line])).status()).toBe(400);
+      expect((await change('quote', 0, [{ ...line, reference: 230000 }])).status()).toBe(400);
+      const internal = { ...line, reason: 'QA private discount' };
+      const saved = await change('quote', 0, [internal]);
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+      const share = async (version: number) =>
+        (await (await change('share_quote', version)).json()).data.token;
+      const preview = (token: string) =>
+        request.post(api + '/public/service-feedback/quote', { data: { token } });
+      const token = await share(1);
+      expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+      const response = (await (await preview(token)).json()).data;
+      expect(response.total).toBe(920000);
+      expect(response.lines).toEqual([{ name: v.model_code, price: 230000, quantity: 4 }]);
+      const follow = () => db('request_followup').where({ quote_id: id });
+      const old = randomBytes(32).toString('hex');
+      await follow().update({ share_hash: createHash('sha256').update(old).digest('hex') });
+      expect((await preview(old)).ok()).toBeTruthy();
+      const fresh = await share(2);
+      expect((await preview(old)).status()).toBe(404);
+      await follow().update({ share_until: new Date(Date.now() - 60000) });
+      expect((await preview(fresh)).status()).toBe(404);
+      const current = await share(3);
+      expect((await change('quote', 4, [internal])).ok()).toBeTruthy();
+      expect((await preview(current)).status()).toBe(404);
+    } finally {
+      await variant().update({
+        public_price_mode: v.public_price_mode,
+        public_price_amount: v.public_price_amount,
+      });
+    }
+  } finally {
+    await db.destroy();
+  }
 });

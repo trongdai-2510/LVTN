@@ -251,5 +251,7 @@ test('public price rejects letters, exponent notation and pasted text while reta
   const price=dialog.getByLabel('Giá công khai (đồng)',{exact:true});await price.fill('1250000');await price.pressSequentially('abc');
   await expect(price).toHaveValue('1250000');await expect(dialog.getByRole('alert')).toContainText('Giá chỉ nhận chữ số');
   await price.fill('2e6');await expect(price).toHaveValue('1250000');
-  await price.fill('1500000');await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog.getByText(/Xem trước: 1\.500\.000\s*₫/)).toBeVisible();
+  await price.fill('12345678901');await expect(price).toHaveValue('1250000');
+  await price.fill('2147483648');await expect(price).toHaveValue('1250000');
+  await price.fill('1500000');await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog.getByText(/Giá tham khảo trên website · 1\.500\.000\s*₫/)).toBeVisible();
 });

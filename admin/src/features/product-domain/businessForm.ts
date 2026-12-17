@@ -70,7 +70,7 @@ export function validateBusinessForm(
       }
       if (
         form.public_price_mode === 'public_price' &&
-        (!form.public_price_amount.trim() ||
+        (!/^\d+$/.test(form.public_price_amount) ||
           !Number.isSafeInteger(Number(form.public_price_amount)) ||
           Number(form.public_price_amount) < 1 ||
           Number(form.public_price_amount) > 2_147_483_647)

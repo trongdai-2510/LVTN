@@ -162,6 +162,59 @@
 .box:last-child {
   padding-bottom: 0;
 }
+.report [data-metric] i {
+  display: inline-block;
+  margin-left: 5px;
+  font-style: normal;
+  color: #18669f;
+}
+.tiles button[data-metric='revenue'] strong {
+  color: #095896;
+}
+.finance,
+.columns {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+.finance {
+  background: #f1f6fa;
+  border-radius: 8px;
+  margin-bottom: 18px;
+}
+.finance button {
+  background: transparent;
+  border: 1px solid transparent;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  text-align: left;
+  font-weight: 500;
+  padding: 12px;
+}
+.finance strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.finance [data-metric='paid']:enabled strong {
+  color: #067054;
+}
+.strip [data-metric='pending']:enabled strong {
+  color: #994400;
+}
+.columns {
+  font-size: 13px;
+  font-weight: 600;
+  color: #50637a;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.columns span:last-child {
+  text-align: right;
+}
+.columns,
+.box button.staff {
+  grid-template-columns: 1.1fr 1.4fr 1fr 1fr;
+}
 .box button.staff {
   border: 0;
   border-bottom: 1px solid var(--border);
@@ -169,7 +222,6 @@
   padding-inline: 0;
   text-align: left;
   display: grid;
-  grid-template-columns: 1.1fr 1.4fr 1fr 1fr;
   gap: 12px;
   align-items: center;
   min-height: 58px;
@@ -244,6 +296,9 @@
   color: #20334d;
 }
 @media (max-width: 1050px) {
+  .columns {
+    display: none;
+  }
   .tiles,
   .strip,
   .box .strip:has(> :nth-child(4):last-child) {
@@ -275,6 +330,7 @@
   .tools > * {
     flex: 1 1 130px;
   }
+  .finance,
   .criteria,
   .box button.staff {
     grid-template-columns: 1fr;

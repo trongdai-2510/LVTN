@@ -170,7 +170,7 @@ export function VariantSummaryCard({
         <span className="mt-1 block break-all text-sm text-muted-foreground">
           <strong className="font-semibold text-text">Mã sản phẩm: {variant.model_code?String(variant.model_code):'Chưa nhập mã model'}</strong> ·{' '}
           {variant.public_price_mode === 'public_price'
-              ? formatCurrency(variant.public_price_amount)
+              ? 'Giá tham khảo ' + formatCurrency(variant.public_price_amount)
               : 'Liên hệ để báo giá'}
         </span>
         <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">
@@ -315,7 +315,7 @@ export function VariantEditorPanel({
               <div className="mt-1 break-all text-xs text-muted-foreground">
                 {variantCodeSummary(variant) ?? 'Chưa có mã model hoặc mã ngoài'} ·{' '}
                 {variant.public_price_mode === 'public_price'
-                  ? formatCurrency(variant.public_price_amount)
+                  ? 'Giá tham khảo ' + formatCurrency(variant.public_price_amount)
                   : 'Liên hệ để báo giá'}
               </div>
             </div>
@@ -840,7 +840,7 @@ function VariantBasicFields({
           />
           {draft.public_price_mode === 'public_price' && canPreviewPublicPrice(draft.public_price_amount) ? (
             <p className="mt-1 text-sm font-semibold text-primaryStrong">
-              Xem trước: {formatCurrency(draft.public_price_amount)}
+              Giá tham khảo trên website · {formatCurrency(draft.public_price_amount)}
             </p>
           ) : null}
         </div>

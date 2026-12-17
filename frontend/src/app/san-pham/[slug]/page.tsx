@@ -224,11 +224,11 @@ export default async function ProductDetailPage({
       ...(variant.model_code ? { model: variant.model_code } : {}),
       ...commonProductProperties,
       description: plainText(variant.detailed_description) || productDescription,
-      offers: {
-        '@type': 'Offer',
-        url: variantUrl,
-        priceCurrency: 'VND',
-        price: variant.public_price_amount
+      additionalProperty: {
+        '@type': 'PropertyValue',
+        name: 'Giá tham khảo',
+        unitText: 'VND',
+        value: variant.public_price_amount
       }
     };
   });

@@ -220,13 +220,16 @@ export function ProductDetailOverview({
               data-product-public-price="true"
             >
               <p className="text-xs font-semibold uppercase tracking-wide text-body/70">
-                Giá sản phẩm đang chọn
+                Giá tham khảo
               </p>
               <p className="mt-1 text-[25px] font-bold leading-8 tabular-nums tracking-tight text-secondary sm:text-[29px] sm:leading-9">
                 {publicPrice}
               </p>
+              <p className="mt-1 text-sm text-body">Đơn giá chính thức theo báo giá anh/chị xác nhận.</p>
             </div>
-          ) : null}
+          ) : (
+            <p className="mb-3 font-semibold text-secondary">Liên hệ báo giá</p>
+          )}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <button
               className="inline-flex min-h-11 items-center justify-center rounded-xs bg-primary px-4 py-2.5 text-[14px] font-bold leading-5 text-white transition hover:bg-primaryStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"

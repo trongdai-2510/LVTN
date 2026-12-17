@@ -330,7 +330,7 @@ export function ProductListingClient({
         })
       };
     }),
-    ...(listingState.status ? [{ key: 'status', label: listingState.status === 'has_price' ? 'Có giá công khai' : 'Liên hệ báo giá', href: buildCurrentListingHref({ status: '', page: 1 }) }] : []),
+    ...(listingState.status ? [{ key: 'status', label: listingState.status === 'has_price' ? 'Có giá tham khảo' : 'Liên hệ báo giá', href: buildCurrentListingHref({ status: '', page: 1 }) }] : []),
     ...parseSpecFilterTokenList(currentSpecFiltersParam).map((token) => ({
       key: `spec:${token}`,
       label: productGroupsResponse.facets.specs.flatMap((group) => group.options).find((option) => option.token === token)?.label ?? token,

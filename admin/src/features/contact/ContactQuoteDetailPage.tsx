@@ -417,6 +417,9 @@ export function ContactQuoteDetailPage({
             defaults={quoteItems.map(item => ({
               name: String(item.product_variant_model_code || item.product_group_name || ''),
               quantity: Number(item.quantity) || 0,
+              variant_id: item.product_variant_model_code ? String(item.product_variant_id || '') : undefined,
+              origin: 'request' as const,
+              reference: Number(item.public_price_amount_at_request) || null,
               price: Number(item.public_price_amount_at_request) || 0
             }))}
           />
@@ -827,7 +830,7 @@ function ProductRow({ item,canPreview }: { item: WorkbenchRecord; canPreview:boo
 
         {priceSnapshot !== null && priceSnapshot > 0 ? (
           <p className="mt-2 text-sm font-semibold tabular-nums text-primary">
-            Giá công khai lúc gửi: {quotePriceFormatter.format(priceSnapshot)}
+            Giá tham khảo lúc gửi: {quotePriceFormatter.format(priceSnapshot)}
           </p>
         ) : null}
 

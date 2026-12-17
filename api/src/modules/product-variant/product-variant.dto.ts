@@ -117,7 +117,6 @@ export class CreateProductVariantDto {
   public_price_mode?: 'public_price' | 'contact_for_quote';
 
   @IsOptional()
-  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(PRODUCT_VARIANT_MAX_PUBLIC_PRICE_AMOUNT)
@@ -181,7 +180,6 @@ export class UpdateProductVariantDto extends ProductChildVersionDto {
   public_price_mode?: 'public_price' | 'contact_for_quote';
 
   @IsOptional()
-  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(PRODUCT_VARIANT_MAX_PUBLIC_PRICE_AMOUNT)

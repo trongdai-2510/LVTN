@@ -7,6 +7,7 @@ import { appendRequestEvent } from './requestEvents';
 import { preventDuplicatePublicSubmission } from '../public/publicSubmission';
 import { resolveCustomerIdentity, recordCustomerMatchReview } from '../customer/customerIdentity';
 import { requestError, type RequestSource } from './requestWorkPolicy';
+import { publicPriceAmountAtRequest } from '../public/publicQuotePrice';
 import { field, integer, invalid, pricedLines } from './followupPolicy';
 
 const unavailable = () => requestError('FOLLOWUP_NOT_FOUND', 'Hồ sơ không khả dụng.', 404);
@@ -14,6 +15,10 @@ const conflict = () =>
   requestError('FOLLOWUP_CONFLICT', 'Hồ sơ vừa thay đổi. Tải lại trước khi tiếp tục.', 409);
 const validCustomerId = (id: unknown): id is string =>
   typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+// Keep the original 64-character invitations valid until their normal expiry.
+const issueLinkToken = () => randomBytes(16).toString('base64url');
+const isLinkToken = (value: unknown): value is string =>
+  typeof value === 'string' && /^(?:[A-Za-z0-9_-]{22}|[a-f0-9]{64})$/.test(value);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 @Injectable()
@@ -70,8 +75,15 @@ export class FollowupService {
         .orderBy('v.model_code')
         .orderBy('v.id')
         .limit(8)
-        .select('v.id', 'v.model_code as model', 'g.name');
-      return { items };
+        .select('v.id', 'v.model_code as model', 'g.name', 'v.public_price_mode', 'v.public_price_amount');
+      return {
+        items: items.map((v) => ({
+          id: v.id,
+          model: v.model,
+          name: v.name,
+          reference: publicPriceAmountAtRequest(v),
+        })),
+      };
     });
   }
 
@@ -461,7 +473,7 @@ export class FollowupService {
             allow('quoted');
             if (row.response) throw conflict();
             if (parent.assigned_to == null) invalid('Phân công trước khi gửi báo giá.');
-            token = randomBytes(32).toString('hex');
+            token = issueLinkToken();
             update.share_hash = hash(token);
             update.share_until = new Date(Date.now() + 7 * 86400000);
             break;
@@ -490,7 +502,57 @@ export class FollowupService {
                 409,
               );
             const quote = pricedLines(input.lines);
-            Object.assign(details, quote);
+            // Only the server supplies reference prices. Keep the customer's original
+            // snapshot even if the catalog has since changed or hidden that price.
+            const models = quote.lines.map((l) => l.name.toLowerCase());
+            const requested =
+              source === 'quote'
+                ? await trx('quote_item as q')
+                    .join('product_variant as v', 'v.id', 'q.product_variant_id')
+                    .where('q.quote_request_id', id)
+                    .whereNull('q.deleted_at')
+                    .select('v.id', 'v.model_code', 'q.public_price_amount_at_request')
+                : [];
+            const catalog = await trx('product_variant as v')
+              .join('product_group as g', 'g.id', 'v.product_group_id')
+              .whereNull('v.deleted_at')
+              .whereNull('g.deleted_at')
+              .where({
+                'v.status': 'active',
+                'g.status': 'active',
+                'v.publish_status': 'published',
+                'g.publish_status': 'published',
+                'v.review_status': 'approved',
+                'g.review_status': 'approved',
+              })
+              .whereRaw('lower(v.model_code) = any(?::text[])', [models])
+              .select('v.id', 'v.model_code', 'v.public_price_mode', 'v.public_price_amount');
+            const lines = quote.lines.map((line, i) => {
+              const raw = (input.lines as Record<string, unknown>[])[i];
+              const matches = (v: { id: string; model_code: string | null }) =>
+                v.model_code?.toLowerCase() === models[i] && (!raw.variant_id || v.id === raw.variant_id);
+              const original = requested.find(matches);
+              const product = catalog.find(matches);
+              if (raw.variant_id && !original && !product)
+                invalid('Mã vật tư đã thay đổi. Chọn lại từ danh mục.');
+              const reference = original
+                ? original.public_price_amount_at_request
+                : publicPriceAmountAtRequest(product);
+              if (raw.reference !== undefined && raw.reference !== reference)
+                invalid('Giá tham khảo đã đổi. Chọn lại mã ' + line.name + ' để kiểm tra.');
+              const reason =
+                reference && reference !== line.price
+                  ? field(raw.reason, 'Nêu lý do điều chỉnh đơn giá ' + line.name + '.', 300)
+                  : undefined;
+              return {
+                ...line,
+                variant_id: original?.id ?? product?.id,
+                reference,
+                origin: original ? 'request' : product ? 'catalog' : 'manual',
+                reason,
+              };
+            });
+            Object.assign(details, { lines, total: quote.total });
             update.stage = 'quoted';
             update.response = null;
             update.response_note = null;
@@ -526,6 +588,7 @@ export class FollowupService {
               invalid('Kiểm tra số lượng từng dòng.');
             const selected = quantities;
             const lines = original.map((line, i) => ({
+              ...last.details.lines[i],
               ...line,
               quantity: integer(selected[i], 0, line.quantity),
             }));
@@ -600,7 +663,7 @@ export class FollowupService {
           case 'invite': {
             allow('won', 'resolved', 'aftercare');
             if (row.rated_at) throw conflict();
-            token = randomBytes(32).toString('hex');
+            token = issueLinkToken();
             update.token_hash = hash(token);
             update.expires_at = new Date(Date.now() + 7 * 86400000);
             break;
@@ -696,7 +759,7 @@ export class FollowupService {
   }
 
   async sharedQuote(token: unknown, input?: Record<string, unknown>) {
-    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw unavailable();
+    if (!isLinkToken(token)) throw unavailable();
     return this.connection.db.transaction(async (trx) => {
       const where = { share_hash: hash(token), stage: 'quoted' };
       const ref = await trx('request_followup').where(where).first('contact_id', 'quote_id');
@@ -755,7 +818,7 @@ export class FollowupService {
   }
 
   async rate(token: unknown, input: Record<string, unknown>) {
-    if (typeof token !== 'string' || !/^\w{64}$/.test(token)) throw unavailable();
+    if (!isLinkToken(token)) throw unavailable();
     const score = integer(input.score, 1, 5);
     if (typeof input.callback !== 'boolean') invalid('Chọn kết quả hỗ trợ.');
     const comment = field(input.comment || '—', 'Nhận xét tối đa 1000 ký tự.');

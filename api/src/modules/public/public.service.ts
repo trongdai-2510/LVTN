@@ -1457,6 +1457,7 @@ export class PublicService {
       items: normalizedItems.map((item) => ({
         product_group_id: item.product_group_id,
         product_variant_id: item.product_variant_id ?? null,
+        expected_public_price: item.expected_public_price,
         quantity: item.quantity,
         quantity_raw: item.quantity_raw,
         quantity_unit: item.quantity_unit,

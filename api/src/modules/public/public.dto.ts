@@ -304,6 +304,12 @@ export class CreatePublicContactRequestDto {
 }
 
 export class PublicQuoteRequestItemDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(POSTGRES_INTEGER_MAX)
+  expected_public_price?: number | null;
+
   @Transform(({ value }) => trimRequiredString(value))
   @IsUUID()
   product_group_id!: string;

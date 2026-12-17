@@ -30,6 +30,8 @@ export class PublicApiError extends Error {
   ) {
     super(code === 'PUBLIC_REQUEST_DUPLICATE'
       ? 'Yêu cầu đã được tiếp nhận.'
+      : code === 'PUBLIC_PRICE_CHANGED'
+      ? 'Giá tham khảo đã thay đổi. Vui lòng chọn lại mã sản phẩm trước khi gửi.'
       : code === 'RECAPTCHA_REJECTED'
       ? 'Chưa xác minh được yêu cầu.'
       : code === 'RECAPTCHA_UNAVAILABLE'

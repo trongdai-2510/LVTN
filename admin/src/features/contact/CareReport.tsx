@@ -469,7 +469,11 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
     if (k === 'won') note = 'Tỷ lệ chốt ' + closeRate(total);
     return (
       <button type="button" key={k} data-metric={k} disabled={!count(k)} onClick={() => open(k)}>
-        <span>{labels[k]}</span>
+        <span>
+          {labels[k]}
+          {(k === 'paid' || k === 'earned') && ' · ' + month.slice(5) + '/' + month.slice(0, 4)}
+          {!!count(k) && <i aria-hidden="true">↗</i>}
+        </span>
         <strong>{value}</strong>
         {!!note && <small>{note}</small>}
       </button>
@@ -575,6 +579,10 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
       {data && (
         <>
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
+          <div className={css.finance}>
+            {tile('earned')}
+            {tile('paid')}
+          </div>
           <div className={css.box}>
             <div className={css.bar}>
               <h3>Cần xử lý hiện tại</h3>
@@ -602,6 +610,12 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
           {data.manager && !current && data.items.some((r) => r.can_review || r.reviews.length > 0) && (
             <section className={css.box}>
               <h3>Nhân viên và đánh giá tháng</h3>
+              <div className={css.columns} aria-hidden="true">
+                <span>Nhân viên</span>
+                <span>Đơn và doanh số duyệt</span>
+                <span>Điểm khách</span>
+                <span>Quản lý</span>
+              </div>
               {data.items
                 .filter((r) => r.can_review || r.reviews.length > 0)
                 .map((r) => (
@@ -613,7 +627,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
                     <span>
                       {val(r.metrics, 'rated')
                         ? 'Khách · ' + average(r.metrics) + ' (' + val(r.metrics, 'rated') + ')'
-                        : 'Chưa có đánh giá của khách'}
+                        : 'Chưa có đánh giá'}
                     </span>
                     <strong>
                       {r.reviews[0]
@@ -640,19 +654,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
               Chi tiết tháng {month.slice(5)}/{month.slice(0, 4)}
             </h3>
             <div className={css.strip}>
-              {(
-                [
-                  'received',
-                  'quoted',
-                  'resolved',
-                  'lost',
-                  'earned',
-                  'paid',
-                  'returned',
-                  'serviced',
-                  'low',
-                ] as Key[]
-              ).map(tile)}
+              {(['received', 'quoted', 'resolved', 'lost', 'returned', 'serviced', 'low'] as Key[]).map(tile)}
             </div>
             <details>
               <summary>Cách tính</summary>

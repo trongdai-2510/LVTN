@@ -22,7 +22,7 @@ export function pricedLines(value: unknown) {
     return {
       name: field(row.name, 'Nhập tên vật tư.', 200),
       quantity: integer(row.quantity, 1, 100000),
-      price: integer(row.price, 1, 1000000000),
+      price: integer(row.price, 1, 2_147_483_647),
     };
   });
   const total = lines.reduce((sum, row) => sum + row.quantity * row.price, 0);

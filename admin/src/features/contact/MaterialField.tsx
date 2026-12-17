@@ -3,17 +3,19 @@ import { useEffect, useId, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import styles from './followup.module.css';
 
-type Material = { id: string; model: string; name: string };
+type Material = { id: string; model: string; name: string; reference: number | null };
 export function MaterialField({
   path,
   index,
+  selected,
   value,
   change,
 }: {
   path: string;
   index: number;
+  selected: boolean;
   value: string;
-  change: (v: string) => void;
+  change: (v: string, material?: Material) => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false),
@@ -47,7 +49,7 @@ export function MaterialField({
     };
   }, [path, term, visible]);
   function pick(item: Material) {
-    change(item.model);
+    change(item.model, item);
     setOpen(false);
   }
   return (
@@ -66,7 +68,11 @@ export function MaterialField({
         aria-activedescendant={visible && cursor >= 0 ? id + '-' + cursor : undefined}
         value={value}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          const exact = items.filter((item) => item.model.toLowerCase() === term.toLowerCase());
+          if (!selected && exact.length === 1) pick(exact[0]);
+          else setOpen(false);
+        }}
         onChange={(e) => {
           setOpen(true);
           setItems([]);
@@ -107,6 +113,11 @@ export function MaterialField({
               >
                 <b>{item.model}</b>
                 <span>{item.name}</span>
+                <small>
+                  {item.reference
+                    ? 'Tham khảo · ' + item.reference.toLocaleString('vi-VN') + ' đ'
+                    : 'Liên hệ báo giá'}
+                </small>
               </li>
             ))}
           </ul>

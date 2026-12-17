@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { PriceInput } from '@/components/form/PriceInput';
 import { MaterialField } from './MaterialField';
 import { Clock } from '@/components/icons';
 import { apiClient, ApiClientError } from '@/lib/api-client';
@@ -63,7 +64,15 @@ const localTime = (stamp: string) => {
   const time = new Date(stamp);
   return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
-type Line = { name: string; quantity: number; price: number };
+type Line = {
+  name: string;
+  quantity: number;
+  price: number;
+  variant_id?: string;
+  reference?: number | null;
+  origin?: 'request' | 'catalog' | 'manual';
+  reason?: string;
+};
 type Entry = {
   id: string;
   actor: string;
@@ -112,6 +121,11 @@ type State = {
 const money = (amount: number | string) => Number(amount).toLocaleString('vi-VN') + ' đ';
 const date = (value: string) =>
   new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
+function difference(line: Line) {
+  if (!line.reference || !line.price || line.price === line.reference) return '';
+  const delta = line.price - line.reference;
+  return (delta > 0 ? '+' : '−') + money(Math.abs(delta)) + ' / đơn vị';
+}
 const emptyLine = (): Line => ({ name: '', quantity: 1, price: 0 });
 export function FollowupPanel({
   source,
@@ -382,7 +396,7 @@ export function FollowupPanel({
       if (result.token)
         setUrl(
           (process.env.NEXT_PUBLIC_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '') +
-            (choice === 'share_quote' ? '/phan-hoi-bao-gia#' : '/danh-gia-ho-tro#') +
+            (choice === 'share_quote' ? '/bg#' : '/dg#') +
             result.token,
         );
       if (!result.token) {
@@ -552,6 +566,19 @@ export function FollowupPanel({
                 ))}
               </details>
             )}
+            {(orderEntry?.details.lines ?? latest)
+              .filter((l) => l.quantity > 0 && l.reason)
+              .map((line, i) => (
+                <div className={styles.priceComparison} key={i}>
+                  <b>{line.name}</b>
+                  <span>
+                    {line.origin === 'request' ? 'Lúc gửi yêu cầu' : 'Tham khảo'} {money(line.reference!)} →
+                    Báo giá {money(line.price)}
+                  </span>
+                  <strong>{difference(line)}</strong>
+                  <p>{line.reason}</p>
+                </div>
+              ))}
             <dl>
               {data.order_ref && (
                 <div>
@@ -645,7 +672,7 @@ export function FollowupPanel({
                 </div>
               )
             )}
-            {!archived && choice && (
+            {!archived && choice && !(url && (choice === 'share_quote' || choice === 'invite')) && (
               <form
                 ref={activeForm}
                 className="scroll-mt-24"
@@ -783,10 +810,30 @@ export function FollowupPanel({
                         <MaterialField
                           path={path}
                           value={l.name}
+                          selected={Boolean(l.variant_id)}
                           index={i}
-                          change={(name) => {
+                          change={(name, material) => {
                             dirty.current = true;
-                            changeLine(i, { name });
+                            const original = defaults.find(
+                              (row) =>
+                                row.name.trim().toLowerCase() === name.trim().toLowerCase() &&
+                                (!material || !row.variant_id || row.variant_id === material.id),
+                            );
+                            const reference = original ? original.reference : material?.reference;
+                            changeLine(i, {
+                              name,
+                              variant_id: original?.variant_id ?? material?.id,
+                              origin: original ? 'request' : material ? 'catalog' : 'manual',
+                              reference,
+                              price:
+                                material &&
+                                !l.variant_id &&
+                                l.price &&
+                                l.name.trim().toLowerCase() === name.toLowerCase()
+                                  ? l.price
+                                  : (reference ?? (l.variant_id ? 0 : l.price)),
+                              reason: undefined,
+                            });
                           }}
                         />
                         <label>
@@ -801,18 +848,36 @@ export function FollowupPanel({
                         </label>
                         <label>
                           Đơn giá (đ)
-                          <input
+                          <PriceInput
                             required
-                            type="number"
-                            min="1"
-                            value={l.price || ''}
-                            onChange={(e) => changeLine(i, { price: Number(e.target.value) })}
+                            value={l.price ? String(l.price) : ''}
+                            onChange={(v) => changeLine(i, { price: Number(v) })}
                           />
                         </label>
                         {lines.length > 1 && (
                           <button type="button" onClick={() => setLines(lines.filter((_, n) => n !== i))}>
                             Bỏ dòng {i + 1}
                           </button>
+                        )}
+                        {l.reference != null && (
+                          <div className={styles.priceComparison}>
+                            <span>
+                              {l.origin === 'request' ? 'Lúc gửi yêu cầu' : 'Giá tham khảo'} ·{' '}
+                              {money(l.reference)}
+                            </span>
+                            {difference(l) && <strong>{difference(l)}</strong>}
+                            {difference(l) && (
+                              <label>
+                                Lý do điều chỉnh dòng {i + 1}
+                                <input
+                                  required
+                                  maxLength={300}
+                                  value={l.reason ?? ''}
+                                  onChange={(e) => changeLine(i, { reason: e.target.value })}
+                                />
+                              </label>
+                            )}
+                          </div>
                         )}
                       </div>
                     ))}
@@ -930,9 +995,9 @@ export function FollowupPanel({
               </form>
             )}
             {url && !stale && (
-              <>
+              <div className={styles.customerLink}>
                 <label>
-                  Liên kết gửi khách qua Zalo hoặc email
+                  Liên kết gửi khách · {url.includes('/bg#') ? 'Báo giá' : 'Đánh giá'}
                   <input readOnly value={url} onFocus={(e) => e.target.select()} />
                 </label>
                 <button
@@ -948,7 +1013,7 @@ export function FollowupPanel({
                 >
                   Sao chép liên kết
                 </button>
-              </>
+              </div>
             )}
             {data.entries.length > 0 && (
               <details className={styles.log}>
@@ -988,6 +1053,12 @@ export function FollowupPanel({
                       {e.details.lines?.map((l, i) => (
                         <p key={i}>
                           {l.name} · {l.quantity} × {money(l.price)}
+                          {l.reason && (
+                            <small>
+                              {' '}
+                              · {difference(l)} · {l.reason}
+                            </small>
+                          )}
                         </p>
                       ))}
                       {e.details.total != null && <p>Tổng {money(e.details.total)}</p>}

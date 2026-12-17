@@ -14,6 +14,7 @@ export interface PublicQuoteRequestPayload {
   items?: Array<{
     product_group_id: string;
     product_variant_id?: string;
+    expected_public_price?: number | null;
     quantity?: number;
     quantity_raw?: string;
     quantity_unit?: string;

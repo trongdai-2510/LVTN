@@ -743,7 +743,7 @@ function renderProductVariantSections({
             <PriceInput id={publicPriceAmountId} value={form.public_price_mode==='public_price'?form.public_price_amount:''} readOnly={!canSave} disabled={form.public_price_mode!=='public_price'} onChange={value=>setForm({...form,public_price_amount:value})}/>
             {form.public_price_mode === 'public_price' && canPreviewPublicPrice(form.public_price_amount) ? (
               <p className="mt-1 text-sm font-semibold text-primaryStrong">
-                Xem trước: {formatCurrency(form.public_price_amount)}
+                Giá tham khảo trên website · {formatCurrency(form.public_price_amount)}
               </p>
             ) : null}
           </Field>

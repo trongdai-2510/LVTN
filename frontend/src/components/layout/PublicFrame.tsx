@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { isCustomerLink } from './customerLink';
 import { SiteBrandLogo } from './SiteBrandLogo';
 
 export function PublicFrame({
@@ -17,8 +18,7 @@ export function PublicFrame({
   company: string;
   logo: string | null;
 }) {
-  const path = usePathname()?.replace(/\/$/, '');
-  if (path !== '/danh-gia-ho-tro' && path !== '/phan-hoi-bao-gia')
+  if (!isCustomerLink(usePathname()))
     return (
       <>
         {header}

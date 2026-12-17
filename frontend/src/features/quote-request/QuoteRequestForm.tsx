@@ -44,8 +44,8 @@ function buildItemLabel(item: QuoteRequestItem) {
 function buildItemBadge(item: QuoteRequestItem) {
   if (item.request_kind === 'priced') {
     return item.public_price_amount
-      ? `Giá công khai khi chọn: ${formatPublicPrice(item.public_price_amount)}`
-      : 'Đã có giá công khai';
+      ? `Giá tham khảo khi chọn: ${formatPublicPrice(item.public_price_amount)}`
+      : 'Có giá tham khảo';
   }
 
   if (item.request_kind === 'quote') {
@@ -233,6 +233,7 @@ export function QuoteRequestForm() {
           ? quote_request_items.map((item, index) => ({
               product_group_id: item.product_group_id,
               product_variant_id: item.product_variant_id,
+              expected_public_price: item.product_variant_id ? item.public_price_amount ?? null : undefined,
               quantity:
                 quantityState(item) === 'confirmed' && quantityResults[index].valid
                   ? quantityResults[index].value

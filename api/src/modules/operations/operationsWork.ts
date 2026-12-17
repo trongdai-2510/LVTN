@@ -70,15 +70,15 @@ export class OperationsWork {
       const current=()=>trx.from(open.clone().as('w'));
       const totals=await current().select(trx.raw('count(*) as open, count(*) filter(where w.owned) as mine, count(*) filter(where w.available) as available, count(*) filter(where w.blocked) as blocked, count(*) filter(where not w.blocked and w.due_at is not null) as due')).first();
       const counts=Object.fromEntries(Object.keys(empty).map(key=>[key,Number(totals?.[key]??0)])) as typeof empty;
-      const rows=await current().where(scope=>scope.where('w.blocked',true).orWhereNotNull('w.due_at')).select('w.*')
-        .orderBy('w.blocked','desc').orderBy('w.due_at','asc','last').orderBy('w.created_at','asc').orderBy('w.source_module').orderBy('w.source_record_id').limit(3);
+      const rows=await current().where(scope=>scope.where('w.blocked',true).orWhereNotNull('w.due_at').orWhere('w.owned',true).orWhere('w.available',true)).select('w.*')
+        .orderBy('w.blocked','desc').orderBy('w.due_at','asc','last').orderBy('w.owned','desc','last').orderBy('w.created_at','desc').orderBy('w.source_module').orderBy('w.source_record_id').limit(3);
       const attention=[];
       for(const module of modules){
         const ids=rows.filter(row=>row.source_module===module).map(row=>String(row.source_record_id));if(!ids.length)continue;
         const sources=await loadSources(trx,module,ids);
         for(const row of rows.filter(row=>row.source_module===module)){
           const source=sources.get(row.source_record_id);if(!source)continue;
-          attention.push({source_module:source.module,source_record_id:source.id,...(source.product_group_id?{product_group_id:source.product_group_id}:{}),title:source.title,route:source.route,work_state:workState(source),blocker_reason:source.blocker_reason??(row.blocked?'Người đang được giao không còn đủ quyền xử lý.':null),due_at:row.due_at?new Date(row.due_at).toISOString():null});
+          attention.push({owned:Boolean(row.owned),available:Boolean(row.available),source_module:source.module,source_record_id:source.id,...(source.product_group_id?{product_group_id:source.product_group_id}:{}),title:source.title,route:source.route,work_state:workState(source),blocker_reason:source.blocker_reason??(row.blocked?'Người đang được giao không còn đủ quyền xử lý.':null),due_at:row.due_at?new Date(row.due_at).toISOString():null});
         }
       }
       attention.sort((left,right)=>rows.findIndex(row=>row.source_module===left.source_module&&row.source_record_id===left.source_record_id)-rows.findIndex(row=>row.source_module===right.source_module&&row.source_record_id===right.source_record_id));

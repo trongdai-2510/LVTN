@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useCallback,useEffect,useRef,useState } from 'react';
-import { BellRing } from '@/components/icons';
+import { BellRing, RefreshCw } from '@/components/icons';
 import { apiClient,ApiClientError } from '@/lib/api-client';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { authStore } from '@/features/auth/auth.store';
@@ -16,16 +16,17 @@ function NotificationsContent({hydrated,permissions}:{hydrated:boolean;permissio
   const auth=useAuthState(),[open,setOpen]=useState(false),[data,setData]=useState<InboxPage>({items:[],unread_count:0,next_cursor:null});
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const root=useRef<HTMLDivElement>(null),button=useRef<HTMLButtonElement>(null),generation=useRef(0),inFlight=useRef(false);
+  const [unread,setUnread]=useState(false);
   const key=auth.user?.id+':'+permissions.join('|');
   const load=useCallback(async()=>{
     if(!hydrated||!auth.user||inFlight.current)return;
     const current=generation.current;inFlight.current=true;setLoading(true);
-    try{const next=await apiClient.get<InboxPage>(`${operationsRoot}/notifications`);if(current===generation.current){setData(next);setError('');}}
+    try{const next=await apiClient.get<InboxPage>(`${operationsRoot}/notifications${unread?"?state=unread":""}`);if(current===generation.current){setData(next);setError('');}}
     catch(error){if(current===generation.current){setData({items:[],unread_count:0,next_cursor:null});setError(error instanceof ApiClientError?error.serverMessage:'Không thể tải thông báo. Hãy thử lại.');}}
     finally{if(current===generation.current){inFlight.current=false;setLoading(false);}}
-  },[hydrated,auth.user]);
+  },[hydrated,auth.user,unread]);
   useEffect(()=>{
-    generation.current++;inFlight.current=false;setOpen(false);setData({items:[],unread_count:0,next_cursor:null});void load();
+    generation.current++;inFlight.current=false;setData(prev=>({...prev,items:[]}));void load();
     return()=>{generation.current++;inFlight.current=false;};
   },[key,load]);
   useEffect(()=>{
@@ -67,11 +68,13 @@ function NotificationsContent({hydrated,permissions}:{hydrated:boolean;permissio
     <button type="button" ref={button} className={`relative flex h-11 w-11 items-center justify-center rounded-xl border border-border focus-visible:outline-2 focus-visible:outline-primary ${open?'bg-primary text-white':'bg-primary/5 text-primary hover:bg-primary/10'}`} aria-label={data.unread_count?`${data.unread_count} thông báo chưa đọc`:'Thông báo'} aria-expanded={open} aria-controls={open?'admin-notifications-panel':undefined} onClick={()=>{setOpen(value=>!value);void load();}}>
       <BellRing className="h-5 w-5"/>{data.unread_count?<span className="absolute right-0 top-0 rounded-full border-2 border-panel bg-primary px-1 text-[10px] font-bold text-white">{data.unread_count>99?'99+':data.unread_count}</span>:null}
     </button>
-    {open?<section id="admin-notifications-panel" aria-label="Thông báo" className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(380px,calc(100vw-24px))] overflow-hidden rounded-xl border border-border bg-panel shadow-xl">
-      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3"><div><h2 className="font-semibold">Thông báo</h2><p className="text-xs text-muted-foreground">{data.unread_count} chưa đọc</p></div><button type="button" className="min-h-9 text-xs font-medium text-primary" disabled={loading} onClick={()=>void load()}>Làm mới</button></div>
+    {open?<section id="admin-notifications-panel" aria-label="Thông báo" className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(420px,calc(100vw-24px))] overflow-hidden rounded-xl border border-border bg-panel shadow-xl">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3"><h2 className="font-semibold">Thông báo</h2><div className="flex items-center gap-1">
+        <button type="button" aria-pressed={unread} className="min-h-10 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-blue-50 aria-pressed:bg-blue-100" onClick={()=>setUnread(v=>!v)}>Chưa đọc ({data.unread_count})</button>
+        <button type="button" aria-label="Làm mới thông báo" title="Làm mới" className="grid size-10 place-items-center rounded-lg text-primary hover:bg-blue-50" disabled={loading} onClick={()=>void load()}><RefreshCw size={16}/></button></div></div>
       {error?<div role="alert" className="px-4 py-3 text-sm text-red-700">{error} <button type="button" onClick={()=>void load()} className="underline">Thử lại</button></div>:null}
-      <div className="max-h-[min(420px,65vh)] divide-y divide-border overflow-y-auto">{data.items.slice(0,6).map(item=><NotificationCard key={item.id} item={item} busy={busy} onChange={(id,body)=>void change(id,body)} onOpen={()=>setOpen(false)}/>)}{!data.items.length?<p className="p-6 text-center text-sm text-muted-foreground">{loading?'Đang tải…':error?'Chưa tải được thông báo.':'Không có thông báo trong phạm vi quyền hiện tại.'}</p>:null}</div>
-      <div className="flex justify-between gap-3 border-t border-border px-4 py-3 text-sm font-medium text-primary"><Link href="/notifications" onClick={()=>setOpen(false)}>Xem tất cả thông báo</Link><Link href="/work" onClick={()=>setOpen(false)}>Công việc</Link></div>
+      <div className="max-h-[min(490px,calc(100dvh-244px))] overscroll-contain divide-y divide-border overflow-y-auto">{data.items.slice(0,6).map(item=><NotificationCard key={item.id} item={item} busy={busy} onChange={(id,body)=>void change(id,body)} onOpen={()=>setOpen(false)}/>)}{!data.items.length?<p className="p-6 text-center text-sm text-muted-foreground">{loading?'Đang tải…':error?'Chưa tải được thông báo.':unread?'Đã đọc hết thông báo.':'Chưa có thông báo.'}</p>:null}</div>
+      <div className="flex justify-between gap-3 border-t border-border px-4 py-3 text-sm font-medium text-primary"><Link href="/notifications" onClick={()=>setOpen(false)}>Xem tất cả thông báo</Link><Link href="/work?view=mine" onClick={()=>setOpen(false)}>Việc của tôi</Link></div>
     </section>:null}
   </div>;
 }

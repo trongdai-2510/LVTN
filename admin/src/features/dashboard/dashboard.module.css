@@ -96,3 +96,13 @@
 .taskAction { display:flex;flex-direction:column;align-items:flex-start;gap:6px; }
 .taskAction a { display:inline-flex;align-items:center;gap:6px; }
 .taskAction button { min-height:32px;text-decoration:underline;text-underline-offset:3px; }
+.commandLayout .workSummary strong[data-filled='false'] { color: #65788c; font-weight:500; }
+.commandLayout .workSummary strong[data-filled='true'] { color: #105c9c; }
+.commandLayout .workSummary strong[data-attention='true'] { color: #ab3921; }
+.taskDescription > span[data-urgent] { font-weight:600; color:#185b98; }
+.taskDescription > span[data-urgent='true'] { color:#a24013; }
+.commandLayout .taskDescription h3 { font-size:14px; }
+.commandLayout .taskDescription p { font-size:12px; }
+.commandLayout .taskAction > a { display:inline-flex; align-items:center; gap:6px; min-height:40px; font-size:12px; }
+.commandLayout .taskAction { flex-wrap:wrap; gap:0 12px; }
+.commandLayout .taskAction button { color:#51667c; }

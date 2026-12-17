@@ -1,5 +1,6 @@
 'use client';
 
+import { isCustomerLink } from './customerLink';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 
@@ -215,7 +216,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
     };
   }, [isOpen]);
 
-  if (actions.length === 0 || pathname === '/phan-hoi-bao-gia' || pathname === '/danh-gia-ho-tro' || pathname === '/san-pham/ho-tro-lua-chon' || pathname === '/san-pham/so-sanh') return null;
+  if (actions.length === 0 || isCustomerLink(pathname) || pathname === '/san-pham/ho-tro-lua-chon' || pathname === '/san-pham/so-sanh') return null;
 
   function closePanel(restoreFocus = false) {
     setIsOpen(false);
