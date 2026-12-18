@@ -1,6 +1,7 @@
 'use client';
 import { useState, useRef, useEffect, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { PriceInput } from '@/components/form/PriceInput';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { TaxCategoryPicker, type Category, type ProductGroup } from './TaxCategoryPicker';
 import { TaxRollover } from './TaxRollover';
@@ -21,7 +22,6 @@ type Data = {
   current?: number;
   today: string;
   categories: Category[];
-  warnings: { name: string; rate: number; days: number; ends: string }[];
   history: Policy[];
   taxes: (Tax & {
     basis: string;
@@ -41,17 +41,27 @@ export const money = (n: number | string) => Number(n).toLocaleString('vi-VN') +
 export function SalesSettings({
   setup,
   trigger,
-  onClose,
   requestGroups = [],
 }: {
   setup?: 'commission' | 'tax' | 'period';
   trigger?: string;
-  onClose?: () => void;
   requestGroups?: string[];
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const changed = useRef(false);
+  const loadId = useRef(0);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
+  function close() {
+    loadId.current++;
+    setOpen(false);
+    setData(undefined);
+    simulate('10000000');
+    if (changed.current) window.dispatchEvent(new Event('sales-settings-changed'));
+    changed.current = false;
+  }
   const [data, setData] = useState<Data>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -61,7 +71,8 @@ export function SalesSettings({
     [newPeriod, setNewPeriod] = useState(false),
     [query, filter] = useState(''),
     [groups, choose] = useState<string[]>([]),
-    [preview, simulate] = useState(10000000),
+    [preview, simulate] = useState('10000000'),
+    [scheduled, setScheduled] = useState(false),
     [tiers, setTiers] = useState<Tier[]>([]),
     [saved, message] = useState(''),
     [loaded, refresh] = useState(0);
@@ -85,17 +96,20 @@ export function SalesSettings({
       : [];
   const active = data?.history.find((p) => p.id === data.current);
   async function load(body?: Record<string, unknown>) {
+    const request = ++loadId.current;
     setBusy(true);
     setError('');
     message('');
     try {
       const d = body ? await apiClient.post<Data>(endpoint, body) : await apiClient.get<Data>(endpoint);
+      if (request !== loadId.current) return;
       setData(d);
       refresh((v) => v + 1);
-      if (body) window.dispatchEvent(new Event('sales-settings-changed'));
+      if (body) changed.current = true;
       setTiers(d.history.find((p) => p.id === d.current)?.tiers ?? [{ minimum: 0, bp: 0 }]);
       choose([]);
       setReview(false);
+      setScheduled(false);
       setPreset(0);
       setNewPeriod(false);
       filter('');
@@ -112,9 +126,10 @@ export function SalesSettings({
                   : 'Đã lưu chính sách hoa hồng.',
         );
     } catch (e) {
+      if (request !== loadId.current) return;
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không tải được chính sách.');
     } finally {
-      setBusy(false);
+      if (request === loadId.current) setBusy(false);
     }
   }
   function save(e: FormEvent<HTMLFormElement>) {
@@ -138,13 +153,27 @@ export function SalesSettings({
         starts_at: v.start ? new Date(String(v.start)).toISOString() : null,
       });
   }
-  const rate = tiers.reduce((n, t) => (preview >= t.minimum ? t.bp : n), 0);
+  const invalidTier = tiers.some(
+    (tier, i) =>
+      tier.bp < 0 ||
+      tier.bp > 10000 ||
+      (i > 0 && (tier.minimum <= tiers[i - 1].minimum || tier.bp < tiers[i - 1].bp)),
+  );
+  const rate = tiers.reduce((n, t) => (Number(preview) >= t.minimum ? t.bp : n), 0);
   function renderDialog() {
     return (
-      <dialog onClose={onClose} ref={dialog} className={css.dialog} aria-label="Chính sách kinh doanh">
+      <dialog
+        onClose={close}
+        onCancel={(event) => {
+          if (busy && data) event.preventDefault();
+        }}
+        ref={dialog}
+        className={css.dialog}
+        aria-label="Chính sách kinh doanh"
+      >
         <header>
           <h2>Chính sách kinh doanh</h2>
-          <button type="button" onClick={() => dialog.current?.close()}>
+          <button type="button" disabled={busy && !!data} onClick={() => dialog.current?.close()}>
             Đóng
           </button>
         </header>
@@ -158,6 +187,7 @@ export function SalesSettings({
           }).map(([k, v]) => (
             <button
               key={k}
+              disabled={busy}
               aria-pressed={tab === k}
               onClick={() => {
                 select(k);
@@ -171,6 +201,8 @@ export function SalesSettings({
             </button>
           ))}
         </nav>
+        {error && <p role="alert">{error}</p>}
+        {(saved || busy) && <p role="status">{busy ? (data ? 'Đang lưu…' : 'Đang tải…') : saved}</p>}
         {data && tab === 'categories' && (
           <TaxCategoryPicker
             key={loaded}
@@ -188,11 +220,12 @@ export function SalesSettings({
             taxes={data.taxes}
             groups={data.groups}
             today={today}
+            onCreate={() => setNewPeriod(true)}
             busy={busy}
             save={load}
           />
         )}
-        {data && tab !== 'categories' && tab !== 'history' && (
+        {data && (tab === 'commission' || tab === 'tax' || newPeriod) && (
           <form key={tab + data.history.length + '-' + data.taxes.length} onSubmit={save}>
             {tab === 'commission' ? (
               <>
@@ -201,17 +234,14 @@ export function SalesSettings({
                   <div className={css.row} key={i + '-' + tiers.length}>
                     <label>
                       Từ (đ)
-                      <input
-                        type="number"
+                      <PriceInput
+                        formatOnBlur
                         required
                         readOnly={!i}
-                        min={0}
                         max={1e12}
-                        value={t.minimum}
-                        onChange={(e) =>
-                          setTiers(
-                            tiers.map((a, j) => (i === j ? { ...a, minimum: Number(e.target.value) } : a)),
-                          )
+                        value={i && !t.minimum ? '' : String(t.minimum)}
+                        onChange={(v) =>
+                          setTiers(tiers.map((a, j) => (i === j ? { ...a, minimum: Number(v) } : a)))
                         }
                       />
                     </label>
@@ -242,12 +272,21 @@ export function SalesSettings({
                 ))}
                 <button
                   type="button"
+                  disabled={tiers.length >= 30 || tiers.at(-1)!.minimum >= 1e12}
                   onClick={() =>
-                    setTiers([...tiers, { minimum: tiers.at(-1)!.minimum + 1000000, bp: tiers.at(-1)!.bp }])
+                    setTiers([
+                      ...tiers,
+                      { minimum: Math.min(1e12, tiers.at(-1)!.minimum + 1000000), bp: tiers.at(-1)!.bp },
+                    ])
                   }
                 >
                   ＋ Thêm bậc
                 </button>
+                {invalidTier && (
+                  <p role="alert">
+                    Mốc tiền phải tăng dần. Hoa hồng từ 0% đến 100% và không thấp hơn bậc trước.
+                  </p>
+                )}
                 <div className={css.row}>
                   <label>
                     Khi trả hàng
@@ -282,24 +321,33 @@ export function SalesSettings({
                     />
                   </label>
                   <label>
-                    Áp dụng ngay hoặc hẹn giờ
-                    <input name="start" type="datetime-local" />
+                    Thời điểm áp dụng
+                    <select
+                      value={scheduled ? 'later' : 'now'}
+                      onChange={(e) => setScheduled(e.target.value === 'later')}
+                    >
+                      <option value="now">Ngay khi lưu</option>
+                      <option value="later">Hẹn giờ</option>
+                    </select>
                   </label>
+                  {scheduled && (
+                    <label>
+                      Ngày và giờ bắt đầu
+                      <input name="start" type="datetime-local" required />
+                    </label>
+                  )}
                 </div>
                 <div className={css.summary}>
                   <label>
                     Thử giá trị đơn (đ)
-                    <input
-                      type="number"
-                      min={0}
-                      max={1e12}
-                      value={preview}
-                      onChange={(e) => simulate(Number(e.target.value))}
-                    />
+                    <PriceInput max={1e12} formatOnBlur value={preview} onChange={simulate} />
                   </label>
                   <strong>
-                    {rate / 100}% ·{' '}
-                    {money(Number((BigInt(Math.trunc(preview)) * BigInt(rate) + 5000n) / 10000n))}
+                    {!invalidTier && (
+                      <>
+                        {rate / 100}% · {money(Number((BigInt(preview) * BigInt(rate) + 5000n) / 10000n))}
+                      </>
+                    )}
                   </strong>
                 </div>
               </>
@@ -406,52 +454,50 @@ export function SalesSettings({
               </>
             ) : (
               <>
-                <button type="button" aria-expanded={newPeriod} onClick={() => setNewPeriod(!newPeriod)}>
-                  {newPeriod ? 'Hủy thêm mức thuế' : '+ Tạo mức thuế riêng'}
-                </button>
-                {newPeriod && (
-                  <>
-                    <div className={css.row}>
-                      <label>
-                        Tên nhóm thuế
-                        <input required name="name" maxLength={100} />
-                      </label>
-                      <label>
-                        Thuế suất
-                        <select name="rate" required defaultValue="">
-                          <option value="">Chọn mức</option>
-                          {[0, 5, 8, 10].map((n) => (
-                            <option key={n} value={n}>
-                              {n}%
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <div className={css.row}>
-                      <label>
-                        Từ ngày
-                        <input type="date" name="starts" defaultValue={today} required />
-                      </label>
-                      <label>
-                        Đến hết ngày
-                        <input type="date" name="ends" required />
-                      </label>
-                    </div>
-                    <label>
-                      Căn cứ áp dụng
-                      <input name="basis" required maxLength={300} />
-                    </label>
-                  </>
-                )}
+                <div className={css.row}>
+                  <h3>Thêm mức thuế riêng</h3>
+                  <button type="button" disabled={busy} onClick={() => setNewPeriod(false)}>
+                    Quay lại kỳ thuế
+                  </button>
+                </div>
+                <div className={css.row}>
+                  <label>
+                    Tên nhóm thuế
+                    <input required name="name" maxLength={100} />
+                  </label>
+                  <label>
+                    Thuế suất
+                    <select name="rate" required defaultValue="">
+                      <option value="">Chọn mức</option>
+                      {[0, 5, 8, 10].map((n) => (
+                        <option key={n} value={n}>
+                          {n}%
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className={css.row}>
+                  <label>
+                    Từ ngày
+                    <input type="date" name="starts" defaultValue={today} required />
+                  </label>
+                  <label>
+                    Đến hết ngày
+                    <input type="date" name="ends" required />
+                  </label>
+                </div>
+                <label>
+                  Căn cứ áp dụng
+                  <input name="basis" required maxLength={300} />
+                </label>
               </>
             )}
             <button
-              hidden={tab === 'period' && !newPeriod}
               key={review ? 'confirm' : 'preview'}
               type="submit"
               disabled={
-                busy || (tab === 'period' && !newPeriod) || (tab === 'tax' && (!groups.length || !rule))
+                busy || (tab === 'commission' && invalidTier) || (tab === 'tax' && (!groups.length || !rule))
               }
             >
               {tab === 'tax'
@@ -460,7 +506,9 @@ export function SalesSettings({
                   : 'Xem trước thay đổi'
                 : tab === 'period'
                   ? 'Lưu mức thuế'
-                  : 'Áp dụng cho các đơn mới'}
+                  : scheduled
+                    ? 'Lên lịch áp dụng'
+                    : 'Áp dụng cho các đơn mới'}
             </button>
           </form>
         )}
@@ -503,8 +551,6 @@ export function SalesSettings({
             ))}
           </section>
         )}
-        {error && <p role="alert">{error}</p>}
-        {(saved || busy) && <p role="status">{busy ? 'Đang tải…' : saved}</p>}
       </dialog>
     );
   }
@@ -514,8 +560,9 @@ export function SalesSettings({
         type="button"
         onClick={() => {
           select(setup ?? 'commission');
-          dialog.current?.scrollTo(0, 0);
-          dialog.current?.showModal();
+          setOpen(true);
+          setNewPeriod(false);
+          setReview(false);
           void load();
         }}
       >
@@ -528,7 +575,7 @@ export function SalesSettings({
                 ? 'Thiết lập hoa hồng'
                 : 'Chính sách kinh doanh')}
       </button>
-      {mounted && createPortal(renderDialog(), document.body)}
+      {open && createPortal(renderDialog(), document.body)}
     </>
   );
 }

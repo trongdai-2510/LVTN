@@ -34,6 +34,7 @@
 }
 .dialog nav {
   justify-content: start;
+  gap: 6px;
   margin: 12px 0;
   border-bottom: 1px solid #d8e4ed;
 }
@@ -152,8 +153,7 @@
   padding-block: 14px;
   overflow-wrap: anywhere;
 }
-.ledger button:disabled,
-.dialog button:disabled {
+.ledger button:disabled {
   opacity: 0.55;
 }
 .ledger article {
@@ -211,16 +211,9 @@
 .bulk .row:last-child {
   align-items: end;
 }
-.bulk p,
-.warning {
+.bulk p {
   font-size: 14px;
   line-height: 1.5;
-}
-.warning {
-  color: #854000;
-  background: #fff6df;
-  border-left: 3px solid #c47713;
-  padding: 8px 12px;
 }
 .dialog .bulk button.applyTax:hover:not(:disabled),
 .dialog button[type='submit']:hover:not(:disabled) {
@@ -324,28 +317,33 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-@media (max-width: 540px) {
-  .dialog {
-    padding: 14px;
-  }
-  .dialog nav {
-    gap: 2px;
-  }
-  .dialog nav button {
-    flex: 1 1 42%;
-  }
-}
-
 .list label {
   align-items: center;
   cursor: pointer;
   overflow-wrap: anywhere;
   border-bottom: 1px solid #e4ebf1;
 }
-.list label:hover, .list label:has(input:checked) { background: #eff7ff; }
-.list input { accent-color: #125588; width: 17px; height: 17px; flex: none; }
-.list small, .presets small { display: block; color: #586e83; font-weight: 400; }
-.presets { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); }
+.list label:hover,
+.list label:has(input:checked) {
+  background: #eff7ff;
+}
+.list input {
+  accent-color: #125588;
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.list small,
+.presets small {
+  display: block;
+  color: #586e83;
+  font-weight: 400;
+}
+.presets {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
 .dialog .presets button {
   display: flex;
   align-items: center;
@@ -354,35 +352,200 @@
   border: 1px solid #cbd9e5;
   border-radius: 8px;
 }
-.presets strong { font-size: 21px; }
+.presets strong {
+  font-size: 21px;
+}
 .dialog .presets button[aria-pressed='true'] {
   background: #eff7ff;
   border-color: #1265ab;
   box-shadow: inset 0 0 0 1px #1265ab;
 }
 
-.dialog form button[hidden] { display: none; }
-.dialog nav { gap: 6px; }
-.dialog form { gap: 10px; }
-
-.roll, .roll fieldset, .rollQuotes { display:grid; gap:12px; min-width:0; }
-.roll { margin-bottom: 12px; }
-.roll input[readonly] { background:#f1f5f9; }
-.roll summary, .roll a { cursor:pointer; color:#125b99; font-weight:600; font-size:14px; }
-.roll small { display:block; color:#526b81; font-weight:400; font-size:13px; }
-.rollRates,.metrics { display:flex; flex-wrap:wrap; gap:10px; }
-.rollRates label, .ruleList label, .roll label.confirmRate { display:flex; gap:12px; align-items:center; }
-.rollRates label {flex:1 1 250px; justify-content:space-between; border-bottom:1px solid #dce6ef; padding:6px 0;}
-.rollRates select, .ruleList select { flex: 0 0 110px; }
-.ruleList,.impact,.rollQuotes { max-height: 220px; overflow:auto; }
-.impact > div, .ruleList label { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:8px; border-bottom:1px solid #dee7f0; font-size:14px; }
-.impact span, .ruleList span { overflow-wrap:anywhere; }
-.impact b { white-space:nowrap; color:#46617a; }
-.impact [data-change='true'] { color:#a14806; }
-.dialog .metrics button {flex:1 1 auto; padding:6px 10px; border-bottom:2px solid #d8e6f0; }
-.metrics b {margin-left:6px; font-size:18px; font-variant-numeric: tabular-nums;}
-.dialog .metrics button[aria-pressed='true'] {border-color:#0f68aa; background:#eaf5ff; }
-.dialog .roll button.nextPeriod {background:#0c5086; color:white; border-radius:7px; padding:10px 16px; justify-self:end;}
-.dialog .roll button.nextPeriod:hover { background:#093e6b; }
-.rollQuotes,.scheduled {background:#f3f7fb; border-left:3px solid #2371af; padding:10px 14px; font-size:14px; gap:4px;}
-.scheduled {color:#076048; border-color:#078768; background:#effaf6;}
+.roll,
+.roll fieldset,
+.rollQuotes {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.roll fieldset {
+  gap: 16px;
+}
+.roll input[readonly] {
+  background: #f1f5f9;
+}
+.dateField {
+  position: relative;
+}
+.dateField > span {
+  position: absolute;
+  inset: 1px 36px 1px 2px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  background: white;
+  padding-left: 7px;
+  color: #142d45;
+  font-size: 15px;
+  border-radius: 6px;
+}
+.dateField input:focus + span {
+  display: none;
+}
+.sectionTitle,
+.sectionTitle > div,
+.confirmSummary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sectionTitle h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.roll summary,
+.roll a {
+  cursor: pointer;
+  color: #125b99;
+  font-weight: 600;
+  font-size: 14px;
+}
+.roll summary,
+.dialog .roll button.nextPeriod {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.roll summary::-webkit-details-marker {
+  display: none;
+}
+.roll details[open] summary svg {
+  transform: rotate(180deg);
+}
+.rollRates,
+.confirmSummary {
+  font-variant-numeric: tabular-nums;
+}
+.rollRates > div,
+.rollRates label {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(110px, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #dce6ef;
+}
+.rollRates > div {
+  background: #f1f6fa;
+  color: #415e78;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rollRates b {
+  font-size: 16px;
+}
+.ruleList label,
+.roll label.confirmRate {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.ruleList select {
+  flex: 0 0 110px;
+}
+.ruleList,
+.impact,
+.rollQuotes {
+  max-height: clamp(145px, calc(90dvh - 420px), 310px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.impact > div,
+.ruleList label,
+.confirmSummary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 8px;
+  border-bottom: 1px solid #dee7f0;
+  font-size: 14px;
+}
+.impact span,
+.ruleList span {
+  overflow-wrap: anywhere;
+}
+.impact b {
+  white-space: nowrap;
+  color: #46617a;
+}
+.impact [data-change='true'] {
+  color: #a14806;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.dialog .metrics button {
+  padding: 6px;
+  border-bottom: 2px solid #d8e6f0;
+}
+.metrics b {
+  margin-left: 6px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.dialog .metrics button[aria-pressed='true'] {
+  border-color: #0f68aa;
+  background: #eaf5ff;
+}
+.dialog .roll button.nextPeriod {
+  background: #0c5086;
+  color: white;
+  border-radius: 7px;
+  padding: 10px 16px;
+}
+.dialog .roll button.nextPeriod:hover {
+  background: #093e6b;
+}
+.rollQuotes,
+.scheduled {
+  background: #f3f7fb;
+  border-left: 3px solid #2371af;
+  padding: 10px 14px;
+  font-size: 14px;
+  gap: 4px;
+}
+.scheduled {
+  color: #076048;
+  border-color: #078768;
+  background: #effaf6;
+}
+@media (max-width: 580px) {
+  .dialog {
+    padding: 14px;
+  }
+  .dialog nav {
+    gap: 2px;
+  }
+  .dialog nav button {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+  }
+  .rollRates > div,
+  .rollRates label {
+    padding: 6px 2px;
+    gap: 6px;
+    grid-template-columns: 1fr 1fr 104px;
+  }
+  .metrics b {
+    display: block;
+    margin: 0;
+  }
+  .sectionTitle > div {
+    width: 100%;
+  }
+}

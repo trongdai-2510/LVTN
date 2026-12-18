@@ -88,24 +88,38 @@ type Line = {
   origin?: 'request' | 'catalog' | 'manual';
   reason?: string;
 };
-function OrderLines({ lines }: { lines: Line[] }) {
+function OrderLines({
+  lines,
+  requestedQuantity,
+}: {
+  lines: Line[];
+  requestedQuantity: (line: Line) => number | undefined;
+}) {
   return (
     <ul className={styles.orderLines} aria-label="Chi tiết tiền hàng">
       {lines
         .filter((l) => l.quantity > 0)
-        .map((l, i) => (
-          <li key={i}>
-            <div>
-              <strong>{l.name}</strong>
-              <span>
-                {l.quantity} × {money(l.price)}
-                {l.rate != null && (l.price_basis === 'net' ? ' trước thuế' : ' gồm thuế')}
-                {l.rate != null && ' · GTGT ' + l.rate + '%'}
-              </span>
-            </div>
-            <b>{money(lineAmounts(l).gross)}</b>
-          </li>
-        ))}
+        .map((l, i) => {
+          const requested = requestedQuantity(l);
+          return (
+            <li key={i}>
+              <div>
+                <strong>{l.name}</strong>
+                <span>
+                  {l.quantity} × {money(l.price)}
+                  {l.rate != null && (l.price_basis === 'net' ? ' trước thuế' : ' gồm thuế')}
+                  {l.rate != null && ' · GTGT ' + l.rate + '%'}
+                </span>
+                {!!requested && requested !== l.quantity && (
+                  <span className={styles.originalQuantity}>
+                    Khách yêu cầu ban đầu {requested} · Đã điều chỉnh thành {l.quantity}
+                  </span>
+                )}
+              </div>
+              <b>{money(lineAmounts(l).gross)}</b>
+            </li>
+          );
+        })}
     </ul>
   );
 }
@@ -773,7 +787,6 @@ export function FollowupPanel({
                       setup={
                         expiredGroup || !data.taxes.length ? 'period' : missingGroup ? 'tax' : 'commission'
                       }
-                      onClose={() => window.dispatchEvent(new Event('sales-settings-changed'))}
                     />
                   ) : (
                     <p>Chờ Super Admin thiết lập để lưu báo giá.</p>
@@ -795,7 +808,7 @@ export function FollowupPanel({
                   Báo giá BG-{data.quote_number} · {latest.length} dòng ·{' '}
                   {money(latest.reduce((n, l) => n + lineAmounts(l).gross, 0))}
                 </summary>
-                <OrderLines lines={latest} />
+                <OrderLines requestedQuantity={requestedQuantity} lines={latest} />
               </details>
             )}
             {(orderEntry?.details.lines ?? latest)
@@ -900,7 +913,7 @@ export function FollowupPanel({
               )}
             </dl>
             {data.order_ref && orderEntry?.details.lines?.length ? (
-              <OrderLines lines={orderEntry.details.lines} />
+              <OrderLines requestedQuantity={requestedQuantity} lines={orderEntry.details.lines} />
             ) : null}
             {data.ledger && data.commission != null && (data.ledger.cases.length > 0 || !data.manager) && (
               <ReturnPanel
@@ -1341,7 +1354,7 @@ export function FollowupPanel({
                       </strong>
                     )}
                     {data.response === 'accept' ? (
-                      <OrderLines lines={latest} />
+                      <OrderLines requestedQuantity={requestedQuantity} lines={latest} />
                     ) : (
                       latest.map((l, i) => (
                         <label key={i}>

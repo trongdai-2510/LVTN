@@ -10,6 +10,7 @@ export function PriceInput({
   disabled = false,
   readOnly = false,
   formatOnBlur = false,
+  max = 2147483647,
 }: {
   id?: string;
   required?: boolean;
@@ -18,7 +19,10 @@ export function PriceInput({
   disabled?: boolean;
   readOnly?: boolean;
   formatOnBlur?: boolean;
+  max?: number;
 }) {
+  const accepts = (text: string) =>
+    text.length <= String(max).length && /^\d*$/.test(text) && Number(text) <= max;
   const [focused, setFocused] = useState(false);
   const formatted = formatOnBlur && !focused && !!value;
   const ownId = useId(),
@@ -47,7 +51,7 @@ export function PriceInput({
         }}
         onChange={(event) => {
           const next = event.target.value;
-          if (!/^\d{0,10}$/.test(next) || Number(next) > 2147483647) {
+          if (!accepts(next)) {
             if (beforeIme.current !== null && beforeIme.current !== value) onChange(beforeIme.current);
             setInvalid(true);
             return;
@@ -71,7 +75,8 @@ export function PriceInput({
         }}
         onPaste={(event) => {
           beforeIme.current = null;
-          if (!/^\d{1,10}$/.test(event.clipboardData.getData('text'))) {
+          const pasted = event.clipboardData.getData('text');
+          if (!pasted || !accepts(pasted)) {
             event.preventDefault();
             setInvalid(true);
           }
@@ -79,7 +84,7 @@ export function PriceInput({
       />
       {invalid && (
         <p id={errorId} role="alert" className="mt-1 text-xs text-danger">
-          Giá chỉ nhận chữ số, tối đa 2.147.483.647 đồng.
+          Chỉ nhập chữ số, tối đa {max.toLocaleString('vi-VN')} đồng.
         </p>
       )}
     </>

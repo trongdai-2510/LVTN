@@ -520,6 +520,11 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
       active = false;
     };
   }, [month, revision]);
+  useEffect(() => {
+    const refresh = () => reload((x) => x + 1);
+    window.addEventListener('sales-settings-changed', refresh);
+    return () => window.removeEventListener('sales-settings-changed', refresh);
+  }, []);
   const current = data?.manager ? data.items.find((r) => String(r.staff) === staff) : data?.items[0];
   const rows = current ? [current] : (data?.items ?? []);
   const total: Values = {};

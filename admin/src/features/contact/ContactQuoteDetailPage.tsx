@@ -438,7 +438,7 @@ export function ContactQuoteDetailPage({
               <div className="flex items-center justify-between border-b border-border bg-muted px-4 py-3">
                 <div className="flex items-center gap-2">
                   <Package className="h-4 w-4 text-primary" />
-                  <span className="text-sm font-semibold text-text">Sản phẩm yêu cầu</span>
+                  <span className="text-sm font-semibold text-text">Yêu cầu ban đầu của khách</span>
                 </div>
                 {quoteItems.length > 0 && (
                   <span className="text-xs text-muted-foreground">{quoteItems.length} mặt hàng</span>
@@ -861,14 +861,14 @@ function ProductRow({ item,canPreview }: { item: WorkbenchRecord; canPreview:boo
                   Khách nhập: “{quantityRaw || 'chưa ghi số lượng'}{quantityUnit ? ` ${quantityUnit}` : ''}”
                 </p>
                 <p className="mt-1 text-xs leading-5 text-amber-800">
-                  Hệ thống chưa diễn giải thành số. Cần hỏi lại khách trước khi lập báo giá.
+                  Hỏi lại khách về số lượng trước khi báo giá.
                 </p>
               </div>
             </div>
           </div>
-        ) : quantityRaw ? (
+        ) : quantityRaw && quantityRaw.trim() !== String(qty) ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            Nguyên văn khách nhập: “{quantityRaw}{quantityUnit ? ` ${quantityUnit}` : ''}” · Đã xác nhận thành {String(qty)}
+            Khách nhập “{quantityRaw}{quantityUnit ? ` ${quantityUnit}` : ''}”
           </p>
         ) : null}
       </div>
