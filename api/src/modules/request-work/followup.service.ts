@@ -177,7 +177,7 @@ export class FollowupService {
               .first('id', 'details')
           : null;
       return {
-        ledger: await ledger(trx, row),
+        ledger: await ledger(trx, row, manager),
         taxes: !row?.order_ref ? await activeTaxes(trx) : [],
         actor_id: actor.id,
         policyReady: !!row?.order_ref || !!(await currentPolicy(trx)),

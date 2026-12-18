@@ -18,6 +18,7 @@
     "backfill:public-variants": "ts-node --project tsconfig.json scripts/backfill-public-variant-publish-status.ts",
     "backfill:description-report": "ts-node --project tsconfig.json scripts/backfill-product-descriptions-from-report.ts",
     "import:kingled-zip": "ts-node --project tsconfig.json scripts/import-kingled-from-zip.ts",
+    "mail:check": "ts-node scripts/check-mail.ts",
     "db:check": "node dist/main.js --db-check",
     "migrate:latest": "knex migrate:latest --knexfile knexfile.js",
     "migrate:rollback": "knex migrate:rollback --knexfile knexfile.js",

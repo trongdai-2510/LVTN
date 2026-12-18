@@ -31,7 +31,9 @@ const labels = {
   overdue: 'Quá hẹn',
   callback: 'Cần gọi lại',
   pending: 'Hoa hồng chưa chi',
-  refunded: 'Đã hoàn / đối trừ',
+  refunded: 'Đã hoàn khách',
+  offset_value: 'Đối trừ đơn mới',
+  extra_paid: 'Thu thêm khi đổi',
   refund_due: 'Chờ hoàn / đối trừ',
   variance: 'Chênh lệch chờ đối soát',
   revenue: 'Doanh số thuần',
@@ -67,6 +69,8 @@ type RecordItem = {
   amount?: string;
   turnover: string;
   refunded: string;
+  extra_paid: string;
+  offset_value: string;
   refund_due: string;
   variance: string;
   goods: string;
@@ -346,11 +350,30 @@ function Drilldown({
               )}
               {['won', 'legacy'].includes(metric) && <p>{amount(Number(r.amount))}</p>}
               {metric === 'revenue' && <p>{amount(Number(r.turnover))}</p>}
-              {['tax', 'goods', 'reduction', 'refunded', 'refund_due', 'variance'].includes(metric) && (
+              {[
+                'tax',
+                'goods',
+                'reduction',
+                'refunded',
+                'extra_paid',
+                'offset_value',
+                'refund_due',
+                'variance',
+              ].includes(metric) && (
                 <p>
                   {amount(
                     Number(
-                      r[metric as 'tax' | 'goods' | 'reduction' | 'refunded' | 'refund_due' | 'variance'],
+                      r[
+                        metric as
+                          | 'tax'
+                          | 'goods'
+                          | 'reduction'
+                          | 'refunded'
+                          | 'extra_paid'
+                          | 'offset_value'
+                          | 'refund_due'
+                          | 'variance'
+                      ],
                     ),
                   )}
                 </p>
@@ -504,6 +527,8 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
         'reduction',
         'goods',
         'refunded',
+        'offset_value',
+        'extra_paid',
         'refund_due',
         'variance',
         'revenue',
@@ -564,7 +589,9 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
                 'Giảm hoa hồng': val(m, 'reduction'),
                 'Hoa hồng sau điều chỉnh': val(m, 'earned'),
                 'Đã chi': val(m, 'paid'),
-                'Đã hoàn / đối trừ': val(m, 'refunded'),
+                'Đã hoàn khách': val(m, 'refunded'),
+                'Đối trừ đơn mới': val(m, 'offset_value'),
+                'Thu thêm khi đổi': val(m, 'extra_paid'),
                 'Chờ hoàn / đối trừ': val(m, 'refund_due'),
                 'Chênh lệch chờ đối soát': val(m, 'variance'),
                 'Tư vấn xong': val(m, 'resolved'),
@@ -645,7 +672,13 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
         <>
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
           <div className={css.strip}>{(['goods', 'tax', 'reduction', 'legacy'] as Key[]).map(tile)}</div>
-          {count('refunded') > 0 && <div className={css.strip}>{tile('refunded')}</div>}
+          {!!(count('refunded') || count('offset_value') || count('extra_paid')) && (
+            <div className={css.strip}>
+              {tile('refunded')}
+              {tile('offset_value')}
+              {tile('extra_paid')}
+            </div>
+          )}
           <div className={css.finance}>
             {tile('earned')}
             {tile('paid')}

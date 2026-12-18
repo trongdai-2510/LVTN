@@ -77,6 +77,19 @@ Super Admin mở **Công việc → Báo cáo và đánh giá → Chính sách k
 
 **Ví dụ minh họa**. Một đơn 11.900.000 đồng có 900.000 đồng thuế. Nếu chính sách quy định từ 10 triệu đồng hưởng 3%, dưới 10 triệu hưởng 2%, hoa hồng ban đầu là 330.000 đồng. Khi duyệt trả 2.160.000 đồng gồm 160.000 đồng thuế, giá trị chưa thuế còn 9 triệu đồng. Nếu xét lại bậc, hoa hồng còn 180.000 đồng. Nếu giữ tỷ lệ, hoa hồng còn 270.000 đồng. Chỉ đối chiếu phần đã chi vượt số còn được hưởng.
 
+### Khi đổi sang hàng khác giá
+
+Sau khi mở phiếu đổi, nhân viên lập báo giá mới trên một yêu cầu khác của **cùng hồ sơ khách hàng**. Chốt và duyệt đơn thay thế theo giá đầy đủ. Chứng từ cần thể hiện phần đối trừ và khoản thực thu hoặc hoàn. Khi lập đơn mới, không lấy riêng phần chênh lệch làm đơn giá.
+
+Trên phiếu đổi, quản lý lưu chứng từ điều chỉnh rồi chọn **Đối trừ với đơn thay thế**. Danh sách chỉ hiện đơn chốt từ lúc mở phiếu đổi, đã duyệt, khác giá trị hàng trả, chưa dùng để đối trừ và không có phiếu trả đang xử lý hoặc đã hoàn tất. Nếu chưa thấy đơn vừa duyệt, tải lại phiếu. Đối chiếu số tiền hiển thị với chứng từ, nhập đúng số thực thu thêm hoặc đã hoàn, mã chứng từ và ảnh. Khi kết thúc cần ảnh bàn giao.
+
+| Hàng trả gồm thuế | Đơn thay thế gồm thuế | Xử lý tiền |
+|---:|---:|---|
+| 1.080.000 đ | 1.620.000 đ | Thu thêm 540.000 đ |
+| 1.080.000 đ | 864.000 đ | Hoàn khách 216.000 đ |
+
+Báo cáo và Excel tách số đã hoàn khách, phần đối trừ đơn mới và khoản thu thêm theo ngày ghi nhận thanh toán. Đối trừ chỉ xác nhận thanh toán. Doanh số đã được điều chỉnh khi duyệt hàng trả và ghi nhận khi duyệt đơn mới. Đối soát hoa hồng trên đơn gốc theo chính sách lúc chốt, giữ nguyên phiếu đã chi. Hoa hồng đơn mới theo người phụ trách và phiên bản áp dụng trên chính đơn đó.
+
 ## Báo cáo và đánh giá tháng
 
 - **Super Admin** vào **Công việc → Báo cáo và đánh giá**. Chọn tháng, lọc nhân viên hoặc chọn cột trên biểu đồ 6 tháng. Bấm một chỉ số để xem phiếu gốc. Khi xuất Excel, kiểm tra tháng và nhân viên đang chọn.
@@ -109,3 +122,8 @@ PostgreSQL chỉ nhận một lần duyệt và một lần chi cho mỗi đơn.
 API cần chạy các migration đến `202612180001_sales_ledger.js`. Admin dùng `NEXT_PUBLIC_PUBLIC_SITE_URL` trỏ đến website khách có thể truy cập. Địa chỉ localhost chỉ hoạt động trên máy chạy ứng dụng. Người có liên kết có thể thay mặt khách phản hồi, vì vậy chỉ gửi riêng cho người nhận.
 
 Email nội bộ dùng `OPERATIONS_EMAIL_ENABLED=true`, `OPERATIONS_ADMIN_URL` gồm đường dẫn /admin và các biến SMTP trong `api/.env.example`. Chỉ bật sau khi cấu hình máy chủ thư. Mỗi lần gửi đều kiểm tra quyền hiện tại của người nhận. Email dẫn về hồ sơ cần đăng nhập, không kèm ảnh, mã phiếu chi hoặc liên kết phản hồi của khách.
+
+- `SMTP_USER` là tài khoản gửi được máy chủ thư xác thực. Dùng địa chỉ gửi hợp lệ của tài khoản đó trong `SMTP_FROM`. Lưu mật khẩu ứng dụng trong môi trường riêng của API. Khi thay hộp thư gửi, thay cả thông tin xác thực và khởi động lại API.
+- `OPERATIONS_REPLY_TO_WEBSITE=true` lấy địa chỉ nhận phản hồi từ email đang lưu trong cấu hình website ở mỗi lần gửi. Chỉ bật nếu hộp thư này được phép nhận phản hồi nội bộ. Khi tắt hoặc địa chỉ trống, thư dùng địa chỉ gửi làm nơi trả lời. Thay đổi này không ảnh hưởng đến các thư đã gửi.
+- Email người nhận thông báo lấy ngay trước lúc gửi từ tài khoản được phân quyền. Đổi email liên hệ công ty không làm thay đổi người nhận thông báo.
+- Từ thư mục `api`, chạy `npm run mail:check` để kiểm tra kết nối mà không gửi thư. Muốn gửi một thư thử, chạy `npm run mail:check -- nguoinhan@example.com` với địa chỉ đã được cho phép. Thao tác này độc lập với công tắc gửi tự động.

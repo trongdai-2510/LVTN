@@ -159,6 +159,10 @@
 .panel form {
   grid-template-columns: minmax(0, 1fr);
 }
+.body dl small {
+  display: block;
+  line-height: 1.55;
+}
 .body dl:empty {
   display: none;
 }

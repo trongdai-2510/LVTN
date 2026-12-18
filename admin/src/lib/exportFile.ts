@@ -55,7 +55,7 @@ function uniqueSheetName(value: string, usedNames: Set<string>, index: number) {
   return candidate;
 }
 
-const monetary=(header:string)=>/^(Số tiền|Đã hoàn|Chờ hoàn|Chênh lệch chờ|Đơn giá|Giá bán|Doanh số|GTGT|Hoa hồng|Giảm hoa hồng|Đã chi|Chưa chi|Hàng trả trước thuế|Thành tiền|Tổng tiền)/i.test(header);
+const monetary=(header:string)=>/^(Số tiền|Đã hoàn|Đối trừ đơn mới|Thu thêm khi đổi|Chờ hoàn|Chênh lệch chờ|Đơn giá|Giá bán|Doanh số|GTGT|Hoa hồng|Giảm hoa hồng|Đã chi|Chưa chi|Hàng trả trước thuế|Thành tiền|Tổng tiền)/i.test(header);
 
 function columnWidth(header: string, rows: Array<Record<string, ExportCell>>) {
   if(monetary(header))return 24;

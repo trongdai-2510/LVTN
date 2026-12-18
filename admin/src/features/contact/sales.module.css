@@ -141,8 +141,27 @@
 .dialog button:disabled {
   opacity: 0.55;
 }
-.ledger .row button {
-  padding-left: 0;
+.ledger article {
+  display: grid;
+  gap: 5px;
+}
+.ledger .evidence {
+  display: flex;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+}
+.ledger .evidence button {
+  padding: 4px 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+}
+.ledger .settled {
+  color: #04634f;
+}
+.ledger .pending {
+  color: #904400;
 }
 .ledger .row {
   justify-content: start;

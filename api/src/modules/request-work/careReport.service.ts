@@ -72,13 +72,17 @@ function facts(sources: string[]) {
      sum(r.net) filter(where r.approved_at>=v.since and r.approved_at<v.until) as goods,
      sum(r.gross-r.net) filter(where r.approved_at>=v.since and r.approved_at<v.until) as vat,
      sum(r.adjustment) filter(where r.approved_at>=v.since and r.approved_at<v.until) as reduction,
-     sum(r.gross) filter(where r.settled_at>=v.since and r.settled_at<v.until) as refunded,
+     sum(greatest(r.gross-coalesce(n.amount+n.tax_amount,0),0)) filter(where r.settled_at>=v.since and r.settled_at<v.until) as refunded,
+     sum(least(r.gross,n.amount+n.tax_amount)) filter(where n.id is not null and r.settled_at>=v.since and r.settled_at<v.until) as offset_value,
+     sum(greatest(n.amount+n.tax_amount-r.gross,0)) filter(where n.id is not null and r.settled_at>=v.since and r.settled_at<v.until) as extra_paid,
      sum(r.gross) filter(where r.status='settling' and r.settled_at is null) as refund_due,
      sum(r.adjustment) filter(where r.approved_at>v.paid_at and r.reconciled_at is null) as variance
    from sales_return r join visible v on v.fid=r.followup_id
+   left join request_followup n on n.id=r.replacement_id
    group by r.followup_id
   ), facts as (
     select v.*, coalesce(r.goods,0) as goods,coalesce(r.reduction,0) as reduction,
+      coalesce(r.extra_paid,0) as extra_paid,coalesce(r.offset_value,0) as offset_value,
       coalesce(r.refunded,0) as refunded,coalesce(r.refund_due,0) as refund_due,coalesce(r.variance,0) as variance,
       (case when e.won then v.amount else 0 end)-coalesce(r.goods,0) as turnover,
       (case when e.won then coalesce(v.tax_amount,0) else 0 end)-coalesce(r.vat,0) as tax,
@@ -115,6 +119,8 @@ const metrics: Record<string, string> = {
   reduction: 'reduction>0',
   legacy: 'won and tax_amount is null',
   refunded: 'refunded>0',
+  offset_value: 'offset_value>0',
+  extra_paid: 'extra_paid>0',
   refund_due: 'refund_due>0',
   variance: 'variance>0',
   pending: 'due_value>0 and paid_at is null',
@@ -123,6 +129,7 @@ const totals = `select staff,
   ${['received', 'won', 'lost', 'quoted', 'resolved', 'rated', 'low', 'overdue', 'callback', 'active'].map((key) => 'count(*) filter(where ' + metrics[key] + ')::int as ' + key).join(',')},
   sum(turnover)::text as revenue,sum(goods)::text as goods,sum(tax)::text as tax,sum(reduction)::text as reduction,
   count(*) filter(where won and tax_amount is null)::int as legacy,
+  sum(extra_paid)::text as extra_paid,sum(offset_value)::text as offset_value,
   sum(earnings)::text as earned,sum(refunded)::text as refunded,sum(refund_due)::text as refund_due,sum(variance)::text as variance,
   coalesce(sum(paid_value) filter(where paid),0)::text as paid,
   coalesce(sum(due_value) filter(where due_value>0 and paid_at is null),0)::text as pending,
@@ -156,7 +163,7 @@ export class CareReportService {
       if (metric) {
         const { rows } = await trx.raw(
           sql +
-            ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,commission,turnover,goods,tax,reduction,refunded,refund_due,variance,earnings,due_value,paid_value,
+            ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,commission,turnover,goods,tax,reduction,refunded,extra_paid,offset_value,refund_due,variance,earnings,due_value,paid_value,
           score,feedback,appointment,created_at,serviced,returned,completed,on_time from facts where ${metrics[metric]}
           order by appointment asc nulls last,created_at desc,id limit 11 offset ?`,
           [...args, (Number(page) - 1) * 10],

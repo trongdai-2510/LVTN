@@ -23,6 +23,8 @@ type Case = {
   invoice?: string;
   correction?: string;
   settlement?: string;
+  replacement?: string;
+  replacement_total?: string;
   gross?: string;
   net?: string;
   adjustment?: string;
@@ -30,6 +32,7 @@ type Case = {
   reconciled_at?: string;
 };
 export type Ledger = {
+  replacements: { id: string; order_ref: string; total: string }[];
   current_bp: number;
   preview?: { net: number; gross: number; bp: number; due: number; adjustment: number };
   items: Item[];
@@ -101,6 +104,10 @@ export function ReturnPanel({
   );
   const r = book.cases.find((c) => !['closed', 'rejected'].includes(c.status));
 
+  const [replacement, pick] = useState('');
+  const target = book.replacements?.find((o) => o.order_ref === replacement);
+  const delta = Number(target?.total) - Number(r?.gross);
+  const settlingExchange = choice === 'return_settle' && r?.kind === 'replace';
   const independent = manager && r?.created_by !== actor;
   const can = r
     ? (
@@ -112,7 +119,7 @@ export function ReturnPanel({
           settling: independent
             ? [
                 ...(!r.invoice ? ['return_invoice'] : []),
-                ...(!r.settlement ? ['return_settle'] : []),
+                ...(!r.settlement && (r.kind !== 'replace' || r.invoice) ? ['return_settle'] : []),
                 ...(r.invoice && r.settlement ? ['return_finish'] : []),
               ]
             : [],
@@ -126,7 +133,10 @@ export function ReturnPanel({
         ? ['return_request']
         : [];
   const handover =
-    !!r && (r.status === 'handover' || r.parts.some((p) => Number(p.received) > Number(p.accepted)));
+    !!r &&
+    (r.kind === 'replace' ||
+      r.status === 'handover' ||
+      r.parts.some((p) => Number(p.received) > Number(p.accepted)));
   const image =
     ['return_reconcile', 'return_request', 'return_inspect', 'return_settle'].includes(choice) ||
     (choice === 'return_finish' && handover);
@@ -135,6 +145,14 @@ export function ReturnPanel({
     event.preventDefault();
     if (busy || disabled) return;
     const form = new FormData(event.currentTarget);
+    if (settlingExchange) {
+      if (!target || form.get('actual') !== String(Math.abs(delta))) {
+        message('Số tiền trên chứng từ chưa khớp chênh lệch.');
+        return;
+      }
+      form.delete('actual');
+      form.set('difference', String(delta));
+    }
     form.set('version', String(version));
     form.set('action', choice);
     form.set('return_id', String(r?.id ?? outstanding?.id));
@@ -205,25 +223,43 @@ export function ReturnPanel({
           )}
           {c.settlement && (
             <small>
-              Phiếu hoàn / đối trừ {c.settlement} · {money(c.gross!)}
+              {c.replacement ? (
+                <>
+                  Đơn thay thế {c.replacement} · {money(c.replacement_total!)}
+                  <br />
+                  Phiếu {c.settlement} ·{' '}
+                  {Number(c.replacement_total) > Number(c.gross) ? 'Thu thêm' : 'Hoàn khách'}{' '}
+                  <strong>{money(Math.abs(Number(c.replacement_total) - Number(c.gross)))}</strong>
+                </>
+              ) : (
+                <>
+                  Phiếu hoàn / đối trừ {c.settlement} · {money(c.gross!)}
+                </>
+              )}
             </small>
           )}
-          {c.id === r?.id &&
-            proofs
+          <div className={css.evidence}>
+            {proofs
               .filter((p) => p.details.return_id === c.id && p.details.proof)
               .map((p) => (
-                <div key={p.id}>
-                  <small>{p.details.note}</small>
-                  <button type="button" onClick={() => openProof(p.id)}>
-                    Xem ảnh · {returnLabels[p.action]}
-                  </button>
-                </div>
+                <button key={p.id} type="button" title={p.details.note} onClick={() => openProof(p.id)}>
+                  {(
+                    {
+                      return_request: 'Ảnh đề nghị',
+                      return_inspect: 'Ảnh kiểm hàng',
+                      return_settle: 'Ảnh thanh toán',
+                      return_finish: 'Ảnh bàn giao',
+                      return_reconcile: 'Ảnh đối soát',
+                    } as Record<string, string>
+                  )[p.action] ?? returnLabels[p.action]}
+                </button>
               ))}
+          </div>
           {paid &&
             c.approved_at &&
             Date.parse(c.approved_at) > Date.parse(paid) &&
             Number(c.adjustment) > 0 && (
-              <strong>
+              <strong className={c.reconciled_at ? css.settled : css.pending}>
                 {c.reconciled_at ? 'Đã đối soát' : 'Cần đối soát'} chênh lệch {money(c.adjustment!)}
               </strong>
             )}
@@ -257,11 +293,14 @@ export function ReturnPanel({
                 disabled={busy}
                 aria-pressed={choice === a}
                 onClick={() => {
+                  pick('');
                   select(choice === a ? '' : a);
                   message('');
                 }}
               >
-                {returnLabels[a]}
+                {a === 'return_settle' && r?.kind === 'replace'
+                  ? 'Đối trừ với đơn thay thế'
+                  : returnLabels[a]}
               </button>
             ))}
         </div>
@@ -338,13 +377,61 @@ export function ReturnPanel({
             <>
               <strong>Giá trị hàng trả {money(r!.gross!)}</strong>
               {r?.kind === 'replace' && (
-                <label>
-                  Mã đơn bán thay thế đã duyệt
-                  <input required name="replacement" />
-                </label>
+                <>
+                  <label>
+                    Đơn thay thế của cùng khách
+                    <select
+                      aria-label="Đơn thay thế của cùng khách"
+                      required
+                      name="replacement"
+                      value={replacement}
+                      onChange={(e) => {
+                        pick(e.target.value);
+                        message('');
+                      }}
+                    >
+                      <option value="">Chọn đơn đã duyệt</option>
+                      {book.replacements.map((o) => (
+                        <option key={o.id} value={o.order_ref}>
+                          {o.order_ref} · {money(o.total)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!book.replacements.length && (
+                    <p>
+                      Chưa có đơn khác giá hợp lệ. Lập và duyệt đơn mới cho cùng khách sau khi mở phiếu đổi,
+                      rồi tải lại.
+                    </p>
+                  )}
+                  {target && (
+                    <div className={css.summary} key={target.id}>
+                      <div aria-live="polite">
+                        <small>
+                          Đơn mới {money(target.total)} − hàng trả {money(r.gross!)}
+                        </small>
+                        <strong>
+                          {delta > 0 ? 'Thu thêm' : 'Hoàn khách'} {money(Math.abs(delta))}
+                        </strong>
+                      </div>
+                      <label>
+                        {delta > 0 ? 'Đã thu thêm (đ)' : 'Đã hoàn khách (đ)'}
+                        <input
+                          name="actual"
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          pattern="[0-9]+"
+                          autoComplete="off"
+                          onChange={() => message('')}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </>
               )}
               <label>
-                Mã phiếu hoàn / đối trừ
+                {settlingExchange ? 'Mã chứng từ chênh lệch' : 'Mã phiếu hoàn / đối trừ'}
                 <input name="reference" required />
               </label>
             </>
@@ -363,8 +450,8 @@ export function ReturnPanel({
                 : 'Kết quả xác nhận'}
             <textarea name="note" rows={2} required maxLength={1000} />
           </label>
-          <button disabled={busy} type="submit">
-            {busy ? 'Đang lưu…' : returnLabels[choice]}
+          <button disabled={busy || (settlingExchange && !target)} type="submit">
+            {busy ? 'Đang lưu…' : settlingExchange ? 'Xác nhận đối trừ' : returnLabels[choice]}
           </button>
         </form>
       )}

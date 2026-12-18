@@ -16,7 +16,34 @@ type Row = {
 };
 export const openReturn = (trx: Knex.Transaction, id: string) =>
   trx('sales_return').where('followup_id', id).whereNotIn('status', ['closed', 'rejected']).first();
-export async function ledger(trx: Knex.Transaction, row: Row) {
+// A credit may offset one new order only. Never offer old sales as replacements.
+function replacements(trx: Knex.Transaction, original: string, claim: { created_at: Date; gross: string }) {
+  const buyer = trx('request_followup as src')
+    .leftJoin('contact_request as sc', 'sc.id', 'src.contact_id')
+    .leftJoin('quote_request as sq', 'sq.id', 'src.quote_id')
+    .where('src.id', original)
+    .select(trx.raw('coalesce(sc.customer_id,sq.customer_id)'));
+  return trx('request_followup as f')
+    .leftJoin('contact_request as c', 'c.id', 'f.contact_id')
+    .leftJoin('quote_request as q', 'q.id', 'f.quote_id')
+    .join('request_followup_entry as e', 'e.followup_id', 'f.id')
+    .where('e.action', 'order')
+    .where('e.created_at', '>=', claim.created_at)
+    .whereNot('f.id', original)
+    .whereNotNull('f.commission')
+    .whereNotNull('f.sales_policy_id')
+    .whereNull('c.deleted_at')
+    .whereNull('q.deleted_at')
+    .whereRaw('coalesce(c.customer_id,q.customer_id) = (?)', [buyer])
+    .whereRaw('f.amount + f.tax_amount <> ?', [claim.gross])
+    .whereNotExists(trx('sales_return as used').whereRaw('used.replacement_id=f.id'))
+    .whereNotExists(
+      trx('sales_return as ret').whereRaw('ret.followup_id=f.id').whereNot('ret.status', 'rejected'),
+    )
+    .orderBy('e.id', 'desc')
+    .select('f.id', 'f.order_ref', trx.raw('(f.amount + f.tax_amount) as total'));
+}
+export async function ledger(trx: Knex.Transaction, row: Row, manager: boolean) {
   if (!row?.sales_policy_id) return null;
   const policy: Policy = await trx('sales_policy').where('id', row.sales_policy_id).first();
   const items = await trx('sales_order_item as i')
@@ -26,9 +53,16 @@ export async function ledger(trx: Knex.Transaction, row: Row) {
     .select('i.*', 't.rate');
   const cases = await trx('sales_return as r')
     .leftJoin('sales_document as d', 'd.return_id', 'r.id')
+    .leftJoin('request_followup as next', 'next.id', 'r.replacement_id')
     .where('r.followup_id', row.id)
     .orderBy('r.id', 'desc')
-    .select('r.*', 'd.format');
+    .select(
+      'r.*',
+      'd.format',
+      'next.order_ref as replacement',
+      trx.raw('(next.amount + next.tax_amount) as replacement_total'),
+    );
+  const pending = cases.find((c) => c.kind === 'replace' && c.status === 'settling' && !c.settlement);
   const parts = cases.length
     ? await trx('sales_return_item').whereIn(
         'return_id',
@@ -51,6 +85,7 @@ export async function ledger(trx: Knex.Transaction, row: Row) {
   const current_bp = policy.retier ? rateFor(policy, Number(row.amount) - prior) : bp;
   return {
     preview,
+    replacements: manager && pending ? await replacements(trx, row.id, pending) : [],
     current_bp,
     bp,
     expected: commission(Number(row.amount), bp),
@@ -224,31 +259,20 @@ export async function handleReturn(
       if (current.settlement) invalid('Đã ghi nhận hoàn tiền.');
       proof();
       if (current.kind === 'replace') {
-        const target = await trx('request_followup')
-          .where('order_ref', code(input.replacement))
-          .whereNotNull('commission')
-          .whereNotNull('sales_policy_id')
-          .first();
-        if (
-          !target ||
-          target.id === row.id ||
-          Number(target.amount) + Number(target.tax_amount) === Number(current.gross) ||
-          (await trx('sales_return').where('followup_id', target.id).whereNot('status', 'rejected').first())
-        )
-          invalid('Nhập mã đơn thay thế đã duyệt khác đơn gốc.');
-        const customer = async (fid: string) =>
-          (
-            await trx.raw(
-              `select coalesce(c.customer_id,q.customer_id) customer from request_followup f left join contact_request c on c.id=f.contact_id left join quote_request q on q.id=f.quote_id where f.id=?`,
-              [fid],
-            )
-          ).rows[0].customer;
-        const buyer = await customer(row.id);
-        if (!buyer || buyer !== (await customer(target.id)))
-          invalid('Đơn thay thế phải thuộc cùng khách hàng.');
+        const ref = code(input.replacement);
+        if (!current.invoice) invalid('Lưu chứng từ điều chỉnh trước khi đối trừ.');
+        // Serialize against returns on the new order, then recheck eligibility in a fresh statement.
+        const candidate = await replacements(trx, row.id, current).where('f.order_ref', ref).first();
+        if (!candidate) invalid('Chọn đơn khác giá đã duyệt của cùng khách, chốt sau khi mở phiếu đổi.');
+        await trx('request_followup').where({ id: candidate.id }).forUpdate().first('id');
+        const target = await replacements(trx, row.id, current).where('f.id', candidate.id).first();
+        if (!target) invalid('Đơn thay thế đã thay đổi. Tải lại phiếu.');
+        const difference = Number(target.total) - Number(current.gross);
+        if (String(input.difference) !== String(difference))
+          invalid('Kiểm tra lại khoản chênh lệch thu thêm hoặc hoàn khách.');
         update.replacement_id = target.id;
         details.replacement = target.order_ref;
-        details.difference = Number(target.amount) + Number(target.tax_amount) - Number(current.gross);
+        details.difference = difference;
       }
       update.settlement = code(input.reference);
       update.settled_at = trx.fn.now();
@@ -258,7 +282,12 @@ export async function handleReturn(
       allow(current.status === 'handover' ? 'handover' : 'settling');
       if (current.status === 'settling' && (!current.invoice || !current.settlement))
         invalid('Cần đủ chứng từ điều chỉnh và hoàn tiền.');
-      if (current.status === 'handover' || parts.some((p) => p.received > p.accepted)) proof();
+      if (
+        current.kind === 'replace' ||
+        current.status === 'handover' ||
+        parts.some((p) => p.received > p.accepted)
+      )
+        proof();
       update.status = 'closed';
       change.serviced_at = trx.fn.now();
       break;
