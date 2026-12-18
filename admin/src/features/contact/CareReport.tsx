@@ -683,12 +683,9 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
       {!!data?.warnings?.length && (
         <div className={css.expiring}>
           <SalesSettings
-            setup="tax"
+            setup="period"
             trigger={
-              'Thuế GTGT · ' +
-              data.warnings.length +
-              ' quy định sắp hết hạn · Gần nhất ' +
-              data.warnings[0].ends.split('-').reverse().join('/')
+              'Thuế GTGT · Xem kỳ sắp hết hạn ngày ' + data.warnings[0].ends.split('-').reverse().join('/')
             }
           />
         </div>

@@ -416,6 +416,7 @@ export function ContactQuoteDetailPage({
             archived={isArchived || !canUpdateStatus || ['spam', 'invalid'].includes(currentStatus)}
             defaults={quoteItems.map(item => ({
               name: String(item.product_variant_model_code || item.product_group_name || ''),
+              product_name: String(item.product_variant_name || item.variant_name_snapshot || item.product_group_name || item.product_name_snapshot || ''),
               quantity: Number(item.quantity) || 0,
               variant_id: item.product_variant_model_code ? String(item.product_variant_id || '') : undefined,
               group:String(item.product_group_id??''),origin:'request' as const,

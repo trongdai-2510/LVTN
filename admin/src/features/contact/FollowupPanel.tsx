@@ -80,6 +80,7 @@ type Line = {
   rate?: number;
   group?: string;
   name: string;
+  product_name?: string;
   quantity: number;
   price: number;
   variant_id?: string;
@@ -181,21 +182,16 @@ function difference(line: Line) {
   if (!delta) return '';
   return (delta > 0 ? '+' : '−') + money(Math.abs(delta)) + ' / dòng';
 }
-// Keep the website total when its VAT-inclusive unit price converts exactly to whole đồng.
-function switchBasis(line: Line, price_basis: PriceBasis): Partial<Line> {
-  if (
-    !line.reference ||
-    !line.quantity ||
-    !line.price ||
-    lineAmounts(line).gross !== line.reference * line.quantity
-  )
-    return { price_basis };
-  if (price_basis === 'gross') return { price_basis, price: line.reference };
-  const price = lineAmounts({ ...line, quantity: 1 }).net;
-  const exact =
-    line.rate != null &&
-    lineAmounts({ ...line, price, price_basis }).gross === line.reference * line.quantity;
-  return { price_basis, price: exact ? price : 0 };
+// A whole-đồng unit price cannot always represent both bases for the same quantity.
+function switchBasis(line: Line, price_basis: PriceBasis): Partial<Line> | null {
+  if (!line.price || line.rate == null) return { price_basis };
+  const original = { ...line, quantity: line.quantity || 1 };
+  const unit = lineAmounts({ ...line, quantity: 1 });
+  const price = price_basis === 'gross' ? unit.gross : unit.net;
+  const before = lineAmounts(original);
+  const after = lineAmounts({ ...original, price, price_basis });
+  if (price > 2147483647 || before.gross !== after.gross || before.net !== after.net) return null;
+  return { price_basis, price };
 }
 const emptyLine = (): Line => ({ name: '', quantity: 1, price: 0, price_basis: 'net' });
 export function FollowupPanel({
@@ -361,10 +357,7 @@ export function FollowupPanel({
   const openReturn = data?.ledger?.cases.some((c) => !['closed', 'rejected'].includes(c.status));
   const waiting = data?.payout_after && Date.parse(data.payout_after) > Date.now();
   const payable = data?.net_commission ?? data?.commission;
-  const taxOptions = (l: Line) => {
-    const fixed = data?.taxes.find((t) => l.group && t.groups.includes(l.group));
-    return fixed ? [fixed] : (data?.taxes.filter((t) => t.common) ?? []);
-  };
+  const taxFor = (line: Line) => data?.taxes.find((t) => line.group && t.groups.includes(line.group));
   function requestedQuantity(line: Line) {
     const matches = defaults.filter((d) =>
       line.variant_id
@@ -374,11 +367,7 @@ export function FollowupPanel({
     return matches.length === 1 ? matches[0].quantity : undefined;
   }
   const draft = lines.map((line) => {
-    const available = taxOptions(line);
-    const selected =
-      available.length === 1 && available[0].groups.includes(line.group ?? '')
-        ? available[0]
-        : available.find((t) => t.id === line.tax_id);
+    const selected = taxFor(line);
     return { ...line, tax_id: selected?.id, rate: selected?.rate };
   });
   const ready = !!data?.policyReady && !!data.taxes.length;
@@ -392,8 +381,15 @@ export function FollowupPanel({
     draft.some((l) => l.reference && l.rate != null && lineAmounts(l).gross > l.reference * l.quantity);
   const outdatedTax =
     data?.stage === 'quoted' &&
-    latest.some((l) => !taxOptions(l).some((t) => t.id === l.tax_id && t.rate === l.rate));
-  const missingGroup = (action === 'quote' ? draft : latest).some((l) => !taxOptions(l).length);
+    latest.some((l) => {
+      const tax = taxFor(l);
+      return tax
+        ? tax.id !== l.tax_id || tax.rate !== l.rate
+        : !data.taxes.some((t) => t.common && t.id === l.tax_id && t.rate === l.rate);
+    });
+  const currentLines = action === 'quote' ? draft : latest.length ? latest : defaults;
+  const missingGroup = currentLines.some((l) => l.group && !taxFor(l));
+  const vatRates = [...new Set(draft.flatMap((l) => (l.rate == null ? [] : [l.rate])))].sort((a, b) => a - b);
   const options = (commands[data?.stage ?? ''] ?? []).filter(
     (a) =>
       (!outdatedTax || !['price_accept', 'order', 'share_quote'].includes(a)) &&
@@ -499,7 +495,7 @@ export function FollowupPanel({
         (latest.length ? latest : defaults.length ? defaults : [emptyLine()]).map((l) => ({
           ...l,
           price_basis: l.price_basis ?? (latest.length || l.reference ? 'gross' : 'net'),
-          tax_id: taxOptions(l).find((t) => t.id === l.tax_id)?.id,
+          tax_id: taxFor(l)?.id,
         })),
       );
   }
@@ -758,7 +754,7 @@ export function FollowupPanel({
                   </strong>
                   {data.manager ? (
                     <SalesSettings
-                      requestGroups={defaults.flatMap((l) => (l.group ? [l.group] : []))}
+                      requestGroups={currentLines.flatMap((l) => (l.group ? [l.group] : []))}
                       setup={data.taxes.length && !missingGroup ? 'commission' : 'tax'}
                       onClose={() => window.dispatchEvent(new Event('sales-settings-changed'))}
                     />
@@ -1101,6 +1097,7 @@ export function FollowupPanel({
                             changeLine(i, {
                               name,
                               group: original?.group || material?.group,
+                              product_name: original?.product_name ?? material?.name,
                               tax_id: undefined,
                               variant_id: original?.variant_id ?? material?.id,
                               origin: original ? 'request' : material ? 'catalog' : 'manual',
@@ -1133,27 +1130,12 @@ export function FollowupPanel({
                         </label>
                         <label>
                           Thuế GTGT
-                          {taxOptions(l).length === 0 ? (
-                            <span className={styles.taxMissing}>Chưa có nhóm phù hợp</span>
-                          ) : taxOptions(l).length === 1 &&
-                            taxOptions(l)[0].groups.includes(l.group ?? '') &&
-                            l.tax_id ? (
-                            <span className={styles.taxValue}>
-                              {l.rate}% · {taxOptions(l)[0].name}
-                            </span>
+                          {l.rate != null ? (
+                            <span className={styles.taxValue}>{l.rate}%</span>
                           ) : (
-                            <select
-                              required
-                              value={l.tax_id ?? ''}
-                              onChange={(e) => changeLine(i, { tax_id: Number(e.target.value) || undefined })}
-                            >
-                              <option value="">Chọn thuế suất</option>
-                              {taxOptions(l).map((t) => (
-                                <option value={t.id} key={t.id}>
-                                  {t.rate}% · {t.name}
-                                </option>
-                              ))}
-                            </select>
+                            <span className={styles.taxMissing}>
+                              {l.group ? 'Chờ xác minh' : 'Chọn vật tư'}
+                            </span>
                           )}
                         </label>
                         {lines.length > 1 && (
@@ -1161,16 +1143,27 @@ export function FollowupPanel({
                             Bỏ dòng {i + 1}
                           </button>
                         )}
+                        {l.product_name && l.product_name !== l.name && (
+                          <span className={styles.lineName}>{l.product_name}</span>
+                        )}
                         <div className={styles.lineTotal}>
                           <label>
                             <input
                               type="checkbox"
                               checked={l.price_basis === 'gross'}
-                              onChange={(e) =>
-                                changeLine(i, switchBasis(l, e.target.checked ? 'gross' : 'net'))
-                              }
+                              onChange={(e) => {
+                                const patch = switchBasis(l, e.target.checked ? 'gross' : 'net');
+                                if (!patch)
+                                  return setError(
+                                    'Dòng ' +
+                                      (i + 1) +
+                                      ' không thể quy đổi chính xác theo đồng. Xóa đơn giá trước khi đổi cách nhập.',
+                                  );
+                                setError('');
+                                changeLine(i, patch);
+                              }}
                             />
-                            Giá nhập đã gồm thuế
+                            Nhập giá gồm thuế
                           </label>
                           {l.rate != null && l.price > 0 && l.quantity > 0 && (
                             <span>
@@ -1242,9 +1235,15 @@ export function FollowupPanel({
                         <span>
                           Tiền hàng trước thuế <b>{money(subtotal)}</b>
                         </span>
-                        <span>
-                          Thuế GTGT <b>{money(total - subtotal)}</b>
-                        </span>
+                        {vatRates.map((rate) => {
+                          const items = draft.filter((l) => l.rate === rate);
+                          return (
+                            <span key={rate}>
+                              GTGT {rate}% trên {money(items.reduce((sum, l) => sum + lineAmounts(l).net, 0))}{' '}
+                              <b>{money(items.reduce((sum, l) => sum + lineAmounts(l).tax, 0))}</b>
+                            </span>
+                          );
+                        })}
                         <strong>
                           Khách thanh toán <b>{money(total)}</b>
                         </strong>

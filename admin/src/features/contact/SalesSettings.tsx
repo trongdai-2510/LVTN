@@ -40,7 +40,7 @@ export function SalesSettings({
   onClose,
   requestGroups = [],
 }: {
-  setup?: 'commission' | 'tax';
+  setup?: 'commission' | 'tax' | 'period';
   trigger?: string;
   onClose?: () => void;
   requestGroups?: string[];
@@ -50,6 +50,9 @@ export function SalesSettings({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [tab, select] = useState('commission'),
+    [preset, setPreset] = useState(0),
+    [review, setReview] = useState(false),
+    [newPeriod, setNewPeriod] = useState(false),
     [query, filter] = useState(''),
     [groups, choose] = useState<string[]>([]),
     [preview, simulate] = useState(10000000),
@@ -59,7 +62,20 @@ export function SalesSettings({
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   const commonTaxes = data?.taxes.filter((t) => !t.products && t.starts <= today && today <= t.ends) ?? [];
   const displayDate = (iso: string) => iso.split('-').reverse().join('/');
-  const matchingGroups = data?.groups.filter((g) => !g.fixed_id && requestGroups.includes(g.id)) ?? [];
+  const categories = new Map(data?.categories.map((c) => [c.id, c]));
+  const pending = data?.groups.filter((g) => !g.fixed_id && !categories.get(g.category_id)?.tax_id) ?? [];
+  const matchingGroups = pending.filter((g) => requestGroups.includes(g.id));
+  const rule = commonTaxes.find((t) => t.id === preset);
+  const results =
+    tab === 'tax'
+      ? pending.filter((g) =>
+          review
+            ? groups.includes(g.id)
+            : [g.name, g.model_code, categories.get(g.category_id)?.name].some((v) =>
+                v?.toLowerCase().includes(query.trim().toLowerCase()),
+              ),
+        )
+      : [];
   const active = data?.history.find((p) => p.id === data.current);
   async function load(body?: Record<string, unknown>) {
     setBusy(true);
@@ -72,14 +88,19 @@ export function SalesSettings({
       if (body) window.dispatchEvent(new Event('sales-settings-changed'));
       setTiers(d.history.find((p) => p.id === d.current)?.tiers ?? [{ minimum: 0, bp: 0 }]);
       choose([]);
+      setReview(false);
+      setPreset(0);
+      setNewPeriod(false);
       filter('');
       if (body)
         message(
           body.kind === 'categories'
             ? 'Đã cập nhật thuế cho ' + (body.categories as unknown[]).length + ' danh mục.'
-            : body.kind === 'tax'
-              ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
-              : 'Đã lưu chính sách hoa hồng.',
+            : body.kind === 'groups'
+              ? 'Đã phân loại ' + groups.length + ' nhóm ở mức ' + rule?.rate + '%.'
+              : body.kind === 'tax'
+                ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
+                : 'Đã lưu chính sách hoa hồng.',
         );
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không tải được chính sách.');
@@ -89,9 +110,15 @@ export function SalesSettings({
   }
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     const v = Object.fromEntries(new FormData(e.currentTarget));
-    if (tab === 'tax') void load({ ...v, rate: Number(v.rate), groups, kind: tab });
-    else
+    if (tab === 'tax') {
+      if (!rule || !groups.length) return;
+      if (!review) return setReview(true);
+      void load({ kind: 'groups', tax_id: preset, groups });
+    } else if (tab === 'period') {
+      if (newPeriod) void load({ ...v, rate: Number(v.rate), groups: [], kind: 'tax' });
+    } else
       void load({
         kind: tab,
         previous: data?.current ?? 0,
@@ -108,7 +135,7 @@ export function SalesSettings({
       <button
         type="button"
         onClick={() => {
-          if (setup) select(setup);
+          select(setup ?? 'commission');
           dialog.current?.scrollTo(0, 0);
           dialog.current?.showModal();
           void load();
@@ -131,15 +158,18 @@ export function SalesSettings({
         <nav>
           {Object.entries({
             commission: 'Hoa hồng & giá',
-            categories: 'Gán theo danh mục',
-            tax: 'Thuế GTGT',
-            history: 'Lịch sử áp dụng',
+            tax: 'Chưa gán thuế' + (data ? ' (' + pending.length + ')' : ''),
+            categories: 'Theo danh mục',
+            period: 'Kỳ thuế',
+            history: 'Lịch sử',
           }).map(([k, v]) => (
             <button
               key={k}
               aria-pressed={tab === k}
               onClick={() => {
                 select(k);
+                setNewPeriod(false);
+                setReview(false);
                 message('');
                 setError('');
               }}
@@ -270,11 +300,112 @@ export function SalesSettings({
                   </strong>
                 </div>
               </>
+            ) : tab === 'tax' ? (
+              <>
+                <div className={css.row}>
+                  <h3>
+                    {review
+                      ? 'Kiểm tra ' + groups.length + ' nhóm trước khi gán thuế'
+                      : 'Phân loại theo mã sản phẩm'}
+                  </h3>
+                  {review ? (
+                    <button type="button" onClick={() => setReview(false)}>
+                      Sửa lựa chọn
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => select('categories')}>
+                      Gán cả danh mục →
+                    </button>
+                  )}
+                </div>
+                {!review && (
+                  <>
+                    <label>
+                      Tìm trong {pending.length} nhóm chưa gán
+                      <input
+                        type="search"
+                        placeholder="Mã, tên sản phẩm hoặc danh mục"
+                        value={query}
+                        onChange={(e) => filter(e.target.value)}
+                      />
+                    </label>
+                    <div className={css.row}>
+                      <span>Đã chọn {groups.length} nhóm</span>
+                      {!!matchingGroups.length && (
+                        <button type="button" onClick={() => choose(matchingGroups.map((g) => g.id))}>
+                          Chọn {matchingGroups.length} nhóm trên phiếu
+                        </button>
+                      )}
+                      {!!groups.length && (
+                        <button type="button" onClick={() => choose([])}>
+                          Bỏ chọn
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+                <div className={css.list}>
+                  {!results.length && (
+                    <p>{pending.length ? 'Không tìm thấy nhóm phù hợp.' : 'Tất cả nhóm đã có thuế.'}</p>
+                  )}
+                  {results.map((g) => (
+                    <label key={g.id}>
+                      {!review && (
+                        <input
+                          type="checkbox"
+                          checked={groups.includes(g.id)}
+                          disabled={groups.length >= 500 && !groups.includes(g.id)}
+                          onChange={(e) =>
+                            choose(e.target.checked ? [...groups, g.id] : groups.filter((id) => id !== g.id))
+                          }
+                        />
+                      )}
+                      <span>
+                        <b>{g.model_code || 'Chưa có mã'}</b>
+                        {g.model_code?.replace(/[^0-9a-z]/gi, '').toLowerCase() !==
+                          g.name.replace(/[^0-9a-z]/gi, '').toLowerCase() && ' · ' + g.name}
+                        <small>{categories.get(g.category_id)?.name}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                {review && rule ? (
+                  <div className={css.summary}>
+                    <b>
+                      {rule.rate}% · {rule.name}
+                    </b>
+                    <span>Đến {displayDate(rule.ends)}</span>
+                    <small>{rule.basis}</small>
+                  </div>
+                ) : (
+                  <div className={css.presets}>
+                    {commonTaxes.map((t) => (
+                      <button
+                        type="button"
+                        key={t.id}
+                        aria-pressed={preset === t.id}
+                        onClick={() => setPreset(t.id)}
+                      >
+                        <strong>{t.rate}%</strong>
+                        <span>
+                          {t.name}
+                          <small>Đến {displayDate(t.ends)}</small>
+                        </span>
+                      </button>
+                    ))}
+                    {!commonTaxes.length && (
+                      <button type="button" onClick={() => select('period')}>
+                        Thiết lập kỳ thuế
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
             ) : (
               <>
                 <div className={css.summary}>
                   <div>
-                    <strong>Thuế dùng chung hôm nay</strong>
+                    <strong>Mức thuế dùng để phân loại</strong>
                     {commonTaxes.length ? (
                       commonTaxes.map((t) => (
                         <p key={t.id}>
@@ -291,100 +422,68 @@ export function SalesSettings({
                 </div>
                 {!!data.warnings.length && (
                   <div className={css.warning}>
-                    {data.warnings.filter((w) => w.ends === data.warnings[0].ends).length} quy định hết hạn{' '}
+                    {data.warnings.filter((w) => w.ends === data.warnings[0].ends).length} mục hết hạn{' '}
                     {data.warnings[0].days ? 'ngày ' + displayDate(data.warnings[0].ends) : 'hôm nay'}.
                     <button type="button" onClick={() => select('history')}>
                       Xem thời hạn
                     </button>
                   </div>
                 )}
-                <h3>Thêm quy định thuế</h3>
-                <div className={css.row}>
-                  <label>
-                    Tên nhóm thuế
-                    <input required name="name" maxLength={100} />
-                  </label>
-                  <label>
-                    Thuế suất
-                    <select name="rate" required defaultValue="">
-                      <option value="">Chọn mức</option>
-                      {[0, 5, 8, 10].map((n) => (
-                        <option key={n} value={n}>
-                          {n}%
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <div className={css.row}>
-                  <label>
-                    Từ ngày
-                    <input type="date" name="starts" defaultValue={today} required />
-                  </label>
-                  <label>
-                    Đến hết ngày
-                    <input type="date" name="ends" required />
-                  </label>
-                </div>
-                <label>
-                  Căn cứ áp dụng
-                  <input name="basis" required maxLength={300} />
-                </label>
-                <div className={css.summary}>
-                  <strong>
-                    {groups.length
-                      ? 'Gán riêng cho ' + groups.length + ' nhóm'
-                      : 'Dùng chung cho sản phẩm chưa gán thuế riêng'}
-                  </strong>
-                  {matchingGroups.length > 0 && !groups.length && (
-                    <button type="button" onClick={() => choose(matchingGroups.map((g) => g.id))}>
-                      Chọn {matchingGroups.length} nhóm trên phiếu
-                    </button>
-                  )}
-                  {groups.length > 0 && (
-                    <button type="button" onClick={() => choose([])}>
-                      Bỏ chọn tất cả
-                    </button>
-                  )}
-                </div>
-                <label>
-                  Tìm nhóm sản phẩm
-                  <input
-                    type="search"
-                    placeholder="Tìm theo tên nhóm sản phẩm"
-                    value={query}
-                    onChange={(e) => filter(e.target.value)}
-                  />
-                </label>
-                <div className={css.list}>
-                  {data.groups
-                    .filter(
-                      (g) =>
-                        groups.includes(g.id) ||
-                        (query.trim() && g.name.toLowerCase().includes(query.trim().toLowerCase())),
-                    )
-                    .slice(0, 80)
-                    .map((g) => (
-                      <label key={g.id}>
-                        <input
-                          type="checkbox"
-                          checked={groups.includes(g.id)}
-                          onChange={(e) =>
-                            choose(e.target.checked ? [...groups, g.id] : groups.filter((id) => id !== g.id))
-                          }
-                        />
-                        {g.name}
+                <button type="button" aria-expanded={newPeriod} onClick={() => setNewPeriod(!newPeriod)}>
+                  {newPeriod ? 'Hủy thêm mức thuế' : '+ Thêm mức thuế cho kỳ mới'}
+                </button>
+                {newPeriod && (
+                  <>
+                    <div className={css.row}>
+                      <label>
+                        Tên nhóm thuế
+                        <input required name="name" maxLength={100} />
                       </label>
-                    ))}
-                </div>
+                      <label>
+                        Thuế suất
+                        <select name="rate" required defaultValue="">
+                          <option value="">Chọn mức</option>
+                          {[0, 5, 8, 10].map((n) => (
+                            <option key={n} value={n}>
+                              {n}%
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className={css.row}>
+                      <label>
+                        Từ ngày
+                        <input type="date" name="starts" defaultValue={today} required />
+                      </label>
+                      <label>
+                        Đến hết ngày
+                        <input type="date" name="ends" required />
+                      </label>
+                    </div>
+                    <label>
+                      Căn cứ áp dụng
+                      <input name="basis" required maxLength={300} />
+                    </label>
+                  </>
+                )}
               </>
             )}
-            <button type="submit" disabled={busy}>
+            <button
+              hidden={tab === 'period' && !newPeriod}
+              key={review ? 'confirm' : 'preview'}
+              type="submit"
+              disabled={
+                busy || (tab === 'period' && !newPeriod) || (tab === 'tax' && (!groups.length || !rule))
+              }
+            >
               {tab === 'tax'
-                ? groups.length
-                  ? 'Lưu thuế cho ' + groups.length + ' nhóm'
-                  : 'Lưu thuế dùng chung'
-                : 'Áp dụng cho các đơn mới'}
+                ? review
+                  ? 'Xác nhận gán ' + rule?.rate + '% cho ' + groups.length + ' nhóm'
+                  : 'Xem trước thay đổi'
+                : tab === 'period'
+                  ? 'Lưu mức thuế'
+                  : 'Áp dụng cho các đơn mới'}
             </button>
           </form>
         )}

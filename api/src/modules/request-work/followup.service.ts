@@ -141,7 +141,10 @@ export class FollowupService {
           'g.review_status': 'approved',
         })
         .where((q) =>
-          q.whereILike('v.model_code', '%' + phrase + '%').orWhereILike('g.name', '%' + phrase + '%'),
+          q
+            .whereILike('v.model_code', '%' + phrase + '%')
+            .orWhereILike('g.name', '%' + phrase + '%')
+            .orWhereILike('v.variant_name', '%' + phrase + '%'),
         )
         .whereNotNull('v.model_code')
         .orderByRaw(
@@ -155,7 +158,7 @@ export class FollowupService {
           'v.id',
           'v.product_group_id',
           'v.model_code as model',
-          'g.name',
+          trx.raw("coalesce(nullif(trim(v.variant_name), ''), g.name) as name"),
           'v.public_price_mode',
           'v.public_price_amount',
         );
@@ -690,7 +693,7 @@ export class FollowupService {
                       'v.id',
                       'q.product_group_id',
                       'v.model_code',
-                      'g.name as product_name',
+                      trx.raw("coalesce(nullif(trim(v.variant_name), ''), g.name) as product_name"),
                       'q.public_price_amount_at_request',
                     )
                 : [];
@@ -711,7 +714,7 @@ export class FollowupService {
                 'v.id',
                 'v.product_group_id',
                 'v.model_code',
-                'g.name as product_name',
+                trx.raw("coalesce(nullif(trim(v.variant_name), ''), g.name) as product_name"),
                 'v.public_price_mode',
                 'v.public_price_amount',
               );
@@ -741,10 +744,11 @@ export class FollowupService {
               if (raw.reference !== undefined && raw.reference !== reference)
                 invalid('Giá tham khảo đã đổi. Chọn lại mã ' + line.name + ' để kiểm tra.');
               const group = original?.product_group_id ?? product?.product_group_id;
-              const fixed = taxes.find((t) => t.groups.includes(group));
-              const tax = taxes.find((t) => t.id === raw.tax_id);
-              if (!tax || (fixed && tax.id !== fixed.id) || (!fixed && !tax.common))
-                invalid('Kiểm tra nhóm thuế của ' + line.name + (fixed ? ' · ' + fixed.name : ''));
+              if (!group) invalid('Chọn vật tư trong danh mục để xác định thuế GTGT.');
+              const tax = taxes.find((t) => t.groups.includes(group));
+              if (!tax) invalid('Chưa xác minh thuế GTGT của ' + line.name + '. Liên hệ Super Admin.');
+              if (raw.tax_id !== undefined && raw.tax_id !== tax.id)
+                invalid('Quy định thuế đã thay đổi. Kiểm tra lại ' + line.name + '.');
               if (raw.rate !== undefined && raw.rate !== tax.rate)
                 invalid('Thuế suất đã thay đổi. Kiểm tra lại ' + line.name + '.');
               const gross = lineAmounts({ ...line, rate: tax.rate }).gross;
@@ -755,10 +759,7 @@ export class FollowupService {
                     line.name +
                     '. Kiểm tra quy cách hoặc tách dịch vụ bổ sung.',
                 );
-              if (
-                (!original && !product) ||
-                (listed && BigInt(listed - gross) * 10000n > BigInt(listed) * BigInt(policy.discount_bp))
-              )
+              if (listed && BigInt(listed - gross) * 10000n > BigInt(listed) * BigInt(policy.discount_bp))
                 review = true;
               const reason =
                 listed && listed !== gross

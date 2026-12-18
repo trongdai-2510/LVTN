@@ -55,6 +55,30 @@ export async function salesSettings(
   if (!manager || taxOnly) return { taxes: await activeTaxes(trx) };
   if (input) {
     await trx.raw('select pg_advisory_xact_lock(26121801)');
+    if (input.kind === 'groups') {
+      const ids = input.groups;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some((id) => typeof id !== 'string'))
+        invalid('Chọn từ 1 đến 500 nhóm sản phẩm.');
+      const active = await activeTaxes(trx);
+      const preset = active.find((t) => t.common && t.id === input?.tax_id);
+      if (!preset) invalid('Mức thuế không còn hiệu lực. Mở lại để kiểm tra.');
+      const selected = new Set(ids);
+      if (active.some((t) => t.groups.some((id) => selected.has(id))))
+        invalid('Có sản phẩm đã được phân loại. Mở lại để kiểm tra.');
+      const rule = await trx('sales_tax')
+        .where('id', preset.id)
+        .select('basis', trx.raw("ends::text, (now() at time zone 'Asia/Ho_Chi_Minh')::date::text as today"))
+        .first();
+      input = {
+        kind: 'tax',
+        rate: preset.rate,
+        groups: ids,
+        basis: rule.basis,
+        starts: rule.today,
+        ends: rule.ends,
+        name: preset.name.slice(0, 54) + ' · ' + ids.length + ' nhóm · ' + ids[0].slice(0, 8),
+      };
+    }
     if (input.kind === 'categories') await assignCategories(trx, user, input);
     else if (input.kind === 'tax') {
       const starts = field(input.starts, 'Chọn ngày bắt đầu.', 10),

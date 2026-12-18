@@ -38,11 +38,11 @@ export function MaterialField({
         .then((r) => {
           if (current) {
             setItems(r.items);
-            message(r.items.length ? '' : 'Không có model khớp. Giữ tên vừa nhập.');
+            message(r.items.length ? '' : 'Không tìm thấy vật tư. Thử tên hoặc mã khác.');
           }
         })
         .catch(() => {
-          if (current) message('Chưa tải được danh mục. Vẫn có thể nhập tay.');
+          if (current) message('Chưa tải được danh mục. Vui lòng thử lại.');
         });
     }, 220);
     return () => {

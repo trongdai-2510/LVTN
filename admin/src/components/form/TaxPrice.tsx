@@ -13,8 +13,7 @@ export function TaxPrice({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const [taxes, set] = useState<Tax[]>(),
-    [selected, select] = useState('');
+  const [taxes, set] = useState<Tax[]>();
   useEffect(() => {
     let active = true;
     apiClient
@@ -30,47 +29,27 @@ export function TaxPrice({
     };
   }, []);
   if (!taxes) return null;
-  const fixed = taxes.find((t) => t.groups?.includes(group));
-  const options = fixed ? [fixed] : taxes.filter((t) => t.common);
-  if (!options.length)
-    return <p className="mt-2 text-sm text-amber-800">Chưa có nhóm thuế phù hợp để quy đổi giá.</p>;
-  const tax = fixed ?? options.find((t) => t.id === Number(selected));
+  const tax = taxes.find((t) => t.groups?.includes(group));
+  if (!tax) return <p className="mt-2 text-sm text-amber-800">Chưa xác định thuế GTGT để quy đổi giá.</p>;
   const net = tax && value ? lineAmounts({ price: Number(value), quantity: 1, rate: tax.rate }).net : 0;
   return (
     <div className="mt-3 grid gap-2 text-sm">
+      <span>Thuế GTGT · {tax.rate}%</span>
       <label>
-        Thuế GTGT để quy đổi
-        <select
-          className="block w-full rounded border p-2"
-          value={tax?.id ?? ''}
-          onChange={(e) => select(e.target.value)}
-          disabled={!!fixed}
-        >
-          <option value="">Chọn nhóm thuế</option>
-          {options.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} · {t.rate}%
-            </option>
-          ))}
-        </select>
+        Giá chưa thuế (đ)
+        <PriceInput
+          value={net ? String(net) : ''}
+          onChange={(v) => {
+            const gross = lineAmounts({
+              price: Number(v),
+              quantity: 1,
+              rate: tax.rate,
+              price_basis: 'net',
+            }).gross;
+            if (gross <= 2147483647) onChange(v ? String(gross) : '');
+          }}
+        />
       </label>
-      {tax && (
-        <label>
-          Giá chưa thuế (đ)
-          <PriceInput
-            value={net ? String(net) : ''}
-            onChange={(v) => {
-              const gross = lineAmounts({
-                price: Number(v),
-                quantity: 1,
-                rate: tax.rate,
-                price_basis: 'net',
-              }).gross;
-              if (gross <= 2147483647) onChange(v ? String(gross) : '');
-            }}
-          />
-        </label>
-      )}
     </div>
   );
 }

@@ -877,6 +877,12 @@
   gap: 6px 16px;
   font-variant-numeric: tabular-nums;
 }
+.lineName {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: #485e73;
+  font-size: 14px;
+}
 .lineTotal {
   flex-basis: 100%;
   font-size: 13px;

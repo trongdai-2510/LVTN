@@ -161,11 +161,9 @@ export function FollowupQueue({
         {data.manager && !!data.warnings?.length && (
           <span className={styles.taxAlert}>
             <SalesSettings
-              setup="tax"
+              setup="period"
               trigger={
-                data.warnings.length +
-                ' quy định thuế sắp hết hạn · Gần nhất ' +
-                data.warnings[0].ends.split('-').reverse().join('/')
+                'Thuế GTGT · Xem kỳ sắp hết hạn ngày ' + data.warnings[0].ends.split('-').reverse().join('/')
               }
             />
           </span>

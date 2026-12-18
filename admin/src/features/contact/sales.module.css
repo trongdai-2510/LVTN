@@ -1,7 +1,7 @@
 .dialog {
   position: fixed;
   margin: auto;
-  width: min(740px, 95vw);
+  width: min(820px, 95vw);
   max-height: 90dvh;
   border: 1px solid #cfdde9;
   border-radius: 14px;
@@ -34,7 +34,7 @@
 }
 .dialog nav {
   justify-content: start;
-  margin: 16px 0;
+  margin: 12px 0;
   border-bottom: 1px solid #d8e4ed;
 }
 .dialog button,
@@ -139,7 +139,7 @@
   color: #086558;
 }
 .list {
-  max-height: 170px;
+  max-height: clamp(135px, calc(90dvh - 480px), 280px);
   overflow: auto;
 }
 .list label {
@@ -335,3 +335,32 @@
     flex: 1 1 42%;
   }
 }
+
+.list label {
+  align-items: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #e4ebf1;
+}
+.list label:hover, .list label:has(input:checked) { background: #eff7ff; }
+.list input { accent-color: #125588; width: 17px; height: 17px; flex: none; }
+.list small, .presets small { display: block; color: #586e83; font-weight: 400; }
+.presets { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); }
+.dialog .presets button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  border: 1px solid #cbd9e5;
+  border-radius: 8px;
+}
+.presets strong { font-size: 21px; }
+.dialog .presets button[aria-pressed='true'] {
+  background: #eff7ff;
+  border-color: #1265ab;
+  box-shadow: inset 0 0 0 1px #1265ab;
+}
+
+.dialog form button[hidden] { display: none; }
+.dialog nav { gap: 6px; }
+.dialog form { gap: 10px; }

@@ -103,7 +103,7 @@ export function TaxCategoryPicker({
                 'Danh mục con': c?.name,
                 'Mã hàng đại diện': g.model_code,
                 'Nhóm sản phẩm': g.name,
-                'Nguồn thuế': g.fixed_id ? 'Gán riêng' : t ? 'Theo danh mục' : 'Chọn trên phiếu',
+                'Nguồn thuế': g.fixed_id ? 'Gán riêng' : t ? 'Theo danh mục' : 'Chưa gán',
                 'GTGT hiện tại': t ? t.rate + '%' : '',
                 'Hết hiệu lực': t?.ends,
                 'Mã phân loại đối chiếu': '',
@@ -141,7 +141,7 @@ export function TaxCategoryPicker({
   const all = visible.length > 0 && visible.every((c) => checked.includes(c.id));
   const desc = (id: number | null) => {
     const t = taxes.find((x) => x.id === id);
-    return t ? t.rate + '%' : 'Chọn trên phiếu';
+    return t ? t.rate + '%' : 'Chưa gán';
   };
   function toggle(ids: string[], add: boolean) {
     setChecked(add ? [...new Set([...checked, ...ids])] : checked.filter((id) => !ids.includes(id)));
@@ -185,7 +185,7 @@ export function TaxCategoryPicker({
           <p>
             {target
               ? 'Áp dụng cả sản phẩm thêm sau này trong thời hạn trên.'
-              : 'Nhân viên sẽ chọn thuế khi lập báo giá.'}{' '}
+              : 'Nhóm chưa có thuế sẽ tạm dừng lập báo giá.'}{' '}
             Đơn đã chốt giữ nguyên. Báo giá chưa chốt có mức khác cần lập lại.
           </p>
           <div className={css.row}>
