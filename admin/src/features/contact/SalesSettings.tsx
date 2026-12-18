@@ -24,7 +24,15 @@ const endpoint = '/song-thanh/sales-settings';
 const percent = (n: number) => Math.round(n * 100);
 export const money = (n: number | string) => Number(n).toLocaleString('vi-VN') + ' ₫';
 
-export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'; onClose?: () => void }) {
+export function SalesSettings({
+  setup,
+  onClose,
+  requestGroups = [],
+}: {
+  setup?: 'commission' | 'tax';
+  onClose?: () => void;
+  requestGroups?: string[];
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<Data>(),
     [error, setError] = useState(''),
@@ -35,6 +43,10 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
     [preview, simulate] = useState(10000000),
     [tiers, setTiers] = useState<Tier[]>([]),
     [saved, message] = useState('');
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  const commonTaxes = data?.taxes.filter((t) => !t.products && t.starts <= today && today <= t.ends) ?? [];
+  const displayDate = (iso: string) => iso.split('-').reverse().join('/');
+  const matchingGroups = data?.groups.filter((g) => requestGroups.includes(g.id)) ?? [];
   const active = data?.history.find((p) => p.id === data.current);
   async function load(body?: Record<string, unknown>) {
     setBusy(true);
@@ -46,7 +58,12 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
       setTiers(d.history.find((p) => p.id === d.current)?.tiers ?? [{ minimum: 0, bp: 0 }]);
       choose([]);
       filter('');
-      if (body) message(body.kind === 'tax' ? 'Đã lưu nhóm thuế.' : 'Đã lưu phiên bản mới.');
+      if (body)
+        message(
+          body.kind === 'tax'
+            ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
+            : 'Đã lưu chính sách hoa hồng.',
+        );
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không tải được chính sách.');
     } finally {
@@ -222,6 +239,24 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
               </>
             ) : (
               <>
+                <div className={css.summary}>
+                  <div>
+                    <strong>Thuế dùng chung hôm nay</strong>
+                    {commonTaxes.length ? (
+                      commonTaxes.map((t) => (
+                        <p key={t.id}>
+                          {t.rate}% · {t.name} · đến hết {displayDate(t.ends)}
+                        </p>
+                      ))
+                    ) : (
+                      <p>Chưa có mức dùng chung còn hiệu lực</p>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => select('history')}>
+                    Xem tất cả
+                  </button>
+                </div>
+                <h3>Thêm quy định thuế</h3>
                 <div className={css.row}>
                   <label>
                     Tên nhóm thuế
@@ -242,7 +277,7 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
                 <div className={css.row}>
                   <label>
                     Từ ngày
-                    <input type="date" name="starts" required />
+                    <input type="date" name="starts" defaultValue={today} required />
                   </label>
                   <label>
                     Đến hết ngày
@@ -253,8 +288,25 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
                   Căn cứ áp dụng
                   <input name="basis" required maxLength={300} />
                 </label>
+                <div className={css.summary}>
+                  <strong>
+                    {groups.length
+                      ? 'Gán riêng cho ' + groups.length + ' nhóm'
+                      : 'Dùng chung cho sản phẩm chưa gán thuế riêng'}
+                  </strong>
+                  {matchingGroups.length > 0 && !groups.length && (
+                    <button type="button" onClick={() => choose(matchingGroups.map((g) => g.id))}>
+                      Chọn {matchingGroups.length} nhóm trên phiếu
+                    </button>
+                  )}
+                  {groups.length > 0 && (
+                    <button type="button" onClick={() => choose([])}>
+                      Bỏ chọn tất cả
+                    </button>
+                  )}
+                </div>
                 <label>
-                  Nhóm sản phẩm · {groups.length || 'Dùng chung nếu chưa gán riêng'}
+                  Tìm nhóm sản phẩm
                   <input
                     type="search"
                     placeholder="Tìm theo tên nhóm sản phẩm"
@@ -286,7 +338,11 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
               </>
             )}
             <button type="submit" disabled={busy}>
-              {tab === 'tax' ? 'Lưu nhóm thuế' : 'Ban hành phiên bản mới'}
+              {tab === 'tax'
+                ? groups.length
+                  ? 'Lưu thuế cho ' + groups.length + ' nhóm'
+                  : 'Lưu thuế dùng chung'
+                : 'Áp dụng cho các đơn mới'}
             </button>
           </form>
         )}
@@ -313,7 +369,7 @@ export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'
                   {t.name} · {t.rate}%
                 </b>
                 <p>
-                  {t.starts} → {t.ends} · {t.products || 'Dùng chung'}
+                  {displayDate(t.starts)} → {displayDate(t.ends)} · {t.products || 'Dùng chung'}
                 </p>
                 <small>
                   {t.basis} · {t.display_name}

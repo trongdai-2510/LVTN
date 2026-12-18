@@ -41,6 +41,7 @@ export type Ledger = {
   cases: Case[];
   bp: number;
   expected: number;
+  hold_days: number;
   retier: boolean;
 };
 export const returnLabels: Record<string, string> = {

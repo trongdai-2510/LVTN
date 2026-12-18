@@ -36,14 +36,14 @@ const labels = {
   extra_paid: 'Thu thêm khi đổi',
   refund_due: 'Chờ hoàn / đối trừ',
   variance: 'Chênh lệch chờ đối soát',
-  revenue: 'Doanh số thuần',
+  revenue: 'Doanh số thuần trước thuế',
   goods: 'Hàng trả trước thuế',
   tax: 'GTGT sau điều chỉnh',
   reduction: 'Giảm hoa hồng',
   legacy: 'Đơn cũ chưa tách thuế',
 };
 type Key = keyof typeof labels;
-type Values = Partial<Record<Key | 'on_time' | 'stars', number | string>>;
+type Values = Partial<Record<Key | 'on_time' | 'stars' | 'legacy_amount', number | string>>;
 type Review = Record<keyof typeof criteria, number> & {
   author: string;
   revision: number;
@@ -67,6 +67,7 @@ type RecordItem = {
   rated_at?: string;
   approved_at?: string;
   amount?: string;
+  tax_amount?: string | null;
   turnover: string;
   refunded: string;
   extra_paid: string;
@@ -348,7 +349,11 @@ function Drilldown({
                   )}
                 </p>
               )}
-              {['won', 'legacy'].includes(metric) && <p>{amount(Number(r.amount))}</p>}
+              {['won', 'legacy'].includes(metric) && (
+                <p>
+                  {amount(Number(r.amount))} · {r.tax_amount == null ? 'Chưa tách thuế' : 'Trước thuế'}
+                </p>
+              )}
               {metric === 'revenue' && <p>{amount(Number(r.turnover))}</p>}
               {[
                 'tax',
@@ -443,7 +448,7 @@ function HistoryChart({
         >
           <option value="received">Phiếu tiếp nhận</option>
           <option value="won">Đơn đã duyệt</option>
-          <option value="revenue">Doanh số thuần</option>
+          <option value="revenue">{labels.revenue}</option>
         </select>
       </div>
       <div className={css.chart}>
@@ -546,6 +551,8 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
       note = count('on_time') + ' / ' + count('completed') + ' hẹn đã ghi kết quả';
     }
     if (k === 'won') note = 'Tỷ lệ chốt ' + closeRate(total);
+    if (k === 'legacy' && count(k)) value += ' đơn · ' + amount(count('legacy_amount'));
+    if (k === 'revenue' && count('legacy')) note = 'Đã tách riêng ' + count('legacy') + ' đơn cũ';
     return (
       <button type="button" key={k} data-metric={k} disabled={!count(k)} onClick={() => open(k)}>
         <span>
@@ -580,11 +587,12 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
                 'Không chốt': val(m, 'lost'),
                 'Tỷ lệ chốt':
                   val(m, 'won') + val(m, 'lost') ? val(m, 'won') / (val(m, 'won') + val(m, 'lost')) : '—',
-                'Doanh số duyệt': val(m, 'revenue') + val(m, 'goods'),
+                'Doanh số duyệt trước thuế': val(m, 'revenue') + val(m, 'goods'),
                 'Hàng trả trước thuế': val(m, 'goods'),
-                'Doanh số thuần': val(m, 'revenue'),
+                'Doanh số thuần trước thuế': val(m, 'revenue'),
                 'GTGT sau điều chỉnh': val(m, 'tax'),
                 'Đơn cũ chưa tách thuế': val(m, 'legacy'),
+                'Số tiền đơn cũ chưa tách thuế': val(m, 'legacy_amount'),
                 'Hoa hồng ban đầu': val(m, 'earned') + val(m, 'reduction'),
                 'Giảm hoa hồng': val(m, 'reduction'),
                 'Hoa hồng sau điều chỉnh': val(m, 'earned'),
@@ -765,10 +773,10 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
             <details>
               <summary>Cách tính</summary>
               <p>
-                Tỷ lệ chốt = đơn duyệt / (đơn duyệt + phiếu không chốt). Doanh số và hoa hồng theo ngày duyệt,
-                tiền đã chi theo ngày ghi phiếu chi. Điểm khách chỉ tính lượt đã nhận. Đúng giờ tính theo thời
-                điểm ghi kết quả so với lịch hẹn cuối. Số liệu theo giờ Việt Nam, loại phiếu lưu trữ và thư
-                rác.
+                Đơn cũ chưa tách thuế vẫn tính vào số đơn và hoa hồng, giá trị được theo dõi riêng. Tỷ lệ chốt
+                = đơn duyệt / (đơn duyệt + phiếu không chốt). Doanh số và hoa hồng theo ngày duyệt, tiền đã
+                chi theo ngày ghi phiếu chi. Điểm khách chỉ tính lượt đã nhận. Đúng giờ tính theo thời điểm
+                ghi kết quả so với lịch hẹn cuối. Số liệu theo giờ Việt Nam, loại phiếu lưu trữ và thư rác.
               </p>
             </details>
           </section>

@@ -87,6 +87,28 @@ type Line = {
   origin?: 'request' | 'catalog' | 'manual';
   reason?: string;
 };
+function OrderLines({ lines }: { lines: Line[] }) {
+  return (
+    <ul className={styles.orderLines} aria-label="Chi tiết tiền hàng">
+      {lines
+        .filter((l) => l.quantity > 0)
+        .map((l, i) => (
+          <li key={i}>
+            <div>
+              <strong>{l.name}</strong>
+              <span>
+                {l.quantity} × {money(l.price)}
+                {l.rate != null && (l.price_basis === 'net' ? ' trước thuế' : ' gồm thuế')}
+                {l.rate != null && ' · GTGT ' + l.rate + '%'}
+              </span>
+            </div>
+            <b>{money(lineAmounts(l).gross)}</b>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
 type Entry = {
   id: string;
   actor: string;
@@ -341,10 +363,18 @@ export function FollowupPanel({
     const fixed = data?.taxes.find((t) => l.group && t.groups.includes(l.group));
     return fixed ? [fixed] : (data?.taxes.filter((t) => !t.groups.length) ?? []);
   };
+  function requestedQuantity(line: Line) {
+    const matches = defaults.filter((d) =>
+      line.variant_id
+        ? line.variant_id === d.variant_id
+        : line.group && line.group === d.group && line.name === d.name,
+    );
+    return matches.length === 1 ? matches[0].quantity : undefined;
+  }
   const draft = lines.map((line) => {
     const available = taxOptions(line);
     const selected =
-      line.tax_id == null && available.length === 1
+      available.length === 1 && available[0].groups.length > 0
         ? available[0]
         : available.find((t) => t.id === line.tax_id);
     return { ...line, tax_id: selected?.id, rate: selected?.rate };
@@ -534,7 +564,10 @@ export function FollowupPanel({
       if (!ready || !complete || exceeds) return;
       body.lines = draft;
     }
-    if (choice === 'order') body.quantities = latest.map((_, i) => Number(form.get('qty' + i)));
+    if (choice === 'order')
+      body.quantities = latest.map((l, i) =>
+        data.response === 'accept' ? l.quantity : Number(form.get('qty' + i)),
+      );
     if (choice === 'approve') body.confirmed = form.has('checked');
     if (choice === 'approve' && !data.ledger) body.rate_bp = Math.round(Number(form.get('rate')) * 100);
     if (!writeGate.begin()) return;
@@ -721,6 +754,7 @@ export function FollowupPanel({
                   </strong>
                   {data.manager ? (
                     <SalesSettings
+                      requestGroups={defaults.flatMap((l) => (l.group ? [l.group] : []))}
                       setup={data.taxes.length && !missingGroup ? 'commission' : 'tax'}
                       onClose={() => window.dispatchEvent(new Event('sales-settings-changed'))}
                     />
@@ -744,13 +778,7 @@ export function FollowupPanel({
                   Báo giá BG-{data.quote_number} · {latest.length} dòng ·{' '}
                   {money(latest.reduce((n, l) => n + lineAmounts(l).gross, 0))}
                 </summary>
-                {latest.map((l, i) => (
-                  <p key={i}>
-                    {l.name} · {l.quantity} × {money(l.price)}
-                    {l.price_basis === 'net' ? ' trước thuế' : l.rate != null ? ' gồm thuế' : ''}
-                    {l.rate != null && ' · GTGT ' + l.rate + '% · ' + money(lineAmounts(l).gross)}
-                  </p>
-                ))}
+                <OrderLines lines={latest} />
               </details>
             )}
             {(orderEntry?.details.lines ?? latest)
@@ -767,7 +795,7 @@ export function FollowupPanel({
                   <p>{line.reason}</p>
                 </div>
               ))}
-            <dl>
+            <dl className={data.order_ref ? styles.orderSummary : undefined}>
               {data.order_ref && (
                 <div>
                   <dt>
@@ -795,11 +823,25 @@ export function FollowupPanel({
                   )}
                 </div>
               )}
+              {data.ledger && data.commission == null && ['ordered', 'review'].includes(data.stage) && (
+                <div>
+                  <dt>Hoa hồng dự kiến · {data.beneficiary_name}</dt>
+                  <dd>{money(data.ledger.expected)}</dd>
+                  <small>
+                    {money(data.amount!)} trước thuế × {data.ledger.bp / 100}%
+                  </small>
+                  <small className="block">
+                    {data.ledger.hold_days
+                      ? 'Chờ ' + data.ledger.hold_days + ' ngày sau duyệt'
+                      : 'Có thể chi sau khi duyệt'}
+                  </small>
+                </div>
+              )}
               {data.commission != null && (
                 <div>
                   <dt>Hoa hồng hiện tại · {(data.ledger?.current_bp ?? data.rate_bp ?? 0) / 100}%</dt>
                   <dd>{money(payable!)}</dd>
-                  {data.net_commission != null && (
+                  {data.net_commission != null && data.net_commission !== data.commission && (
                     <small>
                       Ban đầu {money(data.commission)} · {(data.rate_bp ?? 0) / 100}%
                     </small>
@@ -816,7 +858,7 @@ export function FollowupPanel({
                       Đã chi {money(data.paid_amount ?? data.commission)} · Phiếu {data.receipt} ·{' '}
                       {date(data.paid_at)}
                     </small>
-                  ) : Number(data.commission) > 0 ? (
+                  ) : Number(payable) > 0 ? (
                     <CareStage stage="pending" />
                   ) : null}
                 </div>
@@ -830,6 +872,9 @@ export function FollowupPanel({
                 </div>
               )}
             </dl>
+            {data.order_ref && orderEntry?.details.lines?.length ? (
+              <OrderLines lines={orderEntry.details.lines} />
+            ) : null}
             {data.ledger && data.commission != null && (data.ledger.cases.length > 0 || !data.manager) && (
               <ReturnPanel
                 customerMail={data.customerMail}
@@ -1076,7 +1121,7 @@ export function FollowupPanel({
                           Thuế GTGT
                           {taxOptions(l).length === 0 ? (
                             <span className={styles.taxMissing}>Chưa có nhóm phù hợp</span>
-                          ) : taxOptions(l).length === 1 && l.tax_id ? (
+                          ) : taxOptions(l).length === 1 && taxOptions(l)[0].groups.length > 0 && l.tax_id ? (
                             <span className={styles.taxValue}>
                               {l.rate}% · {taxOptions(l)[0].name}
                             </span>
@@ -1118,6 +1163,19 @@ export function FollowupPanel({
                             </span>
                           )}
                         </div>
+                        {!!requestedQuantity(l) && l.quantity !== requestedQuantity(l) && (
+                          <div className={styles.priceComparison}>
+                            <strong>
+                              Khách yêu cầu {requestedQuantity(l)} · Báo giá {l.quantity || '—'}
+                            </strong>
+                            <button
+                              type="button"
+                              onClick={() => changeLine(i, { quantity: requestedQuantity(l)! })}
+                            >
+                              Dùng số lượng khách yêu cầu
+                            </button>
+                          </div>
+                        )}
                         {l.reference != null && (
                           <div className={styles.priceComparison}>
                             <span>
@@ -1199,30 +1257,39 @@ export function FollowupPanel({
                       Mã đơn thực tế
                       <input required name="reference" maxLength={100} />
                     </label>
-                    {latest.map((l, i) => (
-                      <label key={i}>
-                        {l.name} · Số lượng chốt (tối đa {l.quantity})
-                        <input
-                          required
-                          type="number"
-                          readOnly={data.response === 'accept'}
-                          defaultValue={l.quantity}
-                          onChange={(e) => {
-                            const values = [...quantities];
-                            values[i] = Number(e.target.value);
-                            setQuantities(values);
-                          }}
-                          min="0"
-                          max={l.quantity}
-                          name={'qty' + i}
-                        />
-                      </label>
-                    ))}
+                    {data.response === 'accept' ? (
+                      <OrderLines lines={latest} />
+                    ) : (
+                      latest.map((l, i) => (
+                        <label key={i}>
+                          {l.name} · Số lượng chốt (tối đa {l.quantity})
+                          <input
+                            required
+                            type="number"
+                            defaultValue={l.quantity}
+                            onChange={(e) => {
+                              const values = [...quantities];
+                              values[i] = Number(e.target.value);
+                              setQuantities(values);
+                            }}
+                            min="0"
+                            max={l.quantity}
+                            name={'qty' + i}
+                          />
+                        </label>
+                      ))
+                    )}
                     <strong>
                       Giá trị chốt{' '}
                       {money(
                         latest.reduce(
-                          (n, l, i) => n + lineAmounts({ ...l, quantity: quantities[i] ?? l.quantity }).gross,
+                          (n, l, i) =>
+                            n +
+                            lineAmounts({
+                              ...l,
+                              quantity:
+                                data.response === 'accept' ? l.quantity : (quantities[i] ?? l.quantity),
+                            }).gross,
                           0,
                         ),
                       )}
@@ -1247,12 +1314,7 @@ export function FollowupPanel({
                 )}
                 {choice === 'approve' && (
                   <>
-                    {data.ledger ? (
-                      <strong>
-                        Hoa hồng {data.ledger.bp / 100}% · {money(data.ledger.expected)} cho{' '}
-                        {data.beneficiary_name}
-                      </strong>
-                    ) : (
+                    {!data.ledger && (
                       <label>
                         Tỷ lệ hoa hồng (%)
                         <input
@@ -1290,7 +1352,11 @@ export function FollowupPanel({
                     (choice === 'order' && !data.assigned)
                   }
                 >
-                  {busy ? 'Đang lưu…' : label[choice]}
+                  {busy
+                    ? 'Đang lưu…'
+                    : choice === 'approve' && data.ledger
+                      ? label[choice] + ' ' + money(data.ledger.expected)
+                      : label[choice]}
                 </button>
               </form>
             )}

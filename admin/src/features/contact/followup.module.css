@@ -926,3 +926,39 @@
 .chosenMaterial span:last-child { flex-shrink: 0; font-size: 13px; }
 .chosenMaterial span small { display: block; color: #52687f; font-size: 12px; }
 .chosenMaterial:hover span:last-child { text-decoration: underline; }
+
+.body dl.orderSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr));
+  gap: 16px 28px;
+  font-variant-numeric: tabular-nums;
+}
+.orderSummary dt, .orderSummary small, .orderLines span {
+  display: block;
+  color: #476079;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.body .orderSummary dd {
+  margin: 3px 0;
+  font-size: 21px;
+  line-height: 1.4;
+}
+.orderLines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.orderLines li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.orderLines li > div { flex: 1 1 230px; }
+.orderLines b { color: #12548a; }

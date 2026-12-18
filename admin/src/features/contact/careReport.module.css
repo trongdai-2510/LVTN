@@ -393,5 +393,13 @@
   }
 }
 
-.report > .strip:has([data-metric='tax']) button{align-items:flex-start;flex-direction:column;gap:4px;justify-content:flex-start}
-.report > .strip:has([data-metric='tax']) strong{white-space:nowrap}
+.report .strip:has([data-metric='tax'], [data-metric='pending']) button {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: flex-start;
+}
+.report .strip:has([data-metric='tax'], [data-metric='pending']) strong {
+  text-align: left;
+  overflow-wrap: anywhere;
+}

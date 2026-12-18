@@ -89,6 +89,7 @@ export async function ledger(trx: Knex.Transaction, row: Row, manager: boolean) 
     current_bp,
     bp,
     expected: commission(Number(row.amount), bp),
+    hold_days: policy.hold_days,
     items,
     retier: policy.retier,
     cases: cases.map((c) => ({ ...c, parts: parts.filter((p) => p.return_id === c.id) })),

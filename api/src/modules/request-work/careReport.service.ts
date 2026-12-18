@@ -84,7 +84,7 @@ function facts(sources: string[]) {
     select v.*, coalesce(r.goods,0) as goods,coalesce(r.reduction,0) as reduction,
       coalesce(r.extra_paid,0) as extra_paid,coalesce(r.offset_value,0) as offset_value,
       coalesce(r.refunded,0) as refunded,coalesce(r.refund_due,0) as refund_due,coalesce(r.variance,0) as variance,
-      (case when e.won then v.amount else 0 end)-coalesce(r.goods,0) as turnover,
+      (case when e.won and v.tax_amount is not null then v.amount else 0 end)-coalesce(r.goods,0) as turnover,
       (case when e.won then coalesce(v.tax_amount,0) else 0 end)-coalesce(r.vat,0) as tax,
       (case when e.won then v.commission else 0 end)-coalesce(r.reduction,0) as earnings,
       e.won,e.approved_at,e.lost,e.resolved,e.quoted,e.serviced,e.returned,e.completed,e.on_time,
@@ -112,7 +112,7 @@ const metrics: Record<string, string> = {
   serviced: 'serviced>0',
   returned: 'returned>0',
   completed: 'completed>0',
-  revenue: 'won or goods>0',
+  revenue: '(won and tax_amount is not null) or goods>0',
   earned: 'won or reduction>0',
   goods: 'goods>0',
   tax: 'tax<>0',
@@ -129,6 +129,7 @@ const totals = `select staff,
   ${['received', 'won', 'lost', 'quoted', 'resolved', 'rated', 'low', 'overdue', 'callback', 'active'].map((key) => 'count(*) filter(where ' + metrics[key] + ')::int as ' + key).join(',')},
   sum(turnover)::text as revenue,sum(goods)::text as goods,sum(tax)::text as tax,sum(reduction)::text as reduction,
   count(*) filter(where won and tax_amount is null)::int as legacy,
+  coalesce(sum(amount) filter(where won and tax_amount is null),0)::text as legacy_amount,
   sum(extra_paid)::text as extra_paid,sum(offset_value)::text as offset_value,
   sum(earnings)::text as earned,sum(refunded)::text as refunded,sum(refund_due)::text as refund_due,sum(variance)::text as variance,
   coalesce(sum(paid_value) filter(where paid),0)::text as paid,
@@ -163,7 +164,7 @@ export class CareReportService {
       if (metric) {
         const { rows } = await trx.raw(
           sql +
-            ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,commission,turnover,goods,tax,reduction,refunded,extra_paid,offset_value,refund_due,variance,earnings,due_value,paid_value,
+          ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,tax_amount,commission,turnover,goods,tax,reduction,refunded,extra_paid,offset_value,refund_due,variance,earnings,due_value,paid_value,
           score,feedback,appointment,created_at,serviced,returned,completed,on_time from facts where ${metrics[metric]}
           order by appointment asc nulls last,created_at desc,id limit 11 offset ?`,
           [...args, (Number(page) - 1) * 10],
@@ -182,7 +183,7 @@ export class CareReportService {
         from (
           select staff,created_at as stamp,'received' as kind,0 as amount from visible
           union all
-          select v.staff,e.created_at,e.action,v.amount from visible v join request_followup_entry e
+          select v.staff,e.created_at,e.action,case when v.tax_amount is not null then v.amount else 0 end from visible v join request_followup_entry e
             on e.followup_id=v.fid and e.action='approve'
           union all
           select v.staff,r.approved_at,'return',-r.net from visible v join sales_return r on r.followup_id=v.fid and r.approved_at is not null

@@ -952,6 +952,7 @@ export class FollowupService {
             await appendRequestEvent(trx, source, id, 'status_changed', user, {
               previous_status: parent.status,
               next_status: status,
+              ...(action === 'approve' ? { followup_action: action } : {}),
             });
           }
         }

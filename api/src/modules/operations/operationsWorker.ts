@@ -57,7 +57,16 @@ export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
       await this.connection.db.transaction(async trx => {
         const event = await trx('business_event').where({id:job.event_id}).first();
         if (!event) throw new Error('EVENT_MISSING');
-        const rules = await trx('operations_notification_rule').where({source_module:event.source_module,active:true}).whereRaw('event_types @> ?::jsonb',[JSON.stringify([event.type])]).orderBy('id');
+        const approval = event.type === 'status_changed' && event.payload.followup_action === 'approve';
+        const types = approval ? [event.type, 'commission_approved'] : [event.type];
+        const matching = await trx('operations_notification_rule')
+          .where({source_module:event.source_module,active:true})
+          .whereRaw('jsonb_exists_any(event_types, ?::text[])',[types]).orderBy('id');
+        // Retain the status event for history and other audiences. The assignee gets the approval itself.
+        const hasApproval = approval && matching.some(rule =>
+          rule.strategy === 'assignee' && rule.event_types.includes('commission_approved'));
+        const rules = matching.filter(rule => rule.event_types.includes(event.type) &&
+          !(hasApproval && rule.strategy === 'assignee'));
         // Default manager rules also work when accounts are seeded after migrations.
         // Once edited, the configured recipient list takes precedence.
         const usesManagers = (rule: {code:string;version:number}) =>
