@@ -1,0 +1,206 @@
+import type { Knex } from 'knex';
+import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
+import { field, integer, invalid } from './followupPolicy';
+import { requestError } from './requestWorkPolicy';
+
+type Tier = { minimum: number; bp: number };
+export type Policy = { id: number; tiers: Tier[]; discount_bp: number; hold_days: number; retier: boolean };
+export function rateFor(policy: Policy, net: number) {
+  return policy.tiers.reduce((rate, tier) => (net >= tier.minimum ? tier.bp : rate), 0);
+}
+export function commission(net: number, bp: number) {
+  return Number((BigInt(net) * BigInt(bp) + 5000n) / 10000n);
+}
+export function currentPolicy(trx: Knex.Transaction) {
+  return trx('sales_policy')
+    .where('starts_at', '<=', trx.fn.now())
+    .orderBy('starts_at', 'desc')
+    .first<Policy | undefined>();
+}
+export async function activeTaxes(trx: Knex.Transaction) {
+  return trx('sales_tax as t')
+    .leftJoin('sales_tax_group as g', 'g.tax_id', 't.id')
+    .whereRaw("(now() at time zone 'Asia/Ho_Chi_Minh')::date between t.starts and t.ends")
+    .groupBy('t.id')
+    .orderBy('t.id', 'desc')
+    .select(
+      't.id',
+      't.rate',
+      't.name',
+      trx.raw("coalesce(array_agg(g.group_id) filter(where g.group_id is not null),'{}') as groups"),
+    );
+}
+export async function salesSettings(
+  trx: Knex.Transaction,
+  user: string,
+  input?: Record<string, unknown>,
+  taxOnly = false,
+) {
+  const actor = await authorizeEffectiveActor(trx, user, []);
+  const manager = actor.roles.includes('super_admin');
+  if (!manager && (input || !actor.roles.includes('product_admin')))
+    throw requestError('SALES_DENIED', 'Không có quyền quản lý chính sách.', 403);
+  if (!manager || taxOnly) return { taxes: await activeTaxes(trx) };
+  if (input) {
+    await trx.raw('select pg_advisory_xact_lock(26121801)');
+    if (input.kind === 'tax') {
+      const starts = field(input.starts, 'Chọn ngày bắt đầu.', 10),
+        ends = field(input.ends, 'Chọn ngày kết thúc.', 10);
+      for (const v of [starts, ends])
+        if (
+          !/^20\d\d-\d\d-\d\d$/.test(v) ||
+          !Number.isFinite(Date.parse(v)) ||
+          new Date(v).toISOString().slice(0, 10) !== v
+        )
+          invalid('Ngày chưa hợp lệ.');
+      const rate = integer(input.rate, 0, 10);
+      if (![0, 5, 8, 10].includes(rate) || ends < starts)
+        invalid('Kiểm tra thuế suất và thời gian hiệu lực.');
+      const name = field(input.name, 'Nhập nhóm thuế.', 100);
+      if (
+        await trx('sales_tax').where({ name }).where('ends', '>=', starts).where('starts', '<=', ends).first()
+      )
+        invalid('Nhóm thuế này đã có quy định trong khoảng đã chọn.');
+      const groups = input.groups;
+      if (
+        !Array.isArray(groups) ||
+        groups.length > 500 ||
+        groups.some((g) => typeof g !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(g))
+      )
+        invalid('Chọn lại nhóm sản phẩm.');
+      if (groups.length) {
+        if (
+          (await trx('product_group').whereIn('id', groups).whereNull('deleted_at').pluck('id')).length !==
+          groups.length
+        )
+          invalid('Nhóm sản phẩm không hợp lệ.');
+        if (
+          await trx('sales_tax_group as g')
+            .join('sales_tax as t', 'g.tax_id', 't.id')
+            .whereIn('g.group_id', groups)
+            .where('t.ends', '>=', starts)
+            .where('t.starts', '<=', ends)
+            .first()
+        )
+          invalid('Sản phẩm đã có mức thuế trong thời gian này.');
+      }
+      const [tax] = await trx('sales_tax')
+        .insert({
+          name,
+          starts,
+          ends,
+          rate,
+          basis: field(input.basis, 'Nhập căn cứ áp dụng.', 300),
+          created_by: user,
+        })
+        .returning('id');
+      if (groups.length)
+        await trx('sales_tax_group').insert(groups.map((group_id) => ({ group_id, tax_id: tax.id })));
+    } else if (input.kind === 'commission') {
+      if (input.previous !== undefined && Number(input.previous) !== ((await currentPolicy(trx))?.id ?? 0))
+        invalid('Đã có chính sách mới. Mở lại để kiểm tra.');
+      if (
+        !Array.isArray(input.tiers) ||
+        !input.tiers.length ||
+        input.tiers.length > 30 ||
+        typeof input.retier !== 'boolean'
+      )
+        invalid('Kiểm tra các bậc hoa hồng.');
+      let previous = -1,
+        previousRate = 0;
+      const tiers = input.tiers.map((t, i) => {
+        const minimum = integer(t?.minimum, 0, 1e12),
+          bp = integer(t?.bp, 0, 10000);
+        if ((!i && minimum !== 0) || minimum <= previous || bp < previousRate)
+          invalid('Bắt đầu từ 0 đồng, tăng dần mốc và không giảm tỷ lệ.');
+        previous = minimum;
+        previousRate = bp;
+        return { minimum, bp };
+      });
+      const start = input.starts_at ? new Date(field(input.starts_at, 'Chọn giờ áp dụng.', 40)) : null;
+      if (
+        start &&
+        (!Number.isFinite(+start) ||
+          +start <= Date.now() ||
+          (await trx('sales_policy').where('starts_at', start).first()))
+      )
+        invalid('Chọn thời điểm trong tương lai chưa có lịch áp dụng.');
+      await trx('sales_policy').insert({
+        tiers: JSON.stringify(tiers),
+        created_by: user,
+        starts_at: start ?? trx.fn.now(),
+        retier: input.retier,
+        hold_days: integer(input.hold_days, 0, 365),
+        discount_bp: integer(input.discount_bp, 0, 10000),
+      });
+    } else invalid('Chính sách không hợp lệ.');
+  }
+  const history = await trx('sales_policy as s')
+    .join('admin_user as u', 'u.id', 's.created_by')
+    .orderBy('starts_at', 'desc')
+    .select('s.*', 'u.display_name');
+  const taxes = await trx('sales_tax as t')
+    .leftJoin('sales_tax_group as g', 'g.tax_id', 't.id')
+    .leftJoin('product_group as p', 'p.id', 'g.group_id')
+    .join('admin_user as u', 'u.id', 't.created_by')
+    .groupBy('t.id', 'u.display_name')
+    .orderBy('t.id', 'desc')
+    .select(
+      't.id',
+      't.name',
+      't.rate',
+      't.basis',
+      'u.display_name',
+      trx.raw("starts::text, ends::text, string_agg(p.name, ', ') as products"),
+    );
+  return {
+    history,
+    taxes,
+    current: (await currentPolicy(trx))?.id,
+    groups: await trx('product_group').whereNull('deleted_at').orderBy('name').select('id', 'name'),
+  };
+}
+
+type TaxLine = { price: number; quantity: number; tax_id?: number; rate?: number; group?: string };
+export function breakdown(lines: TaxLine[]) {
+  const taxes: Record<string, number> = {};
+  let total = 0,
+    net = 0;
+  for (const l of lines) {
+    const gross = l.price * l.quantity;
+    total += gross;
+    if (l.rate == null) continue;
+    const before = Math.round((gross * 100) / (100 + l.rate));
+    net += before;
+    taxes[l.rate] = (taxes[l.rate] ?? 0) + gross - before;
+  }
+  return { net, taxes, total };
+}
+export async function checkTaxes(trx: Knex.Transaction, lines: TaxLine[]) {
+  const taxes = await activeTaxes(trx);
+  if (
+    lines.some((l) => {
+      const fixed = taxes.find((t) => l.group && t.groups.includes(l.group));
+      return !taxes.some((t) => t.id === l.tax_id && t.rate === l.rate && (!fixed || fixed.id === t.id));
+    })
+  )
+    invalid('Thuế suất chưa được xác nhận hoặc đã hết hiệu lực. Lập lại báo giá.');
+}
+export async function recordOrder(trx: Knex.Transaction, id: string, lines: (TaxLine & { name: string })[]) {
+  await checkTaxes(trx, lines);
+  const policy = await currentPolicy(trx);
+  if (!policy) invalid('Cần Super Admin ban hành chính sách hoa hồng trước khi chốt.');
+  const items = lines
+    .map((l) => ({
+      followup_id: id,
+      quantity: l.quantity,
+      name: l.name,
+      price: l.price,
+      tax_id: l.tax_id,
+      net: breakdown([l]).net,
+    }))
+    .filter((l) => l.quantity);
+  await trx('sales_order_item').insert(items);
+  const { total, net } = breakdown(lines);
+  return { sales_policy_id: policy.id, tax_amount: total - net, amount: net };
+}

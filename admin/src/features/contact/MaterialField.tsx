@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import styles from './followup.module.css';
 
-type Material = { id: string; model: string; name: string; reference: number | null };
+type Material = { group:string; id: string; model: string; name: string; reference: number | null };
 export function MaterialField({
   path,
   index,

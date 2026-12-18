@@ -226,7 +226,7 @@ export default async function ProductDetailPage({
       description: plainText(variant.detailed_description) || productDescription,
       additionalProperty: {
         '@type': 'PropertyValue',
-        name: 'Giá tham khảo',
+        name: 'Giá gồm thuế GTGT',
         unitText: 'VND',
         value: variant.public_price_amount
       }

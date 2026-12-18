@@ -30,6 +30,15 @@ export class FollowupController {
   ) {
     return this.service.read(source, id, actor.id);
   }
+  @Get('document/:entry')
+  document(
+    @Param('source') source: RequestSource,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('entry') entry: string,
+    @CurrentUser() actor: Actor,
+  ) {
+    return this.service.document(source, id, actor.id, entry);
+  }
   @Get('proof/:entry')
   proof(
     @Param('source') source: RequestSource,
@@ -50,7 +59,9 @@ export class FollowupController {
   }
   @Post()
   @UseInterceptors(
-    FileInterceptor('proof', { limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 8, fieldSize: 8192 } }),
+    FileInterceptor('proof', {
+      limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 12, fieldSize: 65536 },
+    }),
   )
   change(
     @Param('source') source: RequestSource,
@@ -70,6 +81,14 @@ export class OfflineIntakeController {
     private readonly service: FollowupService,
     private readonly report: CareReportService,
   ) {}
+  @Get('sales-settings')
+  settings(@CurrentUser() actor: Actor, @Query('tax') tax?: string) {
+    return this.service.settings(actor.id, undefined, tax === '1');
+  }
+  @Post('sales-settings')
+  policy(@CurrentUser() actor: Actor, @Body() input: Record<string, unknown>) {
+    return this.service.settings(actor.id, input ?? {});
+  }
   @Get('care-report')
   reportPage(@CurrentUser() actor: Actor, @Query() query: Parameters<CareReportService['read']>[1]) {
     return this.report.read(actor.id, query);

@@ -1,0 +1,167 @@
+.dialog {
+  position: fixed;
+  margin: auto;
+  width: min(740px, 95vw);
+  max-height: 90dvh;
+  border: 1px solid #cfdde9;
+  border-radius: 14px;
+  padding: 22px;
+  color: #142d45;
+  background: white;
+  box-shadow: 0 16px 64px #132d4a26;
+}
+.dialog::backdrop {
+  background: #0a203a70;
+}
+.dialog header,
+.dialog nav,
+.row,
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dialog h2 {
+  font-size: 21px;
+  font-weight: 700;
+}
+.dialog h3,
+.ledger h3 {
+  font-weight: 650;
+  margin-top: 6px;
+}
+.dialog nav {
+  justify-content: start;
+  margin: 16px 0;
+  border-bottom: 1px solid #d8e4ed;
+}
+.dialog button,
+.ledger button {
+  font-size: 14px;
+  font-weight: 600;
+  color: #125588;
+  padding: 8px 10px;
+  min-height: 40px;
+}
+.dialog nav button[aria-pressed='true'] {
+  border-bottom: 3px solid #15568e;
+}
+.dialog form,
+.ledger,
+.ledger form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.row {
+  align-items: end;
+}
+.row label,
+.summary label {
+  flex: 1 1 165px;
+  min-width: 0;
+}
+.dialog label,
+.ledger label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  color: #384f64;
+  font-weight: 500;
+}
+.dialog input:not([type='checkbox']),
+.dialog select,
+.ledger select,
+.ledger input,
+.ledger textarea {
+  border: 1px solid #b9cbdb;
+  background: white;
+  border-radius: 6px;
+  min-width: 0;
+  min-height: 42px;
+  width: 100%;
+  padding: 8px;
+  font-size: 15px;
+  color: #142d45;
+}
+.dialog button[type='submit'],
+.ledger button[type='submit'] {
+  background: #0c5086;
+  color: white;
+  border-radius: 7px;
+  padding-inline: 16px;
+  justify-self: end;
+}
+.dialog article,
+.ledger article {
+  padding: 10px 0;
+  border-bottom: 1px solid #dde6ef;
+  font-variant-numeric: tabular-nums;
+}
+.dialog small,
+.ledger small {
+  display: block;
+  font-size: 13px;
+  color: #536a80;
+}
+.summary {
+  font-variant-numeric: tabular-nums;
+  background: #f1f7fb;
+  padding: 12px;
+  border-radius: 8px;
+}
+.summary strong {
+  color: #075d51;
+}
+.dialog [role='alert'],
+.ledger [role='alert'] {
+  color: #a52528;
+  padding: 10px 0;
+}
+.dialog [role='status'] {
+  color: #086558;
+}
+.list {
+  max-height: 170px;
+  overflow: auto;
+}
+.list label {
+  display: flex;
+  padding: 7px;
+  gap: 9px;
+}
+.ledger {
+  border-block: 1px solid #d4e2ef;
+  padding-block: 14px;
+  overflow-wrap: anywhere;
+}
+.ledger button:disabled,
+.dialog button:disabled {
+  opacity: 0.55;
+}
+.ledger .row button {
+  padding-left: 0;
+}
+.ledger .row {
+  justify-content: start;
+}
+.ledger p {
+  font-size: 14px;
+}
+
+.dialog .row > button {
+  width: auto;
+  min-width: 80px;
+  white-space: nowrap;
+}
+.dialog nav button {
+  border-radius: 0;
+  border: none;
+}
+.dialog form > button[type='submit']:hover,
+.ledger form > button[type='submit']:hover {
+  background: #0a416f;
+  color: white;
+}

@@ -353,6 +353,16 @@ export function SimpleExportWorkspacePanel({
             </div>
           </section>
 
+          {template === 'technical_documents' && (
+            <label className="grid gap-2 text-sm font-semibold text-text">
+              Phạm vi tài liệu
+              <Select value={publicSafeOnly ? 'public_share' : 'internal_review'}
+                onChange={event => onPurposeChange(event.target.value as ExportPurpose)}>
+                <option value="public_share">Chỉ tài liệu công khai</option>
+                <option value="internal_review">Nội bộ · gồm cả tài liệu chưa công khai</option>
+              </Select>
+            </label>
+          )}
           {isCustomerTemplate ? (
             <section>
               <SectionTitle
@@ -759,12 +769,12 @@ export function SimpleExportWorkspacePanel({
                     disabled={documentOptionDisabled}
                     onChange={onIncludeDocumentsChange}
                   />
-                  <CheckOption
+                  {template !== 'technical_documents' && <CheckOption
                     checked={publicSafeOnly}
                     label="Chỉ dữ liệu đã công khai"
                     description="Chỉ lấy bản ghi đang hoạt động, đã duyệt và đã xuất bản."
                     onChange={onPublicSafeOnlyChange}
-                  />
+                  />}
                 </div>
               </div>
             </details>
@@ -798,7 +808,7 @@ export function SimpleExportWorkspacePanel({
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#396b91]">Tệp sẽ tạo</p>
               <p className="mt-1 text-sm font-semibold text-text">
                 {templateLabel}
-                <span className="font-normal text-muted-foreground"> · {isCustomerTemplate ? 'Theo bộ lọc khách hàng' : scope === 'all' ? 'Tất cả dữ liệu' : 'Theo điều kiện'} · {selectedFormat.title}</span>
+                <span className="font-normal text-muted-foreground"> · {isCustomerTemplate ? 'Theo bộ lọc khách hàng' : publicSafeOnly ? 'Chỉ công khai' : scope === 'all' ? 'Tất cả dữ liệu' : 'Theo điều kiện'} · {selectedFormat.title}</span>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {exportDateRangeLabel({ field: filters.dateField, from: filters.dateFrom, to: filters.dateTo })}

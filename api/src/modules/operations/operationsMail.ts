@@ -8,7 +8,7 @@ import { operationsActor } from './operationsSources';
 const subjects: Record<string, string> = {
   created: 'Có yêu cầu mới',
   assignee_changed: 'Bạn vừa được giao việc',
-  followup_review: 'Có minh chứng cần đối soát',
+  followup_review: 'Có phiếu cần quản lý duyệt',
   followup_due: 'Đến giờ hẹn chăm sóc khách',
   followup_callback: 'Khách cần được liên hệ lại',
   quote_response: 'Khách đã phản hồi báo giá',

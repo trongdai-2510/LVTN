@@ -829,3 +829,10 @@
   padding: 0;
   color: #125b9a;
 }
+
+.panel form[data-action='quote'] .row {align-items:flex-end;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.panel form[data-action='quote'] .row > label:nth-child(2){flex:1 1 70px}
+.panel form[data-action='quote'] .row > label:nth-child(3){flex:2 1 136px}
+.panel form[data-action='quote'] .row > label:nth-child(4){flex:2 1 125px}
+.panel form[data-action='quote'] .row > button{align-self:flex-end;min-height:42px;padding-inline:7px;font-size:13px}
+@media(max-width:620px){.panel form[data-action='quote'] .row .material {flex-basis:100%}}

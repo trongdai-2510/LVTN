@@ -848,7 +848,7 @@ function ProductGroupWorkspaceContent({
         panelClassName="max-w-[960px]"
         bodyClassName="bg-[#f7f8fb] p-0"
       >
-        <VariantCreatePanel
+        <VariantCreatePanel group={productGroupId}
           draft={newVariant}
           attributes={newVariantAttributes}
           saving={savingKey === 'variant:create'}
@@ -891,7 +891,7 @@ function ProductGroupWorkspaceContent({
             </Button>
           </div>
         ) : activeVariant && activeVariantDraft ? (
-          <VariantEditorPanel
+          <VariantEditorPanel group={productGroupId}
             variant={activeVariant}
             draft={activeVariantDraft}
             attributes={attributes[activeVariantId] ?? []}

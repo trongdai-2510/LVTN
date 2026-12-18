@@ -1,3 +1,14 @@
+import {
+  commission,
+  salesSettings,
+  activeTaxes,
+  checkTaxes,
+  breakdown,
+  recordOrder,
+  currentPolicy,
+  rateFor,
+} from './salesPolicy';
+import { ledger, handleReturn, openReturn } from './salesReturn';
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 const sharp: typeof import('sharp').default = require('sharp');
@@ -25,6 +36,24 @@ const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 export class FollowupService {
   constructor(private readonly connection: KnexService) {}
 
+  settings(user: string, input?: Record<string, unknown>, taxOnly = false) {
+    return this.connection.db.transaction((trx) => salesSettings(trx, user, input, taxOnly));
+  }
+  async document(source: RequestSource, id: string, user: string, entry: string) {
+    if (!/^\d{1,9}$/.test(entry)) throw unavailable();
+    return this.connection.db.transaction(async (trx) => {
+      const { manager } = await this.access(trx, source, id, user, false);
+      if (!manager) throw unavailable();
+      const doc = await trx('sales_document as d')
+        .join('sales_return as r', 'r.id', 'd.return_id')
+        .join('request_followup as f', 'f.id', 'r.followup_id')
+        .where('f.' + source + '_id', id)
+        .where('r.id', entry)
+        .first('d.content', 'd.format');
+      if (!doc) throw unavailable();
+      return { format: doc.format, content: doc.content.toString('base64') };
+    });
+  }
   private async access(
     trx: import('knex').Knex.Transaction,
     source: RequestSource,
@@ -75,11 +104,19 @@ export class FollowupService {
         .orderBy('v.model_code')
         .orderBy('v.id')
         .limit(8)
-        .select('v.id', 'v.model_code as model', 'g.name', 'v.public_price_mode', 'v.public_price_amount');
+        .select(
+          'v.id',
+          'v.product_group_id',
+          'v.model_code as model',
+          'g.name',
+          'v.public_price_mode',
+          'v.public_price_amount',
+        );
       return {
         items: items.map((v) => ({
           id: v.id,
           model: v.model,
+          group: v.product_group_id,
           name: v.name,
           reference: publicPriceAmountAtRequest(v),
         })),
@@ -102,6 +139,12 @@ export class FollowupService {
           'serviced_at',
           'amount',
           'order_ref',
+          'tax_amount',
+          'paid_amount',
+          'price_review',
+          'payout_after',
+          'net_commission',
+          'sales_policy_id',
           'rate_bp',
           'commission',
           'score',
@@ -134,6 +177,10 @@ export class FollowupService {
               .first('id', 'details')
           : null;
       return {
+        ledger: await ledger(trx, row),
+        taxes: !row?.order_ref ? await activeTaxes(trx) : [],
+        actor_id: actor.id,
+        policyReady: !!row?.order_ref || !!(await currentPolicy(trx)),
         beneficiary_name: owner?.display_name,
         quote_number: lastQuote?.id,
         latest_lines: lastQuote?.details.lines,
@@ -156,7 +203,7 @@ export class FollowupService {
     search = '',
   ) {
     const filters: Record<string, string> = {
-      active: "q.stage not in ('won','lost','resolved')",
+      active: "(q.stage not in ('won','lost','resolved') or q.return_status is not null or q.reconcile)",
       assigned: "q.stage='assigned'",
       unassigned: "q.staff is null and q.stage not in ('won','lost','resolved')",
       scheduled: 'q.appointment > now()',
@@ -165,7 +212,7 @@ export class FollowupService {
       aftercare: "q.service_kind is not null or (q.stage='won' and q.serviced_at is null)",
       serviced: "q.stage='won' and q.serviced_at is not null",
       quoted: "q.stage='quoted'",
-      review: "q.stage='review'",
+      review: "(q.stage='review' or q.price_review or q.return_status is not null or q.reconcile)",
       ordered: "q.stage='ordered'",
       pending: "q.stage in ('won','aftercare') and q.commission>0 and q.paid_at is null",
       paid: 'q.paid_at is not null',
@@ -215,7 +262,15 @@ export class FollowupService {
               'f.service_kind',
               'f.serviced_at',
               'f.next_step',
-              'f.commission',
+              trx.raw(
+                "exists(select 1 from sales_return r where r.followup_id=f.id and r.status='closed' and r.approved_at>f.paid_at and r.adjustment>0 and r.reconciled_at is null) as reconcile",
+              ),
+              'f.price_review',
+              trx.raw(
+                "(select status from sales_return where followup_id=f.id and status not in ('closed','rejected')) as return_status",
+              ),
+              trx.raw('coalesce(f.net_commission,f.commission) as commission'),
+              trx.raw('coalesce(f.paid_amount,f.commission) as paid_value'),
               'f.score',
               'f.response',
               'f.paid_at',
@@ -280,7 +335,7 @@ export class FollowupService {
           'a.display_name',
           'q.staff',
           trx.raw(
-            "count(*) filter(where commission is not null) as won, count(*) filter(where stage='lost') as lost, sum(commission) as commission, sum(commission) filter(where paid_at is not null) as paid, sum(commission) filter(where paid_at is null) as pending, count(*) filter(where stage='resolved') as resolved, round(avg(score),1) as score, count(score) as ratings",
+            "count(*) filter(where commission is not null) as won, count(*) filter(where stage='lost') as lost, sum(commission) as commission, sum(paid_value) filter(where paid_at is not null) as paid, sum(commission) filter(where paid_at is null) as pending, count(*) filter(where stage='resolved') as resolved, round(avg(score),1) as score, count(score) as ratings",
           ),
         );
       return { manager, counts, items: items.slice(0, 10), results, more: items.length > 10 };
@@ -399,7 +454,25 @@ export class FollowupService {
         const allow = (...stages: string[]) => {
           if (!stages.includes(row.stage)) throw conflict();
         };
+        const isReturn = action.startsWith('return_');
         switch (action) {
+          case 'price_accept':
+          case 'price_reject': {
+            allow('quoted');
+            if (!manager || !row.price_review || actor.logic_user_id === parent.assigned_to)
+              invalid('Cần quản lý độc lập xác nhận giá.');
+            const quote = await trx('request_followup_entry')
+              .where({ followup_id: row.id, action: 'quote' })
+              .orderBy('id', 'desc')
+              .first();
+            if (quote.actor_id === user) invalid('Người lập không được duyệt giá.');
+            if (action === 'price_reject') {
+              update.response = 'change';
+              update.response_note = details.note = field(input.note, 'Nêu lý do trả lại giá.');
+            }
+            update.price_review = false;
+            break;
+          }
           case 'consult': {
             allow('open');
             if (source !== 'contact' || row.appointment) throw conflict();
@@ -445,7 +518,7 @@ export class FollowupService {
               allow('won');
               if (!row.order_ref || !row.beneficiary || row.service_kind || row.appointment) throw conflict();
               const kind = field(input.kind, 'Chọn loại hỗ trợ.', 50);
-              if (!['Hỏi thăm sau giao', 'Hỗ trợ kỹ thuật', 'Bảo hành', 'Đổi trả'].includes(kind))
+              if (!['Hỏi thăm sau giao', 'Hỗ trợ kỹ thuật', 'Bảo hành'].includes(kind))
                 invalid('Loại hỗ trợ chưa hợp lệ.');
               update.stage = 'aftercare';
               update.service_kind = details.kind = kind;
@@ -471,18 +544,33 @@ export class FollowupService {
           }
           case 'share_quote': {
             allow('quoted');
-            if (row.response) throw conflict();
+            if (row.response || row.price_review) throw conflict();
+            const latest = await trx('request_followup_entry')
+              .where({ followup_id: row.id, action: 'quote' })
+              .orderBy('id', 'desc')
+              .first();
+            await checkTaxes(trx, latest.details.lines);
             if (parent.assigned_to == null) invalid('Phân công trước khi gửi báo giá.');
             token = issueLinkToken();
             update.share_hash = hash(token);
-            update.share_until = new Date(Date.now() + 7 * 86400000);
+            const expiry = await trx('sales_tax')
+              .whereIn(
+                'id',
+                latest.details.lines.map((l: { tax_id: number }) => l.tax_id),
+              )
+              .first(trx.raw("min((ends+1)::timestamp at time zone 'Asia/Ho_Chi_Minh') as until"));
+            update.share_until = new Date(Math.min(Date.now() + 7 * 86400000, +expiry.until - 1));
             break;
           }
           case 'payout': {
             allow('won', 'aftercare');
             if (!manager || actor.logic_user_id === row.beneficiary)
               throw requestError('FOLLOWUP_FORBIDDEN', 'Chỉ quản lý độc lập được xác nhận chi.', 403);
-            if (row.paid_at || !(Number(row.commission) > 0)) throw conflict();
+            if (row.paid_at || !(Number(row.net_commission ?? row.commission) > 0)) throw conflict();
+            if (row.payout_after && +new Date(row.payout_after) > Date.now())
+              invalid('Chưa đến ngày chi hoa hồng.');
+            if (await openReturn(trx, row.id)) invalid('Đang chờ đối soát đổi trả.');
+            update.paid_amount = row.net_commission ?? row.commission;
             update.receipt = details.receipt = field(
               input.reference,
               'Nhập mã phiếu chi.',
@@ -490,7 +578,7 @@ export class FollowupService {
             ).toUpperCase();
             update.paid_at = trx.fn.now();
             update.paid_by = user;
-            details.commission = row.commission;
+            details.commission = update.paid_amount;
             break;
           }
           case 'quote': {
@@ -511,7 +599,7 @@ export class FollowupService {
                     .join('product_variant as v', 'v.id', 'q.product_variant_id')
                     .where('q.quote_request_id', id)
                     .whereNull('q.deleted_at')
-                    .select('v.id', 'v.model_code', 'q.public_price_amount_at_request')
+                    .select('v.id', 'v.product_group_id', 'v.model_code', 'q.public_price_amount_at_request')
                 : [];
             const catalog = await trx('product_variant as v')
               .join('product_group as g', 'g.id', 'v.product_group_id')
@@ -526,7 +614,17 @@ export class FollowupService {
                 'g.review_status': 'approved',
               })
               .whereRaw('lower(v.model_code) = any(?::text[])', [models])
-              .select('v.id', 'v.model_code', 'v.public_price_mode', 'v.public_price_amount');
+              .select(
+                'v.id',
+                'v.product_group_id',
+                'v.model_code',
+                'v.public_price_mode',
+                'v.public_price_amount',
+              );
+            const policy = await currentPolicy(trx);
+            if (!policy) invalid('Cần ban hành chính sách hoa hồng trước.');
+            const taxes = await activeTaxes(trx);
+            let review = false;
             const lines = quote.lines.map((line, i) => {
               const raw = (input.lines as Record<string, unknown>[])[i];
               const matches = (v: { id: string; model_code: string | null }) =>
@@ -540,19 +638,40 @@ export class FollowupService {
                 : publicPriceAmountAtRequest(product);
               if (raw.reference !== undefined && raw.reference !== reference)
                 invalid('Giá tham khảo đã đổi. Chọn lại mã ' + line.name + ' để kiểm tra.');
+              const group = original?.product_group_id ?? product?.product_group_id;
+              const fixed = taxes.find((t) => t.groups.includes(group));
+              const tax = taxes.find((t) => t.id === raw.tax_id);
+              if (!tax || (fixed && tax.id !== fixed.id) || (!fixed && tax.groups.length))
+                invalid('Kiểm tra nhóm thuế của ' + line.name + (fixed ? ' · ' + fixed.name : ''));
+              if (reference && line.price > reference)
+                invalid(
+                  'Giá vượt giá công khai của ' +
+                    line.name +
+                    '. Kiểm tra quy cách hoặc tách dịch vụ bổ sung.',
+                );
+              if (
+                (!original && !product) ||
+                (reference && (reference - line.price) * 10000 > reference * policy.discount_bp)
+              )
+                review = true;
               const reason =
                 reference && reference !== line.price
                   ? field(raw.reason, 'Nêu lý do điều chỉnh đơn giá ' + line.name + '.', 300)
                   : undefined;
               return {
                 ...line,
+                tax_id: tax.id,
+                rate: tax.rate,
+                group,
                 variant_id: original?.id ?? product?.id,
                 reference,
                 origin: original ? 'request' : product ? 'catalog' : 'manual',
                 reason,
               };
             });
-            Object.assign(details, { lines, total: quote.total });
+            if (review && manager) invalid('Để nhân viên lập báo giá cần quản lý duyệt.');
+            update.price_review = review;
+            Object.assign(details, { lines, ...breakdown(lines), price_review: review, policy: policy.id });
             update.stage = 'quoted';
             update.response = null;
             update.response_note = null;
@@ -560,6 +679,7 @@ export class FollowupService {
           }
           case 'order': {
             allow('quoted');
+            if (row.price_review) invalid('Chờ duyệt giá.');
             if (row.response && row.response !== 'accept')
               invalid('Khách chưa đồng ý. Hãy lập bản báo giá mới.');
             if (manager && parent.assigned_to === actor.logic_user_id)
@@ -587,6 +707,8 @@ export class FollowupService {
             if (!Array.isArray(quantities) || quantities.length !== original.length)
               invalid('Kiểm tra số lượng từng dòng.');
             const selected = quantities;
+            if (row.response === 'accept' && original.some((l, i) => selected[i] !== l.quantity))
+              invalid('Khách đã đồng ý đúng số lượng. Lập lại báo giá nếu cần thay đổi.');
             const lines = original.map((line, i) => ({
               ...last.details.lines[i],
               ...line,
@@ -595,7 +717,8 @@ export class FollowupService {
             const amount = lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
             if (!amount) invalid('Chọn ít nhất một vật tư khách mua.');
             details.lines = lines;
-            update.amount = details.total = amount;
+            Object.assign(update, await recordOrder(trx, row.id, lines));
+            Object.assign(details, breakdown(lines));
             update.beneficiary = parent.assigned_to;
             update.order_ref = details.order_ref = field(
               input.reference,
@@ -636,11 +759,13 @@ export class FollowupService {
               details.amount = row.amount;
               details.beneficiary = row.beneficiary;
               details.order_ref = row.order_ref;
-              const bp = integer(input.rate_bp, 0, 10000);
+              const policy = row.sales_policy_id
+                ? await trx('sales_policy').where('id', row.sales_policy_id).first()
+                : null;
+              const bp = policy ? rateFor(policy, Number(row.amount)) : integer(input.rate_bp, 0, 10000);
+              if (policy) update.payout_after = trx.raw("now()+?*interval '1 day'", [policy.hold_days]);
               update.rate_bp = details.rate_bp = bp;
-              update.commission = details.commission = Number(
-                (BigInt(row.amount) * BigInt(bp) + 5000n) / 10000n,
-              );
+              update.commission = details.commission = commission(Number(row.amount), bp);
               update.stage = 'won';
             }
             break;
@@ -657,6 +782,7 @@ export class FollowupService {
             if (!upload?.length && !(action === 'lost' && row.response === 'decline'))
               invalid('Đính kèm ảnh xác nhận kết quả.');
             if (row.response === 'decline') details.response = 'decline';
+            update.price_review = false;
             update.stage = action;
             break;
           }
@@ -675,10 +801,28 @@ export class FollowupService {
             update.stage = row.order_ref ? 'won' : 'resolved';
             break;
           }
-          default:
-            invalid('Thao tác không hợp lệ.');
+          default: {
+            if (!isReturn) invalid('Thao tác không hợp lệ.');
+            if (manager && ['return_request', 'return_inspect'].includes(action))
+              invalid('Nhân viên phụ trách cần tạo phiếu và ghi nhận kiểm hàng.');
+            const result = await handleReturn(
+              trx,
+              row,
+              user,
+              manager && actor.logic_user_id !== row.beneficiary,
+              action,
+              input,
+              upload,
+            );
+            Object.assign(update, result.change);
+            Object.assign(details, result.details);
+          }
         }
-        if (upload?.length && ['order', 'submit', 'lost', 'resolved', 'finish_aftercare'].includes(action)) {
+        if (
+          upload?.length &&
+          ((isReturn && action !== 'return_invoice') ||
+            ['order', 'submit', 'lost', 'resolved', 'finish_aftercare'].includes(action))
+        ) {
           details.proof = true;
           const format = await sharp(upload, { limitInputPixels: 16000000 })
             .metadata()
@@ -704,7 +848,7 @@ export class FollowupService {
           update.share_hash = null;
           update.share_until = null;
         }
-        if (!['invite', 'payout', 'share_quote'].includes(action)) {
+        if (!isReturn && !['invite', 'payout', 'share_quote'].includes(action)) {
           const status = closed ? 'done' : 'in_progress';
           if (parent.status !== status) {
             await trx(source + '_request')
@@ -727,12 +871,14 @@ export class FollowupService {
           id,
           (
             {
+              return_request: 'followup_review',
+              return_inspect: 'followup_review',
               submit: 'followup_review',
               payout: 'commission_paid',
               approve: 'commission_approved',
               revise: 'proof_returned',
             } as Record<string, string>
-          )[action] ?? 'followup_updated',
+          )[action] ?? (update.price_review ? 'followup_review' : 'followup_updated'),
           user,
           { action },
         );
@@ -751,7 +897,11 @@ export class FollowupService {
         if (error.code === '23505')
           throw requestError(
             'FOLLOWUP_DUPLICATE',
-            input.action === 'payout' ? 'Mã phiếu chi đã được sử dụng.' : 'Mã đơn đã được sử dụng.',
+            String(input.action).startsWith('return_')
+              ? 'Phiếu hoặc mã chứng từ đã tồn tại.'
+              : input.action === 'payout'
+                ? 'Mã phiếu chi đã được sử dụng.'
+                : 'Mã đơn đã được sử dụng.',
             409,
           );
         throw error;
@@ -779,18 +929,26 @@ export class FollowupService {
         .forUpdate()
         .first();
       if (!row) throw unavailable();
-      if (!input) {
+      {
         const entry = await trx('request_followup_entry')
           .where({ followup_id: row.id, action: 'quote' })
           .orderBy('id', 'desc')
           .first('id', 'details', 'created_at');
         if (!entry) throw unavailable();
-        return {
-          ...pricedLines(entry.details.lines),
-          number: entry.id,
-          issued: entry.created_at,
-          expires: row.share_until,
-        };
+        if (entry.details.taxes) await checkTaxes(trx, entry.details.lines);
+        if (!input)
+          return {
+            total: entry.details.total,
+            net: entry.details.net,
+            taxes: entry.details.taxes,
+            lines: pricedLines(entry.details.lines).lines.map((l, i) => ({
+              ...l,
+              rate: entry.details.lines[i].rate,
+            })),
+            number: entry.id,
+            issued: entry.created_at,
+            expires: row.share_until,
+          };
       }
       const response = field(input.response, 'Chọn phản hồi.', 20);
       if (!['accept', 'change', 'decline'].includes(response)) invalid('Chọn phản hồi hợp lệ.');

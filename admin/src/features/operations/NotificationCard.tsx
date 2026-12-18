@@ -7,7 +7,7 @@ const securityLabels={status:'Trạng thái tài khoản',role:'Vai trò',permis
 
 export function NotificationCard({item,busy,onChange,onOpen}:{item:NotificationItem;busy:boolean;onChange:(id:string,change:{read?:boolean;archived?:boolean})=>void;onOpen?:()=>void}) {
   const care = item.source_module==='contact'||item.source_module==='quote';
-  const steps:Record<string,string>={assignee_changed:'Xem phiếu được giao',followup_due:'Mở lịch hẹn',followup_review:'Đối chiếu minh chứng',followup_callback:'Xem yêu cầu gọi lại',proof_returned:'Xem lý do trả lại',quote_response:'Xem phản hồi',commission_approved:'Xem hoa hồng',commission_paid:'Xem phiếu chi'};
+  const steps:Record<string,string>={assignee_changed:'Xem phiếu được giao',followup_due:'Mở lịch hẹn',followup_review:'Mở phiếu chờ duyệt',followup_callback:'Xem yêu cầu gọi lại',proof_returned:'Xem lý do trả lại',quote_response:'Xem phản hồi',commission_approved:'Xem hoa hồng',commission_paid:'Xem phiếu chi'};
   const action=care&&!item.source_archived?(item.work_state==='done'?'Xem kết quả':steps[item.type]??'Xem phiếu'):null;
   const readLabel=item.read_at?'Đánh dấu chưa đọc':'Đánh dấu đã đọc';
   const archiveLabel=item.archived_at?'Khôi phục thông báo':'Lưu trữ thông báo';

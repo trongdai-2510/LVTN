@@ -55,14 +55,16 @@ function Rating({ token }: { token: string }) {
     }
   }
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-sm">
-      <header className="bg-[#113861] px-6 py-6 sm:px-8">
-        <p className="text-sm font-semibold text-sky-100">Chăm sóc khách hàng</p>
-        <h1 className="mt-2 text-2xl font-semibold leading-tight text-white">
-          {done ? 'Cảm ơn anh/chị đã phản hồi' : 'Anh/chị hài lòng với lần hỗ trợ vừa rồi chứ?'}
+    <section className="border-y border-slate-200 bg-white px-5 py-8 text-slate-900 sm:border sm:px-10 sm:shadow-sm">
+      <header className="mb-6 text-center">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[.14em] text-[#215982]">
+          Song Thanh / Chăm sóc khách hàng
+        </p>
+        <h1 className="mx-auto max-w-sm text-2xl font-semibold leading-snug tracking-tight">
+          {done ? 'Cảm ơn anh/chị đã phản hồi' : 'Anh/chị thấy lần hỗ trợ này thế nào?'}
         </h1>
       </header>
-      <div className="p-6 sm:p-8">
+      <div>
         {done ? (
           <div role="status" className="grid gap-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -89,25 +91,23 @@ function Rating({ token }: { token: string }) {
                 Song Thanh đã chuyển phản hồi đến bộ phận chăm sóc khách hàng để liên hệ lại với anh/chị.
               </p>
             )}
-            <Link href="/" className="rounded-lg bg-primary px-5 py-3 text-center font-semibold text-white">
+            <Link href="/" className="rounded-md bg-[#0e507f] px-5 py-3 text-center font-semibold text-white">
               Về trang chủ Song Thanh
             </Link>
           </div>
         ) : !token ? (
           <p>Vui lòng mở liên kết riêng trong lời mời đánh giá.</p>
         ) : (
-          <form className="grid gap-5" onSubmit={submit}>
+          <form className="grid gap-4" onSubmit={submit}>
             <fieldset>
-              <legend className="mb-2">Mức độ hài lòng</legend>
-              <div className="grid grid-cols-5 gap-2">
+              <legend className="sr-only">Mức độ hài lòng</legend>
+              <div className="mx-auto flex max-w-xs justify-between gap-1">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
                     className={
-                      'min-h-12 rounded-lg border text-2xl ' +
-                      (score >= n
-                        ? 'border-amber-500 bg-amber-50 text-amber-700'
-                        : 'border-slate-200 text-slate-500')
+                      'h-14 w-14 rounded-full text-4xl transition-colors hover:bg-amber-50 ' +
+                      (score >= n ? 'text-amber-500' : 'text-slate-400')
                     }
                     type="button"
                     aria-label={n + ' sao'}
@@ -118,11 +118,18 @@ function Rating({ token }: { token: string }) {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 flex justify-between text-sm text-slate-600" aria-live="polite">
+              <p
+                className="mx-auto mt-2 flex min-h-6 max-w-xs justify-between text-sm text-slate-600"
+                aria-live="polite"
+              >
                 {score ? (
-                  ['', 'Rất không hài lòng', 'Chưa hài lòng', 'Bình thường', 'Hài lòng', 'Rất hài lòng'][
-                    score
-                  ]
+                  <b className="w-full text-center text-[#19476c]">
+                    {
+                      ['', 'Rất không hài lòng', 'Chưa hài lòng', 'Bình thường', 'Hài lòng', 'Rất hài lòng'][
+                        score
+                      ]
+                    }
+                  </b>
                 ) : (
                   <>
                     <span>Chưa hài lòng</span>
@@ -131,11 +138,11 @@ function Rating({ token }: { token: string }) {
                 )}
               </p>
             </fieldset>
-            <label className="flex min-h-11 items-center gap-3">
+            <label className="flex min-h-11 items-center gap-3 border-t border-slate-200 pt-4 text-sm">
               <input className="h-5 w-5" type="checkbox" name="callback" value="yes" />
               Tôi cần nhân viên liên hệ lại
             </label>
-            <label className="grid gap-2">
+            <label className="grid gap-2 text-sm font-medium">
               Ý kiến thêm
               <textarea
                 className="rounded border border-slate-300 p-3"
@@ -147,7 +154,7 @@ function Rating({ token }: { token: string }) {
             {error && <p role="alert">{error}</p>}
             <button
               disabled={!score || busy}
-              className="rounded-lg bg-primary px-5 py-3 font-semibold text-white disabled:opacity-50"
+              className="rounded-md bg-[#0e507f] px-5 py-3 font-semibold text-white disabled:opacity-65"
             >
               {busy ? 'Đang gửi…' : 'Gửi đánh giá'}
             </button>

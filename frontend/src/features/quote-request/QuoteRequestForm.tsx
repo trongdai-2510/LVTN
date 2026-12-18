@@ -44,7 +44,7 @@ function buildItemLabel(item: QuoteRequestItem) {
 function buildItemBadge(item: QuoteRequestItem) {
   if (item.request_kind === 'priced') {
     return item.public_price_amount
-      ? `Giá tham khảo khi chọn: ${formatPublicPrice(item.public_price_amount)}`
+      ? `Giá gồm thuế GTGT khi chọn: ${formatPublicPrice(item.public_price_amount)}`
       : 'Có giá tham khảo';
   }
 

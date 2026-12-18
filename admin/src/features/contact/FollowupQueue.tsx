@@ -3,6 +3,7 @@ import { CollapsibleSection } from '@/components/ui/CollapsibleSection';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
+import { statuses } from './ReturnPanel';
 import { CareStage, stageKey } from './CareStage';
 import styles from './followup.module.css';
 
@@ -15,6 +16,10 @@ type Task = {
   subject?: string;
   channel: string;
   stage: string;
+  reconcile?: boolean;
+  paid_value?: string;
+  price_review?: boolean;
+  return_status?: string;
   paid_at?: string;
   commission?: string;
   order_ref?: string;
@@ -228,7 +233,15 @@ export function FollowupQueue({
               </small>
             </div>
             <div>
-              <CareStage stage={stageKey(item.stage, item.response, item.paid_at)} />
+              {item.reconcile ? (
+                <strong>Đối soát chênh lệch</strong>
+              ) : item.return_status ? (
+                <strong>Đổi trả · {statuses[item.return_status]}</strong>
+              ) : item.price_review ? (
+                <strong>Chờ duyệt giá</strong>
+              ) : (
+                <CareStage stage={stageKey(item.stage, item.response, item.paid_at)} />
+              )}
               <small>
                 {item.service_kind && <strong>{item.service_kind} · </strong>}
                 {item.next_step ||
@@ -247,7 +260,8 @@ export function FollowupQueue({
                 <strong>{item.order_ref}</strong>
                 {item.commission != null && (
                   <small>
-                    {item.paid_at ? 'Đã chi' : 'Đã duyệt'} · {money(item.commission)}
+                    {item.paid_at ? 'Đã chi' : 'Đã duyệt'} ·{' '}
+                    {money(item.paid_at ? (item.paid_value ?? item.commission) : item.commission)}
                   </small>
                 )}
               </div>
@@ -278,7 +292,11 @@ export function FollowupQueue({
           </div>
         )}
         {data.results.length > 0 && (
-          <CollapsibleSection compact title="Kết quả nhân viên và hoa hồng" className="border-t border-border pt-2">
+          <CollapsibleSection
+            compact
+            title="Kết quả nhân viên và hoa hồng"
+            className="border-t border-border pt-2"
+          >
             <div className={styles.table}>
               <table>
                 <thead>

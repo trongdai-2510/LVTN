@@ -55,8 +55,11 @@ function uniqueSheetName(value: string, usedNames: Set<string>, index: number) {
   return candidate;
 }
 
+const monetary=(header:string)=>/^(Số tiền|Đã hoàn|Chờ hoàn|Chênh lệch chờ|Đơn giá|Giá bán|Doanh số|GTGT|Hoa hồng|Giảm hoa hồng|Đã chi|Chưa chi|Hàng trả trước thuế|Thành tiền|Tổng tiền)/i.test(header);
+
 function columnWidth(header: string, rows: Array<Record<string, ExportCell>>) {
-  if (/Mô tả|Ghi chú|Thông số kỹ thuật|Tài liệu kỹ thuật/.test(header)) return 54;
+  if(monetary(header))return 24;
+  if (/Mô tả|Ghi chú|Thông số kỹ thuật|Tài liệu kỹ thuật|Nội dung|Địa chỉ|Nhận xét/.test(header)) return 54;
   if (/Trạng thái|Giá hiển thị|\((sản phẩm|biến thể)\)/.test(header)) return 22;
   if (/^Số |Số tiền/.test(header)) return 18;
   if (/^Tên |Tên biến thể|Nhóm sản phẩm|Khách hàng|Công ty/.test(header)) return 42;
@@ -71,7 +74,7 @@ function columnWidth(header: string, rows: Array<Record<string, ExportCell>>) {
 
 function headerColor(header: string, columnIndex: number) {
   if (/Mô tả|Thông số|Tài liệu|Tên tệp/.test(header)) return COLORS.teal;
-  if (/Giá|Số tiền/.test(header)) return COLORS.green;
+  if (monetary(header)) return COLORS.green;
   if (/Sử dụng|Duyệt|Hiển thị|Trạng thái|Công khai/.test(header)) return COLORS.slate;
   if (/^Cập nhật|gần nhất$/.test(header)) return COLORS.slate;
   return columnIndex < 3 ? COLORS.navy : COLORS.blue;
@@ -146,8 +149,8 @@ export async function buildExportWorkbook(input: DownloadExportFileInput) {
       printTitlesRow: '1:1',
       margins: { left: 0.3, right: 0.3, top: 0.55, bottom: 0.55, header: 0.2, footer: 0.2 }
     };
-    worksheet.headerFooter.oddFooter = '&LSong Thanh&RTrang &P / &N';
-
+    worksheet.headerFooter.oddHeader = '&L&BSONG THANH&R' + table.title.slice(0, 100).replace(/&/g, '&&');
+    worksheet.headerFooter.oddFooter = '&L&D &T&RTrang &P / &N';
     if (table.rows.length === 0) {
       worksheet.addRow(['Không có dữ liệu']);
       worksheet.getRow(1).height = 30;
@@ -160,7 +163,7 @@ export async function buildExportWorkbook(input: DownloadExportFileInput) {
     const headers = Object.keys(table.rows[0]);
     worksheet.views = [{
       state: 'frozen',
-      xSplit: headers.includes('Mã sản phẩm') ? 2 : 0,
+      xSplit: headers.includes('Mã sản phẩm') ? 2 : headers.length>5?1:0,
       ySplit: 1,
       showGridLines: false
     }];
@@ -193,10 +196,10 @@ export async function buildExportWorkbook(input: DownloadExportFileInput) {
     const codeFill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: COLORS.code } };
     // Định dạng phụ thuộc vào cột, không cần tính lại cho từng ô trong workbook lớn.
     const columnFormats = headers.map((header, index) => ({
-      wrapText: /Mô tả|Ghi chú|Thông số kỹ thuật|Tài liệu kỹ thuật|^Tên |Tên biến thể|Nhóm sản phẩm/.test(header),
+      wrapText: true,
       width: worksheet.getColumn(index + 1).width ?? 16,
-      font: header === 'Mã sản phẩm' ? codeFont : header === 'Số tiền' ? priceFont : bodyFont,
-      numberFormat: header === 'Số tiền' ? '#,##0 "₫"' : /^Số /.test(header) ? '#,##0' : '#,##0.##',
+      font: header === 'Mã sản phẩm' ? codeFont : monetary(header) ? priceFont : bodyFont,
+      numberFormat: monetary(header)?'#,##0 "₫";[Red](#,##0 "₫");0 "₫"':/^Tỷ lệ/.test(header)?'0.0%':'#,##0',
       isCode: header === 'Mã sản phẩm',
       sectionStart: isSectionStart(header)
     }));
@@ -221,7 +224,7 @@ export async function buildExportWorkbook(input: DownloadExportFileInput) {
           wrapText: format.wrapText,
           indent: isNumber ? 0 : 1
         };
-        if (isNumber) cell.numFmt = format.numberFormat;
+        if (isNumber) cell.numFmt = format.numberFormat==='#,##0'&&!Number.isInteger(cell.value)?'#,##0.##':format.numberFormat;
         if (format.isCode && cell.value) cell.fill = codeFill;
         else if (rowIndex % 2 === 1) cell.fill = stripeFill;
         if (format.sectionStart) {

@@ -5,7 +5,9 @@ type Quote = {
   issued: string;
   expires: string;
   total: number;
-  lines: { name: string; quantity: number; price: number }[];
+  net?: number;
+  taxes?: Record<string, number>;
+  lines: { name: string; quantity: number; price: number; rate?: number }[];
 };
 const money = (n: number) => n.toLocaleString('vi-VN') + ' đ';
 const date = (s: string) => new Date(s).toLocaleDateString('vi-VN');
@@ -75,14 +77,24 @@ function QuoteForm({ token }: { token: string }) {
     }
   }
   return (
-    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm">
-      <header className="bg-[#113861] p-6 text-white sm:px-8">
-        <p className="text-sm font-semibold text-sky-100">SONG THANH · Thiết bị điện và chiếu sáng</p>
-        <h1 className="mt-2 text-2xl font-semibold text-white">
-          {done ? 'Đã gửi phản hồi' : 'Báo giá vật tư'}
-        </h1>
+    <section className="border-y border-slate-200 bg-white text-slate-900 sm:border sm:shadow-sm print:border-0 print:shadow-none">
+      <header className="mx-5 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#123f69] py-5 sm:mx-9 sm:py-7">
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-[.13em] text-[#33628a]">
+            Song Thanh / Kinh doanh
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {done ? 'Đã gửi phản hồi' : 'Báo giá vật tư'}
+          </h1>
+        </div>
+        {quote && (
+          <div className="text-right text-sm text-slate-600">
+            <b className="block text-base text-[#123f69]">BG-{quote.number}</b>
+            {date(quote.issued)}
+          </div>
+        )}
       </header>
-      <div className="space-y-5 p-5 sm:p-8">
+      <div className="space-y-5 p-5 sm:px-9 sm:pb-8">
         {done ? (
           <p>
             {choice === 'accept'
@@ -93,30 +105,80 @@ function QuoteForm({ token }: { token: string }) {
           </p>
         ) : quote ? (
           <>
-            <div className="flex flex-wrap justify-between gap-2 text-sm text-slate-600">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
               <span>
-                BG-{quote.number} · {date(quote.issued)}
+                Hiệu lực đến{' '}
+                {new Date(quote.expires).toLocaleString('vi-VN', {
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                  timeZone: 'Asia/Ho_Chi_Minh',
+                })}{' '}
+                (VN)
               </span>
-              <span>Phản hồi đến {date(quote.expires)}</span>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="min-h-10 font-semibold text-[#115486] underline underline-offset-4 print:hidden"
+              >
+                In hoặc lưu PDF
+              </button>
             </div>
-            <ul className="divide-y divide-slate-200">
-              {quote.lines.map((l, i) => (
-                <li key={i} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <strong>{l.name}</strong>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {l.quantity} × {money(l.price)}
-                    </p>
-                  </div>
-                  <b>{money(l.price * l.quantity)}</b>
-                </li>
+            <table className="w-full table-fixed text-left text-sm tabular-nums">
+              <thead className="border-y border-slate-200 bg-slate-50 text-xs text-slate-600">
+                <tr>
+                  <th className="w-[40%] py-3 pl-2 sm:w-[34%]">Vật tư</th>
+                  <th className="hidden text-right sm:table-cell">SL</th>
+                  <th className="hidden text-right sm:table-cell">Đơn giá</th>
+                  {quote.taxes && <th className="w-[17%] text-right sm:w-[12%]">GTGT</th>}
+                  <th className="pr-2 text-right sm:w-[24%]">Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {quote.lines.map((l, i) => (
+                  <tr key={i}>
+                    <th className="py-4 pl-2 font-medium [overflow-wrap:anywhere]">
+                      {l.name}
+                      <span className="mt-1 block text-xs font-normal text-slate-600 sm:hidden">
+                        {l.quantity} × {money(l.price)}
+                      </span>
+                    </th>
+                    <td className="hidden text-right sm:table-cell">{l.quantity}</td>
+                    <td className="hidden text-right sm:table-cell">{money(l.price)}</td>
+                    {quote.taxes && <td className="text-right">{l.rate}%</td>}
+                    <td className="pr-2 text-right font-medium [overflow-wrap:anywhere]">
+                      {money(l.price * l.quantity)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {quote.taxes && (
+              <p className="border-t border-slate-200 pt-2 text-xs text-slate-600">
+                Đơn giá và thành tiền đã gồm thuế GTGT.
+              </p>
+            )}
+            <dl className="ml-auto grid max-w-sm gap-2 text-sm tabular-nums">
+              {quote.net != null && (
+                <div className="flex justify-between">
+                  <dt>Tiền hàng trước thuế</dt>
+                  <dd>{money(quote.net)}</dd>
+                </div>
+              )}
+              {Object.entries(quote.taxes ?? {}).map(([rate, value]) => (
+                <div key={rate} className="flex justify-between">
+                  <dt>Thuế GTGT {rate}%</dt>
+                  <dd>{money(value)}</dd>
+                </div>
               ))}
-            </ul>
-            <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-sky-50 p-4 text-lg font-bold text-sky-950">
-              <span>Tổng báo giá</span>
-              {money(quote.total)}
-            </div>
-            <form onSubmit={respond} className="space-y-4">
+              <div className="flex flex-wrap justify-between gap-2 border-t border-slate-300 py-3 text-lg font-semibold text-[#103b65]">
+                <dt>Tổng thanh toán</dt>
+                <dd>{money(quote.total)}</dd>
+              </div>
+            </dl>
+            <form
+              onSubmit={respond}
+              className="space-y-4 border-t border-dashed border-slate-300 pt-5 print:hidden"
+            >
               <fieldset disabled={busy}>
                 <legend className="mb-3 font-semibold">Anh/chị muốn phản hồi thế nào?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
@@ -141,22 +203,24 @@ function QuoteForm({ token }: { token: string }) {
                   ))}
                 </div>
               </fieldset>
-              <label className="block text-sm font-semibold">
-                {choice === 'change' ? 'Nội dung cần điều chỉnh' : 'Ghi chú (nếu có)'}
-                <textarea
-                  required={choice === 'change'}
-                  maxLength={1000}
-                  name="note"
-                  rows={3}
-                  className="mt-2 block w-full rounded-lg border border-slate-300 p-3 font-normal"
-                />
-              </label>
+              {choice && (
+                <label className="block text-sm font-semibold">
+                  {choice === 'change' ? 'Nội dung cần điều chỉnh' : 'Ghi chú (nếu có)'}
+                  <textarea
+                    required={choice === 'change'}
+                    maxLength={1000}
+                    name="note"
+                    rows={2}
+                    className="mt-2 block w-full rounded-lg border border-slate-300 p-3 font-normal"
+                  />
+                </label>
+              )}
               <p className="text-sm text-slate-600">
                 Chỉ gửi được một lần. Nhân viên sẽ xác nhận riêng trước khi lên đơn.
               </p>
               <button
                 disabled={busy || !choice}
-                className="rounded-lg bg-blue-800 px-6 py-3 font-semibold text-white disabled:opacity-50"
+                className="w-full rounded-md bg-[#0e507f] px-6 py-3 font-semibold text-white disabled:opacity-50"
               >
                 {busy ? 'Đang gửi…' : 'Gửi phản hồi'}
               </button>

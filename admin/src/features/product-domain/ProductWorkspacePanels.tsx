@@ -19,6 +19,7 @@ import {
 } from '@/components/icons';
 import { AttributeNameCombobox } from '@/components/form/AttributeNameCombobox';
 import { Field } from '@/components/form/Field';
+import {TaxPrice} from '@/components/form/TaxPrice';
 import {PriceInput} from '@/components/form/PriceInput';
 import { FileReferencePicker } from '@/components/form/ReferencePickers';
 import { FormFeedback } from '@/components/form/FormFeedback';
@@ -59,7 +60,7 @@ import {
   emptyVariantAttributeDraft
 } from './productWorkspaceHelpers';
 
-export function VariantCreatePanel({
+export function VariantCreatePanel({group,
   draft,
   attributes,
   saving,
@@ -69,7 +70,7 @@ export function VariantCreatePanel({
   onAttributesChange,
   onCreate,
   onClose
-}: {
+}: {group:string;
   draft: ProductVariantDraft;
   attributes: VariantAttributeDraft[];
   saving: boolean;
@@ -108,7 +109,7 @@ export function VariantCreatePanel({
           title="Thông tin chính"
           description="Tên, ảnh, mô tả, giá và mã định danh của biến thể."
         >
-          <VariantBasicFields draft={draft} onDraftChange={onDraftChange} />
+          <VariantBasicFields group={group} draft={draft} onDraftChange={onDraftChange} />
         </VariantModalSection>
 
         <VariantModalSection
@@ -170,7 +171,7 @@ export function VariantSummaryCard({
         <span className="mt-1 block break-all text-sm text-muted-foreground">
           <strong className="font-semibold text-text">Mã sản phẩm: {variant.model_code?String(variant.model_code):'Chưa nhập mã model'}</strong> ·{' '}
           {variant.public_price_mode === 'public_price'
-              ? 'Giá tham khảo ' + formatCurrency(variant.public_price_amount)
+              ? 'Giá gồm thuế ' + formatCurrency(variant.public_price_amount)
               : 'Liên hệ để báo giá'}
         </span>
         <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">
@@ -223,7 +224,7 @@ function VariantModalSection({
   );
 }
 
-export function VariantEditorPanel({
+export function VariantEditorPanel({group,
   variant,
   draft,
   attributes,
@@ -255,7 +256,7 @@ export function VariantEditorPanel({
   feedbackError,
   successMessage,
   onClose
-}: {
+}: {group:string;
   variant: RecordMap;
   draft: ProductVariantDraft;
   attributes: RecordMap[];
@@ -315,7 +316,7 @@ export function VariantEditorPanel({
               <div className="mt-1 break-all text-xs text-muted-foreground">
                 {variantCodeSummary(variant) ?? 'Chưa có mã model hoặc mã ngoài'} ·{' '}
                 {variant.public_price_mode === 'public_price'
-                  ? 'Giá tham khảo ' + formatCurrency(variant.public_price_amount)
+                  ? 'Giá gồm thuế ' + formatCurrency(variant.public_price_amount)
                   : 'Liên hệ để báo giá'}
               </div>
             </div>
@@ -334,7 +335,7 @@ export function VariantEditorPanel({
           description="Mô tả, ảnh, giá và mã nhận diện riêng của biến thể."
         >
           {canUpdate ? (
-            <VariantBasicFields draft={draft} onDraftChange={onDraftChange} />
+            <VariantBasicFields group={group} draft={draft} onDraftChange={onDraftChange} />
           ) : (
             <VariantReadonlyFields draft={draft} />
           )}
@@ -752,10 +753,10 @@ function VariantHighlightWorkspace({
   );
 }
 
-function VariantBasicFields({
+function VariantBasicFields({group,
   draft,
   onDraftChange
-}: {
+}: {group:string;
   draft: ProductVariantDraft;
   onDraftChange: (draft: ProductVariantDraft) => void;
 }) {
@@ -824,7 +825,7 @@ function VariantBasicFields({
           <option value="public_price">Hiển thị giá công khai</option>
         </Select>
       </Field>
-      <Field label="Giá công khai (đồng)" htmlFor={publicPriceId}>
+      <Field label="Giá gồm thuế (đồng)" htmlFor={publicPriceId}>
         <div>
           <PriceInput
             id={publicPriceId}
@@ -838,9 +839,10 @@ function VariantBasicFields({
               onDraftChange({ ...draft, public_price_amount: value })
             }
           />
+          {draft.public_price_mode==='public_price'&&<TaxPrice group={group} value={draft.public_price_amount} onChange={value=>onDraftChange({...draft,public_price_amount:value})}/>}
           {draft.public_price_mode === 'public_price' && canPreviewPublicPrice(draft.public_price_amount) ? (
             <p className="mt-1 text-sm font-semibold text-primaryStrong">
-              Giá tham khảo trên website · {formatCurrency(draft.public_price_amount)}
+              Giá gồm thuế trên website · {formatCurrency(draft.public_price_amount)}
             </p>
           ) : null}
         </div>

@@ -1,0 +1,294 @@
+import type { Knex } from 'knex';
+import { field, integer, invalid } from './followupPolicy';
+import { commission, rateFor, type Policy } from './salesPolicy';
+import { requestError } from './requestWorkPolicy';
+
+type Row = {
+  id: string;
+  commission: string | null;
+  net_commission: string | null;
+  paid_at: Date | null;
+  amount: string;
+  rate_bp: number;
+  sales_policy_id: number | null;
+  beneficiary: number;
+  stage: string;
+};
+export const openReturn = (trx: Knex.Transaction, id: string) =>
+  trx('sales_return').where('followup_id', id).whereNotIn('status', ['closed', 'rejected']).first();
+export async function ledger(trx: Knex.Transaction, row: Row) {
+  if (!row?.sales_policy_id) return null;
+  const policy: Policy = await trx('sales_policy').where('id', row.sales_policy_id).first();
+  const items = await trx('sales_order_item as i')
+    .join('sales_tax as t', 't.id', 'i.tax_id')
+    .where('i.followup_id', row.id)
+    .orderBy('i.id')
+    .select('i.*', 't.rate');
+  const cases = await trx('sales_return as r')
+    .leftJoin('sales_document as d', 'd.return_id', 'r.id')
+    .where('r.followup_id', row.id)
+    .orderBy('r.id', 'desc')
+    .select('r.*', 'd.format');
+  const parts = cases.length
+    ? await trx('sales_return_item').whereIn(
+        'return_id',
+        cases.map((c) => c.id),
+      )
+    : [];
+  const prior = cases.reduce((n, c) => n + Number(c.net ?? 0), 0);
+  const bp = rateFor(policy, Number(row.amount));
+  const inspected = cases.find((c) => c.status === 'inspected');
+  const preview = inspected
+    ? impact(
+        row,
+        items,
+        parts.filter((p) => p.return_id === inspected.id),
+        inspected.kind === 'exchange',
+        prior,
+        policy,
+      )
+    : null;
+  const current_bp = policy.retier ? rateFor(policy, Number(row.amount) - prior) : bp;
+  return {
+    preview,
+    current_bp,
+    bp,
+    expected: commission(Number(row.amount), bp),
+    items,
+    retier: policy.retier,
+    cases: cases.map((c) => ({ ...c, parts: parts.filter((p) => p.return_id === c.id) })),
+  };
+}
+function list(value: unknown) {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      invalid('Số lượng không hợp lệ.');
+    }
+  }
+  if (!Array.isArray(value) || !value.length) invalid('Kiểm tra danh sách đổi trả.');
+  return value;
+}
+export async function handleReturn(
+  trx: Knex.Transaction,
+  row: Row,
+  user: string,
+  independent: boolean,
+  action: string,
+  input: Record<string, unknown>,
+  file?: Buffer,
+) {
+  if (!row.sales_policy_id || row.commission == null || !['won', 'callback', 'aftercare'].includes(row.stage))
+    invalid('Cần đơn đã duyệt có chi tiết thuế.');
+  const current = await openReturn(trx, row.id);
+  const note = field(input.note, 'Nhập lý do hoặc kết quả xử lý.');
+  const items = await trx('sales_order_item').where({ followup_id: row.id }).orderBy('id').forUpdate();
+  const proof = () => {
+    if (!file?.length) invalid('Cần ảnh minh chứng.');
+  };
+  if (action === 'return_reconcile') {
+    if (!independent || !row.paid_at) invalid('Cần quản lý độc lập đối soát khoản đã chi.');
+    const id = Number(input.return_id);
+    const previous = await trx('sales_return')
+      .where({ id: integer(id, 1, 2147483647), followup_id: row.id, status: 'closed' })
+      .whereNull('reconciled_at')
+      .where('adjustment', '>', 0)
+      .where('approved_at', '>', row.paid_at)
+      .first();
+    if (!previous) invalid('Không có chênh lệch cần đối soát.');
+    proof();
+    await trx('sales_return').where({ id }).update({ reconciled_at: trx.fn.now() });
+    return { details: { return_id: id, note, adjustment: previous.adjustment } };
+  }
+  if (action === 'return_request') {
+    if (current) invalid('Hoàn tất phiếu đang mở trước.');
+    proof();
+    const kind = field(input.kind, 'Chọn phương án.', 20);
+    if (!['refund', 'exchange', 'replace'].includes(kind)) invalid('Kiểm tra phương án đổi trả.');
+    const qty = list(input.quantities);
+    if (qty.length !== items.length) invalid('Danh sách đã thay đổi.');
+    const [r] = await trx('sales_return')
+      .insert({ followup_id: row.id, created_by: user, reason: note, status: 'requested', kind })
+      .returning('id');
+    const parts = items
+      .map((i, k) => ({
+        item_id: i.id,
+        return_id: r.id,
+        requested: integer(qty[k], 0, i.quantity - i.returned),
+      }))
+      .filter((p) => p.requested);
+    if (!parts.length) invalid('Chọn ít nhất một sản phẩm.');
+    await trx('sales_return_item').insert(parts);
+    return { details: { note, return_id: r.id } };
+  }
+  if (!current || Number(input.return_id) !== current.id) invalid('Phiếu đổi trả không còn khả dụng.');
+  const id = current.id;
+  const allow = (status: string, manager = true) => {
+    if (current.status !== status) invalid('Trạng thái phiếu đã thay đổi.');
+    if (manager && (!independent || current.created_by === user))
+      throw requestError('RETURN_FORBIDDEN', 'Cần quản lý độc lập duyệt phiếu.', 403);
+  };
+  const update: Record<string, unknown> = {};
+  const details: Record<string, unknown> = { return_id: id, note };
+  const change: Record<string, unknown> = {};
+  const parts = await trx('sales_return_item').where({ return_id: id }).orderBy('item_id');
+  const code = (v: unknown) => field(v, 'Nhập mã chứng từ.', 100).toUpperCase();
+  switch (action) {
+    case 'return_accept':
+    case 'return_reject':
+      allow('requested');
+      update.status = action === 'return_accept' ? 'receiving' : 'rejected';
+      break;
+    case 'return_inspect': {
+      allow('receiving', false);
+      proof();
+      const received = list(input.received),
+        accepted = list(input.accepted);
+      if (received.length !== parts.length || accepted.length !== parts.length)
+        invalid('Kiểm tra từng dòng hàng.');
+      Object.assign(details, { received, accepted });
+      for (const [k, p] of parts.entries()) {
+        const count = integer(received[k], 0, p.requested);
+        const good = integer(accepted[k], 0, count);
+        await trx('sales_return_item')
+          .where({ return_id: id, item_id: p.item_id })
+          .update({ received: count, accepted: good });
+      }
+      update.status = 'inspected';
+      break;
+    }
+    case 'return_recheck':
+      allow('inspected');
+      update.status = 'receiving';
+      break;
+    case 'return_approve': {
+      allow('inspected');
+      const prior = await trx('sales_return').where({ followup_id: row.id }).sum('net as value').first();
+      const policy = await trx('sales_policy').where('id', row.sales_policy_id).first();
+      const { net, gross, bp, due, adjustment } = impact(
+        row,
+        items,
+        parts,
+        current.kind === 'exchange',
+        Number(prior?.value ?? 0),
+        policy,
+      );
+      if (gross)
+        for (const part of parts)
+          if (part.accepted)
+            await trx('sales_order_item').where({ id: part.item_id }).increment('returned', part.accepted);
+      change.net_commission = due;
+      Object.assign(update, {
+        net,
+        gross,
+        adjustment,
+        approved_by: user,
+        approved_at: trx.fn.now(),
+        status: gross ? 'settling' : parts.some((p) => p.received) ? 'handover' : 'rejected',
+      });
+      Object.assign(details, { net, gross, adjustment, bp });
+      break;
+    }
+    case 'return_invoice': {
+      allow('settling');
+      if (current.invoice || !file?.length) invalid('Cần một chứng từ mới.');
+      const format =
+        file.subarray(0, 5).toString() === '%PDF-'
+          ? 'pdf'
+          : file.toString('utf8', 0, 300).trimStart().startsWith('<')
+            ? 'xml'
+            : null;
+      if (!format) invalid('Tải chứng từ PDF hoặc XML.');
+      if (format === 'xml') {
+        const xml = file.toString('utf8');
+        if (
+          /<!DOCTYPE|<!ENTITY|<html[\s>]|<script[\s>]|<svg[\s>]|\x00/i.test(xml) ||
+          !(await trx.raw('select xml_is_well_formed_document(?) as valid', [xml])).rows[0].valid
+        )
+          invalid('Tệp XML không hợp lệ.');
+      } else if (!file.subarray(-1024).includes('%%EOF')) invalid('Tệp PDF chưa đầy đủ.');
+      await trx('sales_document').insert({ return_id: id, format, content: file });
+      update.invoice = code(input.invoice);
+      update.correction = code(input.reference);
+      if (update.invoice === update.correction) invalid('Chứng từ điều chỉnh phải khác hóa đơn gốc.');
+      const previous = await trx('sales_return')
+        .where('followup_id', row.id)
+        .whereNotNull('invoice')
+        .first('invoice');
+      if (previous && previous.invoice !== update.invoice) invalid('Hóa đơn gốc khác lần trả trước.');
+      break;
+    }
+    case 'return_settle': {
+      allow('settling');
+      if (current.settlement) invalid('Đã ghi nhận hoàn tiền.');
+      proof();
+      if (current.kind === 'replace') {
+        const target = await trx('request_followup')
+          .where('order_ref', code(input.replacement))
+          .whereNotNull('commission')
+          .whereNotNull('sales_policy_id')
+          .first();
+        if (
+          !target ||
+          target.id === row.id ||
+          Number(target.amount) + Number(target.tax_amount) === Number(current.gross) ||
+          (await trx('sales_return').where('followup_id', target.id).whereNot('status', 'rejected').first())
+        )
+          invalid('Nhập mã đơn thay thế đã duyệt khác đơn gốc.');
+        const customer = async (fid: string) =>
+          (
+            await trx.raw(
+              `select coalesce(c.customer_id,q.customer_id) customer from request_followup f left join contact_request c on c.id=f.contact_id left join quote_request q on q.id=f.quote_id where f.id=?`,
+              [fid],
+            )
+          ).rows[0].customer;
+        const buyer = await customer(row.id);
+        if (!buyer || buyer !== (await customer(target.id)))
+          invalid('Đơn thay thế phải thuộc cùng khách hàng.');
+        update.replacement_id = target.id;
+        details.replacement = target.order_ref;
+        details.difference = Number(target.amount) + Number(target.tax_amount) - Number(current.gross);
+      }
+      update.settlement = code(input.reference);
+      update.settled_at = trx.fn.now();
+      break;
+    }
+    case 'return_finish':
+      allow(current.status === 'handover' ? 'handover' : 'settling');
+      if (current.status === 'settling' && (!current.invoice || !current.settlement))
+        invalid('Cần đủ chứng từ điều chỉnh và hoàn tiền.');
+      if (current.status === 'handover' || parts.some((p) => p.received > p.accepted)) proof();
+      update.status = 'closed';
+      change.serviced_at = trx.fn.now();
+      break;
+    default:
+      invalid('Thao tác không hợp lệ.');
+  }
+  await trx('sales_return').where({ id }).update(update);
+  return { details, change };
+}
+
+type OrderItem = { id: number; net: string; price: string; quantity: number; returned: number };
+type Part = { item_id: number; accepted: number };
+function impact(row: Row, items: OrderItem[], parts: Part[], same: boolean, prior: number, policy: Policy) {
+  let net = 0,
+    gross = 0;
+
+  for (const part of parts) {
+    const item = items.find((i) => i.id === part.item_id);
+    if (!item || part.accepted == null || item.returned + part.accepted > item.quantity)
+      invalid('Vượt số lượng đã bán.');
+    if (!part.accepted || same) continue;
+    const after = item.returned + part.accepted;
+    // Cumulative rounding makes the final return exactly exhaust the original net.
+    const allocated = (n: number) =>
+      Number((BigInt(item.net) * BigInt(n) * 2n + BigInt(item.quantity)) / (2n * BigInt(item.quantity)));
+    net += allocated(after) - allocated(item.returned);
+    gross += part.accepted * Number(item.price);
+  }
+  const remaining = Number(row.amount) - prior - net;
+  const bp = policy.retier ? rateFor(policy, remaining) : row.rate_bp;
+  const due = commission(remaining, bp);
+  return { net, gross, bp, due, adjustment: Number(row.net_commission ?? row.commission) - due };
+}

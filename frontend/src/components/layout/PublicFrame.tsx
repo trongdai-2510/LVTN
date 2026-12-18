@@ -27,16 +27,16 @@ export function PublicFrame({
       </>
     );
   return (
-    <div className="min-h-screen bg-[#f0f5fa] text-slate-900">
+    <div className="min-h-screen bg-[#f4f6f8] text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 py-4">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-5 py-4">
           <SiteBrandLogo
             className="flex h-10 max-w-[46%]"
             companyName={company}
             logoSource={logo}
             ariaLabel="Song Thanh – Trang chủ"
           />
-          <Link href="/" className="py-3 text-sm font-semibold text-[#164c80] hover:underline">Trang chủ</Link>
+          <Link href="/" className="print:hidden py-3 text-sm font-semibold text-[#164c80] hover:underline">Trang chủ</Link>
         </div>
       </header>
       {children}

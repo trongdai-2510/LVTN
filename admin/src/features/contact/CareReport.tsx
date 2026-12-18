@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { downloadExportFile } from '@/lib/exportFile';
+import { SalesSettings } from './SalesSettings';
 import { Download, X } from '@/components/icons';
 import css from './careReport.module.css';
 import { CareStage, stageKey } from './CareStage';
@@ -24,13 +25,20 @@ const labels = {
   serviced: 'Lượt sau bán đã xong',
   completed: 'Hẹn đúng giờ',
   returned: 'Lần trả chứng từ',
-  earned: 'Hoa hồng duyệt',
+  earned: 'Hoa hồng sau điều chỉnh',
   paid: 'Đã chi',
   active: 'Đang xử lý',
   overdue: 'Quá hẹn',
   callback: 'Cần gọi lại',
   pending: 'Hoa hồng chưa chi',
-  revenue: 'Doanh số duyệt',
+  refunded: 'Đã hoàn / đối trừ',
+  refund_due: 'Chờ hoàn / đối trừ',
+  variance: 'Chênh lệch chờ đối soát',
+  revenue: 'Doanh số thuần',
+  goods: 'Hàng trả trước thuế',
+  tax: 'GTGT sau điều chỉnh',
+  reduction: 'Giảm hoa hồng',
+  legacy: 'Đơn cũ chưa tách thuế',
 };
 type Key = keyof typeof labels;
 type Values = Partial<Record<Key | 'on_time' | 'stars', number | string>>;
@@ -57,6 +65,16 @@ type RecordItem = {
   rated_at?: string;
   approved_at?: string;
   amount?: string;
+  turnover: string;
+  refunded: string;
+  refund_due: string;
+  variance: string;
+  goods: string;
+  tax: string;
+  reduction: string;
+  earnings: string;
+  due_value: string;
+  paid_value: string;
   score?: number;
   feedback?: string;
   appointment?: string;
@@ -86,7 +104,7 @@ const reviewMark = (r: Review) =>
     maximumFractionDigits: 2,
   }) + '/5';
 const message = (e: unknown) => (e instanceof ApiClientError ? e.serverMessage : 'Không tải được dữ liệu.');
-const metricKey = (k: Key) => (k === 'earned' || k === 'revenue' ? 'won' : k);
+
 const scoreNames = ['Cần cải thiện nhiều', 'Cần cải thiện', 'Đạt yêu cầu', 'Tốt', 'Xuất sắc'];
 
 function ReviewCard({ review: r }: { review: Review }) {
@@ -258,7 +276,7 @@ function Drilldown({
     let active = true;
     setError('');
     setData(undefined);
-    const query = new URLSearchParams({ month, metric: metricKey(metric), page: String(page) });
+    const query = new URLSearchParams({ month, metric, page: String(page) });
     if (person) query.set('staff', String(person.staff));
     apiClient
       .get<{ items: RecordItem[]; more: boolean }>(endpoint + '?' + query)
@@ -317,9 +335,26 @@ function Drilldown({
                 </p>
               )}
               {['paid', 'earned', 'pending'].includes(metric) && (
-                <p>Hoa hồng · {amount(Number(r.commission))}</p>
+                <p>
+                  Hoa hồng ·{' '}
+                  {amount(
+                    Number(
+                      metric === 'paid' ? r.paid_value : metric === 'pending' ? r.due_value : r.earnings,
+                    ),
+                  )}
+                </p>
               )}
-              {['revenue', 'won'].includes(metric) && <p>{amount(Number(r.amount))}</p>}
+              {['won', 'legacy'].includes(metric) && <p>{amount(Number(r.amount))}</p>}
+              {metric === 'revenue' && <p>{amount(Number(r.turnover))}</p>}
+              {['tax', 'goods', 'reduction', 'refunded', 'refund_due', 'variance'].includes(metric) && (
+                <p>
+                  {amount(
+                    Number(
+                      r[metric as 'tax' | 'goods' | 'reduction' | 'refunded' | 'refund_due' | 'variance'],
+                    ),
+                  )}
+                </p>
+              )}
               {metric === 'completed' && (
                 <p>
                   Đúng giờ {r.on_time}/{r.completed}
@@ -373,7 +408,7 @@ function HistoryChart({
     const value = items.filter((row) => row.period === period).reduce((t, r) => t + Number(r[key]), 0);
     return { value, period };
   });
-  const max = Math.max(1, ...points.map((p) => p.value));
+  const max = Math.max(1, ...points.map((p) => Math.abs(p.value)));
   return (
     <section className={css.box} aria-label="Xu hướng sáu tháng">
       <div className={css.bar}>
@@ -385,7 +420,7 @@ function HistoryChart({
         >
           <option value="received">Phiếu tiếp nhận</option>
           <option value="won">Đơn đã duyệt</option>
-          <option value="revenue">Doanh số duyệt</option>
+          <option value="revenue">Doanh số thuần</option>
         </select>
       </div>
       <div className={css.chart}>
@@ -405,7 +440,12 @@ function HistoryChart({
                   p.value,
                 )}
               </span>
-              <i style={{ height: (p.value / max) * 68 + 'px' }} />
+              <i
+                style={{
+                  backgroundColor: p.value < 0 ? '#a52528' : undefined,
+                  height: (Math.abs(p.value) / max) * 68 + 'px',
+                }}
+              />
               <small>
                 {p.period.slice(-2)}/{p.period.slice(2, 4)}
               </small>
@@ -457,7 +497,21 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
   function tile(k: Key) {
     let value = String(count(k)),
       note = '';
-    if (['paid', 'revenue', 'earned', 'pending'].includes(k)) value = amount(count(k));
+    if (
+      [
+        'paid',
+        'tax',
+        'reduction',
+        'goods',
+        'refunded',
+        'refund_due',
+        'variance',
+        'revenue',
+        'earned',
+        'pending',
+      ].includes(k)
+    )
+      value = amount(count(k));
     if (k === 'rated') {
       value = average(total);
       note = count('rated') + ' lượt đánh giá';
@@ -499,10 +553,20 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
                 'Đã báo giá': val(m, 'quoted'),
                 'Đơn duyệt': val(m, 'won'),
                 'Không chốt': val(m, 'lost'),
-                'Tỷ lệ chốt': closeRate(m),
-                'Doanh số duyệt': val(m, 'revenue'),
-                'Hoa hồng duyệt': val(m, 'earned'),
+                'Tỷ lệ chốt':
+                  val(m, 'won') + val(m, 'lost') ? val(m, 'won') / (val(m, 'won') + val(m, 'lost')) : '—',
+                'Doanh số duyệt': val(m, 'revenue') + val(m, 'goods'),
+                'Hàng trả trước thuế': val(m, 'goods'),
+                'Doanh số thuần': val(m, 'revenue'),
+                'GTGT sau điều chỉnh': val(m, 'tax'),
+                'Đơn cũ chưa tách thuế': val(m, 'legacy'),
+                'Hoa hồng ban đầu': val(m, 'earned') + val(m, 'reduction'),
+                'Giảm hoa hồng': val(m, 'reduction'),
+                'Hoa hồng sau điều chỉnh': val(m, 'earned'),
                 'Đã chi': val(m, 'paid'),
+                'Đã hoàn / đối trừ': val(m, 'refunded'),
+                'Chờ hoàn / đối trừ': val(m, 'refund_due'),
+                'Chênh lệch chờ đối soát': val(m, 'variance'),
                 'Tư vấn xong': val(m, 'resolved'),
                 'Lần trả chứng từ': val(m, 'returned'),
                 'Điểm khách': average(m),
@@ -568,6 +632,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
             </select>
           )}
           <button onClick={() => reload((x) => x + 1)}>Làm mới</button>
+          {data?.manager && <SalesSettings />}
           <button disabled={exporting || !rows.length} className={css.primary} onClick={download}>
             <Download className="h-4 w-4" />
             Xuất Excel
@@ -579,6 +644,8 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
       {data && (
         <>
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
+          <div className={css.strip}>{(['goods', 'tax', 'reduction', 'legacy'] as Key[]).map(tile)}</div>
+          {count('refunded') > 0 && <div className={css.strip}>{tile('refunded')}</div>}
           <div className={css.finance}>
             {tile('earned')}
             {tile('paid')}
@@ -598,6 +665,12 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
               {(['active', 'overdue', 'callback', 'pending'] as Key[]).map(tile)}
             </div>
           </div>
+          {!!(count('refund_due') || count('variance')) && (
+            <div className={css.finance}>
+              {tile('refund_due')}
+              {tile('variance')}
+            </div>
+          )}
           {current && (
             <Appraisal
               key={month + '-' + current.staff}
@@ -612,7 +685,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
               <h3>Nhân viên và đánh giá tháng</h3>
               <div className={css.columns} aria-hidden="true">
                 <span>Nhân viên</span>
-                <span>Đơn và doanh số duyệt</span>
+                <span>Đơn và doanh số thuần</span>
                 <span>Điểm khách</span>
                 <span>Quản lý</span>
               </div>

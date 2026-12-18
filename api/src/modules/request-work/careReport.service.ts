@@ -39,7 +39,7 @@ function facts(sources: string[]) {
     .map(
       (source) => `
     select p.id, '${source}'::text as source, p.full_name, p.assigned_to, p.status,
-      p.created_at, f.id as fid, f.stage, f.amount, f.order_ref, f.commission,
+      p.created_at, f.id as fid, f.stage, f.amount, f.tax_amount,f.order_ref, f.commission,coalesce(f.paid_amount,f.commission) as paid_value,coalesce(f.net_commission,f.commission) as due_value,
       f.paid_at, f.score, f.feedback, f.rated_at, f.service_kind, f.appointment,
       coalesce(f.beneficiary,p.assigned_to,0) as staff
     from ${source}_request p left join request_followup f on f.${source}_id=p.id
@@ -67,15 +67,30 @@ function facts(sources: string[]) {
         and e.created_at <= (e.details->>'previous')::timestamptz)::int as on_time
     from request_followup_entry e join visible v on v.fid=e.followup_id
     where e.created_at >= v.since and e.created_at < v.until group by e.followup_id
+  ), returns as (
+   select r.followup_id,
+     sum(r.net) filter(where r.approved_at>=v.since and r.approved_at<v.until) as goods,
+     sum(r.gross-r.net) filter(where r.approved_at>=v.since and r.approved_at<v.until) as vat,
+     sum(r.adjustment) filter(where r.approved_at>=v.since and r.approved_at<v.until) as reduction,
+     sum(r.gross) filter(where r.settled_at>=v.since and r.settled_at<v.until) as refunded,
+     sum(r.gross) filter(where r.status='settling' and r.settled_at is null) as refund_due,
+     sum(r.adjustment) filter(where r.approved_at>v.paid_at and r.reconciled_at is null) as variance
+   from sales_return r join visible v on v.fid=r.followup_id
+   group by r.followup_id
   ), facts as (
-    select v.*, e.won,e.approved_at,e.lost,e.resolved,e.quoted,e.serviced,e.returned,e.completed,e.on_time,
+    select v.*, coalesce(r.goods,0) as goods,coalesce(r.reduction,0) as reduction,
+      coalesce(r.refunded,0) as refunded,coalesce(r.refund_due,0) as refund_due,coalesce(r.variance,0) as variance,
+      (case when e.won then v.amount else 0 end)-coalesce(r.goods,0) as turnover,
+      (case when e.won then coalesce(v.tax_amount,0) else 0 end)-coalesce(r.vat,0) as tax,
+      (case when e.won then v.commission else 0 end)-coalesce(r.reduction,0) as earnings,
+      e.won,e.approved_at,e.lost,e.resolved,e.quoted,e.serviced,e.returned,e.completed,e.on_time,
       v.created_at>=v.since and v.created_at<v.until as received,
       v.rated_at>=v.since and v.rated_at<v.until as rated,
       v.paid_at>=v.since and v.paid_at<v.until as paid,
       v.status in ('new','in_progress') as active,
       v.appointment<now() as overdue,
       v.stage='callback' as callback
-    from visible v left join events e on e.followup_id=v.fid
+    from visible v left join events e on e.followup_id=v.fid left join returns r on r.followup_id=v.fid
   )`;
 }
 const metrics: Record<string, string> = {
@@ -93,14 +108,24 @@ const metrics: Record<string, string> = {
   serviced: 'serviced>0',
   returned: 'returned>0',
   completed: 'completed>0',
-  pending: 'commission>0 and paid_at is null',
+  revenue: 'won or goods>0',
+  earned: 'won or reduction>0',
+  goods: 'goods>0',
+  tax: 'tax<>0',
+  reduction: 'reduction>0',
+  legacy: 'won and tax_amount is null',
+  refunded: 'refunded>0',
+  refund_due: 'refund_due>0',
+  variance: 'variance>0',
+  pending: 'due_value>0 and paid_at is null',
 };
 const totals = `select staff,
   ${['received', 'won', 'lost', 'quoted', 'resolved', 'rated', 'low', 'overdue', 'callback', 'active'].map((key) => 'count(*) filter(where ' + metrics[key] + ')::int as ' + key).join(',')},
-  coalesce(sum(amount) filter(where won),0)::text as revenue,
-  coalesce(sum(commission) filter(where won),0)::text as earned,
-  coalesce(sum(commission) filter(where paid),0)::text as paid,
-  coalesce(sum(commission) filter(where commission>0 and paid_at is null),0)::text as pending,
+  sum(turnover)::text as revenue,sum(goods)::text as goods,sum(tax)::text as tax,sum(reduction)::text as reduction,
+  count(*) filter(where won and tax_amount is null)::int as legacy,
+  sum(earnings)::text as earned,sum(refunded)::text as refunded,sum(refund_due)::text as refund_due,sum(variance)::text as variance,
+  coalesce(sum(paid_value) filter(where paid),0)::text as paid,
+  coalesce(sum(due_value) filter(where due_value>0 and paid_at is null),0)::text as pending,
   coalesce(sum(score) filter(where rated),0)::int as stars,
   coalesce(sum(returned),0)::int as returned, coalesce(sum(serviced),0)::int as serviced,
   coalesce(sum(completed),0)::int as completed, coalesce(sum(on_time),0)::int as on_time
@@ -131,7 +156,7 @@ export class CareReportService {
       if (metric) {
         const { rows } = await trx.raw(
           sql +
-            ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,commission,
+            ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,commission,turnover,goods,tax,reduction,refunded,refund_due,variance,earnings,due_value,paid_value,
           score,feedback,appointment,created_at,serviced,returned,completed,on_time from facts where ${metrics[metric]}
           order by appointment asc nulls last,created_at desc,id limit 11 offset ?`,
           [...args, (Number(page) - 1) * 10],
@@ -146,12 +171,14 @@ export class CareReportService {
         select staff,to_char(stamp at time zone 'Asia/Ho_Chi_Minh','YYYY-MM') as period,
           count(*) filter(where kind='received')::int as received,
           count(*) filter(where kind='approve')::int as won,
-          coalesce(sum(amount) filter(where kind='approve'),0)::text as revenue
+          coalesce(sum(amount),0)::text as revenue
         from (
           select staff,created_at as stamp,'received' as kind,0 as amount from visible
           union all
           select v.staff,e.created_at,e.action,v.amount from visible v join request_followup_entry e
             on e.followup_id=v.fid and e.action='approve'
+          union all
+          select v.staff,r.approved_at,'return',-r.net from visible v join sales_return r on r.followup_id=v.fid and r.approved_at is not null
         ) ledger cross join bounds
         where stamp >= ((since at time zone 'Asia/Ho_Chi_Minh')-interval '5 month') at time zone 'Asia/Ho_Chi_Minh' and stamp < until
         group by staff,period`,

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 };
 export default function Page() {
   return (
-    <div className="mx-auto max-w-xl px-4 py-8 sm:py-14">
+    <div className="mx-auto max-w-xl py-4 sm:px-4 sm:py-12">
       <FeedbackForm />
     </div>
   );

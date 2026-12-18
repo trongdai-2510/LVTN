@@ -220,7 +220,7 @@ export function ProductDetailOverview({
               data-product-public-price="true"
             >
               <p className="text-xs font-semibold uppercase tracking-wide text-body/70">
-                Giá tham khảo
+                Giá gồm thuế GTGT
               </p>
               <p className="mt-1 text-[25px] font-bold leading-8 tabular-nums tracking-tight text-secondary sm:text-[29px] sm:leading-9">
                 {publicPrice}

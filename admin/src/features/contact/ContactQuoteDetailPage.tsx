@@ -418,7 +418,7 @@ export function ContactQuoteDetailPage({
               name: String(item.product_variant_model_code || item.product_group_name || ''),
               quantity: Number(item.quantity) || 0,
               variant_id: item.product_variant_model_code ? String(item.product_variant_id || '') : undefined,
-              origin: 'request' as const,
+              group:String(item.product_group_id??''),origin:'request' as const,
               reference: Number(item.public_price_amount_at_request) || null,
               price: Number(item.public_price_amount_at_request) || 0
             }))}

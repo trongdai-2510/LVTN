@@ -3,6 +3,7 @@
 import { ReactNode } from 'react';
 import { ProductImageGalleryCard } from './ProductImageGalleryCard';
 import { ProductFeatureEditor } from './ProductFeatureEditor';
+import {TaxPrice} from '@/components/form/TaxPrice';
 import {PriceInput} from '@/components/form/PriceInput';
 import {ProductSpecificationsFields} from './ProductSpecificationsFields';
 import { ProductPicker } from './ProductPicker';
@@ -735,15 +736,16 @@ function renderProductVariantSections({
             </Select>
           </Field>
           <Field
-            label="Giá công khai (đồng)"
+            label="Giá gồm thuế (đồng)"
             htmlFor={publicPriceAmountId}
             readOnly={!canSave}
             error={fieldErrors.public_price_amount}
           >
             <PriceInput id={publicPriceAmountId} value={form.public_price_mode==='public_price'?form.public_price_amount:''} readOnly={!canSave} disabled={form.public_price_mode!=='public_price'} onChange={value=>setForm({...form,public_price_amount:value})}/>
+            {form.public_price_mode==='public_price'&&canSave&&<TaxPrice group={form.product_group_id} value={form.public_price_amount} onChange={value=>setForm({...form,public_price_amount:value})}/>}
             {form.public_price_mode === 'public_price' && canPreviewPublicPrice(form.public_price_amount) ? (
               <p className="mt-1 text-sm font-semibold text-primaryStrong">
-                Giá tham khảo trên website · {formatCurrency(form.public_price_amount)}
+                Giá gồm thuế trên website · {formatCurrency(form.public_price_amount)}
               </p>
             ) : null}
           </Field>
