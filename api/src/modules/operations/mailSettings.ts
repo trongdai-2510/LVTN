@@ -1,3 +1,4 @@
+import { mailBody } from './mailBrand';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { Knex } from 'knex';
 import { createTransport } from 'nodemailer';
@@ -117,6 +118,13 @@ export function draft(previous: Config, input: Record<string, unknown>): Config 
   if ((address || enabled || customer_enabled) && !validAddress(address))
     problem('Nhập một địa chỉ email gửi hợp lệ.');
   if (changed && !password.trim()) problem('Cần mật khẩu ứng dụng của địa chỉ gửi mới.');
+  if (password && !password.trim()) problem('Mật khẩu ứng dụng không được chỉ gồm khoảng trắng.');
+  if (
+    process.env.SMTP_HOST === 'smtp.gmail.com' &&
+    password &&
+    !/^[a-zA-Z0-9]{16}$/.test(password.replace(/ /g, ''))
+  )
+    problem('Dùng mật khẩu ứng dụng 16 ký tự do Google cấp.');
   const secret =
     (process.env.SMTP_HOST === 'smtp.gmail.com' ? password.replace(/ /g, '') : password) ||
     (!previous.version && !changed ? process.env.SMTP_PASSWORD : '');
@@ -133,8 +141,7 @@ export function draft(previous: Config, input: Record<string, unknown>): Config 
 export function operationsTransport(c: Config = initial()) {
   const secure = process.env.SMTP_SECURE === 'true';
   if (!process.env.SMTP_HOST) problem('Chưa cấu hình máy chủ SMTP.');
-  if ((!c.version && !process.env.SMTP_FROM) || (c.version && !c.sender))
-    problem('Nhập địa chỉ email gửi.');
+  if ((!c.version && !process.env.SMTP_FROM) || (c.version && !c.sender)) problem('Nhập địa chỉ email gửi.');
   if (c.sender && !hasPassword(c)) problem('Nhập mật khẩu ứng dụng của hộp thư gửi.');
   return createTransport({
     host: process.env.SMTP_HOST,
@@ -170,7 +177,7 @@ export async function deliver(
       replyTo: replyTo || undefined,
       to,
       messageId,
-      ...letter,
+      ...(await mailBody(letter)),
     });
     if (!result.accepted.length) problem('Máy chủ chưa nhận thư.', 502);
   } catch {

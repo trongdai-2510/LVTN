@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Mail, Save } from '@/components/icons';
 
 const path = '/song-thanh/operations/mail';
-const templates = { exchange: 'Đổi trả', quote: 'Báo giá', rating: 'Đánh giá', staff: 'Nội bộ' };
+const templates = { quote: 'Báo giá', rating: 'Đánh giá', exchange: 'Đổi trả', staff: 'Nội bộ' };
 type Kind = keyof typeof templates;
 type Config = {
   version: number;
@@ -23,8 +23,8 @@ type Settings = Config & {
   samples: Record<Kind, { subject: string; html: string }>;
 };
 const channels = [
-  ['enabled', 'Thông báo nhân viên', 'Tự gửi khi có việc về liên hệ và báo giá.'],
-  ['customer_enabled', 'Email cho khách', 'Nhân viên xem lại và xác nhận gửi trên từng phiếu.'],
+  ['enabled', 'Tự gửi thông báo cho nhân viên'],
+  ['customer_enabled', 'Cho phép gửi thư từ phiếu khách hàng'],
 ] as const;
 function message(e: unknown) {
   return e instanceof ApiClientError ? e.serverMessage : 'Không thể kết nối máy chủ.';
@@ -34,8 +34,9 @@ export function MailSettingsPanel() {
   useEffect(() => () => previewObserver.current?.disconnect(), []);
   const [saved, setSaved] = useState<Settings>(),
     [form, setForm] = useState<Config>(),
+    [replacing, setReplacing] = useState(false),
     [password, setPassword] = useState(''),
-    [kind, setKind] = useState<Kind>('exchange'),
+    [kind, setKind] = useState<Kind>('quote'),
     [busy, setBusy] = useState(''),
     [sampleStatus, setSampleStatus] = useState<{ message: string; error?: boolean }>(),
     [cooldown, setCooldown] = useState(0),
@@ -44,6 +45,7 @@ export function MailSettingsPanel() {
     [error, setError] = useState('');
   function apply(s: Settings) {
     const { version, sender, display_name, enabled, customer_enabled, reply_website } = s;
+    setReplacing(false);
     setSaved(s);
     setForm({ version, sender, display_name, enabled, customer_enabled, reply_website });
     setPassword('');
@@ -84,9 +86,9 @@ export function MailSettingsPanel() {
   const keep = saved.hasPassword && form.sender === saved.sender;
   const dirty =
     !!password || Object.keys(form).some((k) => form[k as keyof Config] !== saved[k as keyof Config]);
-  const missingPassword = !keep && !password.trim();
+  const missingPassword = (!keep || replacing) && !password.trim();
   const sampleHint = !saved.host
-    ? 'Chưa cấu hình máy chủ SMTP.'
+    ? 'Chưa kết nối dịch vụ email.'
     : missingPassword
       ? 'Nhập và lưu mật khẩu ứng dụng để gửi thử.'
       : dirty || !saved.version
@@ -104,7 +106,7 @@ export function MailSettingsPanel() {
         setSampleStatus({ message: 'Đã gửi mẫu ' + templates[kind] + ' đến ' + saved.sender + '.' });
       } else if (action === 'save') {
         apply(await apiClient.put<Settings>(path, { ...form, password }));
-        setNotice('Đã lưu. Cài đặt mới có hiệu lực ngay.');
+        setNotice('Đã lưu cài đặt.');
       } else {
         await apiClient.post(path + '/verify', { ...form, password });
         setNotice('Kết nối thành công. Chưa gửi thư.');
@@ -131,7 +133,9 @@ export function MailSettingsPanel() {
               <Mail size={20} />
               Hộp thư gửi
             </h2>
-            <span className="text-sm text-slate-600">{saved.host || 'Chưa cấu hình SMTP'}</span>
+            <span className="text-sm text-slate-600">
+              {saved.host === 'smtp.gmail.com' ? 'Gmail' : saved.host || 'Chưa kết nối'}
+            </span>
           </div>
           <label className="block space-y-1 text-sm font-medium">
             <span>Tên người gửi</span>
@@ -151,34 +155,73 @@ export function MailSettingsPanel() {
               value={form.sender}
               onChange={(e) => {
                 setPassword('');
+                setReplacing(false);
                 edit({ sender: e.target.value });
               }}
             />
           </label>
-          <label className="block space-y-1 text-sm font-medium">
-            <span>Mật khẩu ứng dụng</span>
-            <Input
-              type="password"
-              maxLength={256}
-              required={!keep}
-              autoComplete="new-password"
-              value={password}
-              placeholder={keep ? 'Đã lưu · Để trống để giữ nguyên' : 'Nhập mật khẩu ứng dụng của hộp thư'}
-              onChange={(e) => {
-                reset();
-                setPassword(e.target.value);
-              }}
-            />
-          </label>
-          {saved.host === 'smtp.gmail.com' && !keep && (
-            <a
-              className="inline-block text-sm text-primary underline underline-offset-2"
-              href="https://myaccount.google.com/apppasswords"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Tạo mật khẩu ứng dụng Google ↗
-            </a>
+          {keep && !replacing ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
+              <div>
+                <span className="font-medium">Mật khẩu ứng dụng</span>
+                <span className="ml-2 text-emerald-800">Đã lưu</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  reset();
+                  setReplacing(true);
+                }}
+              >
+                Thay mật khẩu
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-1 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="mail-secret" className="font-medium">
+                  {keep ? 'Mật khẩu ứng dụng mới' : 'Mật khẩu ứng dụng'}
+                </label>
+                {saved.host === 'smtp.gmail.com' && (
+                  <a
+                    className="text-primary underline underline-offset-2"
+                    href="https://myaccount.google.com/apppasswords"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Tạo trên Google ↗
+                  </a>
+                )}
+              </div>
+              <Input
+                id="mail-secret"
+                type="password"
+                maxLength={256}
+                required
+                autoComplete="new-password"
+                placeholder={saved.host === 'smtp.gmail.com' ? '16 ký tự do Google cấp' : 'Mật khẩu ứng dụng'}
+                value={password}
+                onChange={(e) => {
+                  reset();
+                  setPassword(e.target.value);
+                }}
+              />
+              {keep && (
+                <button
+                  type="button"
+                  className="py-1 text-primary"
+                  onClick={() => {
+                    setPassword('');
+                    setReplacing(false);
+                    reset();
+                  }}
+                >
+                  Hủy thay đổi
+                </button>
+              )}
+            </div>
           )}
           <label className="block space-y-1 text-sm font-medium">
             <span>Nhận phản hồi tại</span>
@@ -192,15 +235,13 @@ export function MailSettingsPanel() {
             </select>
           </label>
           <div className="divide-y divide-slate-200 border-y border-slate-200">
-            {channels.map(([key, title, desc]) => (
+            {channels.map(([key, title]) => (
               <label key={key} className="flex cursor-pointer items-center justify-between gap-4 py-3">
                 <span>
-                  <strong className="block text-sm">{title}</strong>
-                  <span className="block text-sm text-slate-600">
-                    {key === 'enabled' && saved.enabled && !form.enabled
-                      ? 'Lưu để hủy thư đang chờ. Chuông thông báo vẫn hoạt động.'
-                      : desc}
-                  </span>
+                  <span className="text-sm font-medium">{title}</span>
+                  {key === 'enabled' && saved.enabled && !form.enabled && (
+                    <span className="block text-sm text-amber-800">Khi lưu, các thư đang chờ sẽ bị hủy.</span>
+                  )}
                 </span>
                 <span className="flex shrink-0 items-center gap-2 text-sm">
                   <span className={form[key] ? 'font-semibold text-teal-800' : 'text-slate-600'}>
@@ -242,7 +283,7 @@ export function MailSettingsPanel() {
           </div>
           {form.customer_enabled && !saved.publicSite && (
             <p className="text-sm text-amber-800">
-              Có thể gửi xác nhận đổi trả. Báo giá và đánh giá cần địa chỉ website HTTPS công khai.
+              Chỉ có thể gửi xác nhận đổi trả. Website chưa có địa chỉ công khai cho khách mở liên kết.
             </p>
           )}
           {error ? (
@@ -258,19 +299,27 @@ export function MailSettingsPanel() {
       </form>
       <section className="min-w-0">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Thư mẫu</h2>
+          <h2 className="text-lg font-semibold">Xem trước email</h2>
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            disabled={!!busy || cooldown > 0 || dirty || !saved.hasPassword || !saved.version || !saved.host}
+            disabled={
+              !!busy ||
+              cooldown > 0 ||
+              dirty ||
+              replacing ||
+              !saved.hasPassword ||
+              !saved.version ||
+              !saved.host
+            }
             onClick={() => void run('sample')}
           >
             {busy === 'sample'
               ? 'Đang gửi…'
               : cooldown
                 ? 'Gửi lại sau ' + cooldown + ' giây'
-                : 'Gửi thử mẫu này'}
+                : 'Gửi thử ' + templates[kind].toLowerCase()}
           </Button>
         </div>
         <p
@@ -302,8 +351,10 @@ export function MailSettingsPanel() {
             </button>
           ))}
         </div>
-        <p className="break-words text-sm text-slate-600">Dữ liệu minh họa · {form.display_name}</p>
-        <p className="mb-3 font-medium">{saved.samples[kind].subject}</p>
+
+        {!saved.publicSite && (kind === 'quote' || kind === 'rating') && (
+          <p className="mb-2 text-sm text-amber-800">Nút trong thư thử chỉ mở trên máy này.</p>
+        )}
         <iframe
           title="Xem trước email"
           className="block w-full rounded-xl border border-border"
@@ -316,7 +367,7 @@ export function MailSettingsPanel() {
             });
             previewObserver.current.observe(body);
           }}
-          sandbox="allow-same-origin"
+          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           srcDoc={saved.samples[kind].html}
         />
       </section>

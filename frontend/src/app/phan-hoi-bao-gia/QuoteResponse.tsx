@@ -12,6 +12,8 @@ type Quote = {
 const money = (n: number) => n.toLocaleString('vi-VN') + ' đ';
 const date = (s: string) => new Date(s).toLocaleDateString('vi-VN');
 const choices = { accept: 'Đồng ý báo giá', change: 'Cần điều chỉnh', decline: 'Chưa có nhu cầu' };
+const closed = 'Báo giá này đã đóng hoặc hết hạn. Vui lòng mở bản mới nhất hoặc liên hệ nhân viên phụ trách.';
+const received = 'Song Thanh đã nhận phản hồi của anh/chị. Anh/chị không cần gửi lại.';
 async function send(route: string, body: Record<string, string>) {
   const endpoint =
     (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '') +
@@ -22,12 +24,9 @@ async function send(route: string, body: Record<string, string>) {
     body: JSON.stringify(body),
     cache: 'no-store',
   });
-  if (!res.ok)
-    throw Error(
-      res.status === 404
-        ? 'Liên kết đã hết hạn, đã được sử dụng hoặc báo giá đã thay đổi. Vui lòng liên hệ nhân viên để nhận bản mới.'
-        : 'Chưa kết nối được với Song Thanh. Vui lòng thử lại.',
-    );
+  if (res.status === 409) throw Error(received);
+  if (res.status === 404) throw Error(closed);
+  if (!res.ok) throw Error('Chưa kết nối được với Song Thanh. Vui lòng thử lại.');
   return (await res.json()).data;
 }
 export function QuoteResponse() {
@@ -41,6 +40,8 @@ export function QuoteResponse() {
   return link === null ? null : <QuoteForm key={link} token={link} />;
 }
 function QuoteForm({ token }: { token: string }) {
+  const preview = new URLSearchParams(window.location.search).get('preview') === '1';
+  const demo = /^demo-\d{13}$/.test(token);
   const [quote, setQuote] = useState<Quote | null>(null),
     [error, setError] = useState(''),
     [choice, setChoice] = useState(''),
@@ -62,15 +63,16 @@ function QuoteForm({ token }: { token: string }) {
   }, [token]);
   async function respond(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || !choice) return;
+    if (busy || !choice || done || preview) return;
     const note = String(new FormData(e.currentTarget).get('note') ?? '').trim();
     if (choice === 'change' && !note) return setError('Vui lòng ghi nội dung cần điều chỉnh.');
     setBusy(true);
     setError('');
     try {
-      await send('respond', { token, response: choice, note });
+      if (!demo) await send('respond', { token, response: choice, note });
       setDone(true);
     } catch (err) {
+      if (err instanceof Error && [received, closed].includes(err.message)) setQuote(null);
       setError(err instanceof Error ? err.message : 'Chưa gửi được phản hồi.');
     } finally {
       setBusy(false);
@@ -81,10 +83,16 @@ function QuoteForm({ token }: { token: string }) {
       <header className="mx-5 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#123f69] py-5 sm:mx-9 sm:py-7">
         <div>
           <p className="mb-1 text-xs font-semibold uppercase tracking-[.13em] text-[#33628a]">
-            Song Thanh / Kinh doanh
+            Song Thanh / Kinh doanh {demo && ' · Bản thử'}
           </p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {done ? 'Đã gửi phản hồi' : 'Báo giá vật tư'}
+            {error === received
+              ? 'Đã nhận phản hồi'
+              : done
+                ? demo
+                  ? 'Đã thử phản hồi'
+                  : 'Đã gửi phản hồi'
+                : 'Báo giá vật tư'}
           </h1>
         </div>
         {quote && (
@@ -97,11 +105,13 @@ function QuoteForm({ token }: { token: string }) {
       <div className="space-y-5 p-5 sm:px-9 sm:pb-8">
         {done ? (
           <p>
-            {choice === 'accept'
-              ? 'Cảm ơn anh/chị. Nhân viên sẽ liên hệ xác nhận số lượng và giao hàng.'
-              : choice === 'change'
-                ? 'Nhân viên đã nhận yêu cầu điều chỉnh báo giá.'
-                : 'Cảm ơn anh/chị đã dành thời gian phản hồi.'}
+            {demo
+              ? 'Đây là báo giá mẫu. Không có đơn hàng nào được tạo.'
+              : choice === 'accept'
+                ? 'Cảm ơn anh/chị. Nhân viên sẽ liên hệ xác nhận số lượng và giao hàng.'
+                : choice === 'change'
+                  ? 'Nhân viên đã nhận yêu cầu điều chỉnh báo giá.'
+                  : 'Cảm ơn anh/chị đã dành thời gian phản hồi.'}
           </p>
         ) : quote ? (
           <>
@@ -175,62 +185,70 @@ function QuoteForm({ token }: { token: string }) {
                 <dd>{money(quote.total)}</dd>
               </div>
             </dl>
-            <form
-              onSubmit={respond}
-              className="space-y-4 border-t border-dashed border-slate-300 pt-5 print:hidden"
-            >
-              <fieldset disabled={busy}>
-                <legend className="mb-3 font-semibold">Anh/chị muốn phản hồi thế nào?</legend>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {Object.entries(choices).map(([v, name]) => (
-                    <label
-                      className={
-                        'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-3 text-sm font-semibold ' +
-                        (choice === v ? 'border-blue-700 bg-blue-50 text-blue-900' : 'border-slate-300')
-                      }
-                      key={v}
-                    >
-                      <input
-                        required
-                        type="radio"
-                        name="response"
-                        checked={choice === v}
-                        onChange={() => setChoice(v)}
-                        value={v}
-                      />
-                      {name}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              {choice && (
-                <label className="block text-sm font-semibold">
-                  {choice === 'change' ? 'Nội dung cần điều chỉnh' : 'Ghi chú (nếu có)'}
-                  <textarea
-                    required={choice === 'change'}
-                    maxLength={1000}
-                    name="note"
-                    rows={2}
-                    className="mt-2 block w-full rounded-lg border border-slate-300 p-3 font-normal"
-                  />
-                </label>
-              )}
-              <p className="text-sm text-slate-600">
-                Chỉ gửi được một lần. Nhân viên sẽ xác nhận riêng trước khi lên đơn.
+            {preview ? (
+              <p className="font-medium text-blue-800 print:hidden">
+                Xem trước · Chỉ khách hàng gửi phản hồi
               </p>
-              <button
-                disabled={busy || !choice}
-                className="w-full rounded-md bg-[#0e507f] px-6 py-3 font-semibold text-white disabled:opacity-50"
+            ) : (
+              <form
+                onSubmit={respond}
+                className="space-y-4 border-t border-dashed border-slate-300 pt-5 print:hidden"
               >
-                {busy ? 'Đang gửi…' : 'Gửi phản hồi'}
-              </button>
-            </form>
+                <fieldset disabled={busy}>
+                  <legend className="mb-3 font-semibold">Anh/chị muốn phản hồi thế nào?</legend>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {Object.entries(choices).map(([v, name]) => (
+                      <label
+                        className={
+                          'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-3 text-sm font-semibold ' +
+                          (choice === v ? 'border-blue-700 bg-blue-50 text-blue-900' : 'border-slate-300')
+                        }
+                        key={v}
+                      >
+                        <input
+                          required
+                          type="radio"
+                          name="response"
+                          checked={choice === v}
+                          onChange={() => setChoice(v)}
+                          value={v}
+                        />
+                        {name}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {choice && (
+                  <label className="block text-sm font-semibold">
+                    {choice === 'change' ? 'Nội dung cần điều chỉnh' : 'Ghi chú (nếu có)'}
+                    <textarea
+                      required={choice === 'change'}
+                      maxLength={1000}
+                      name="note"
+                      rows={2}
+                      className="mt-2 block w-full rounded-lg border border-slate-300 p-3 font-normal"
+                    />
+                  </label>
+                )}
+                <p className="text-sm text-slate-600">
+                  {demo
+                    ? 'Bản thử không lưu phản hồi.'
+                    : 'Anh/chị chỉ cần phản hồi một lần. Nhân viên sẽ liên hệ trước khi lên đơn.'}
+                </p>
+                <button
+                  disabled={busy || !choice}
+                  className="w-full rounded-md bg-[#0e507f] px-6 py-3 font-semibold text-white disabled:opacity-50"
+                >
+                  {busy ? 'Đang gửi…' : demo ? 'Thử gửi phản hồi' : 'Gửi phản hồi'}
+                </button>
+              </form>
+            )}
           </>
         ) : !error ? (
           <p role="status">Đang tải báo giá…</p>
         ) : null}
         {error && (
-          <p role="alert" className="text-red-800">
+          <p role="status" className={error === received ? 'text-emerald-800' : 'text-red-800'}>
             {error}
           </p>
         )}

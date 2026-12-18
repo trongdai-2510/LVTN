@@ -118,6 +118,8 @@ type State = {
   response?: string;
   response_note?: string;
   share_until?: string;
+  expires_at?: string;
+  publicSite?: string | null;
   paid_at?: string;
   receipt?: string;
   beneficiary_name?: string;
@@ -349,6 +351,10 @@ export function FollowupPanel({
           options[0] === 'quote'
         ? undefined
         : options[0];
+  const sharing = choice === 'share_quote' || choice === 'invite';
+  const linkExpiry = choice === 'invite' ? data?.expires_at : data?.share_until;
+  const activeLink = sharing && linkExpiry && +new Date(linkExpiry) > Date.now();
+  const localOnly = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url);
   const consultationOnly = data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref);
   const resolution = consultationOnly ? data?.entries.find((e) => e.action === 'resolved') : undefined;
   const sale =
@@ -433,16 +439,30 @@ export function FollowupPanel({
         latest.forEach((_, i) => form.delete('qty' + i));
         form.set('quantities', JSON.stringify(body.quantities));
       }
+      type Result = { token?: string; site?: string | null };
+      const submit = async () => {
+        try {
+          return await apiClient.post<Result>(path, body);
+        } catch (e) {
+          if (!(e instanceof ApiClientError) || e.code !== 'LEGACY_LINK') throw e;
+          if (!window.confirm(e.serverMessage + ' Tiếp tục?')) return null;
+          return apiClient.post<Result>(path, { ...body, replaceLink: true });
+        }
+      };
       const result =
         choice === 'submit' ||
         (['order', 'lost', 'resolved', 'finish_aftercare'].includes(choice) &&
           Boolean((form.get('proof') as File)?.size))
-          ? await apiClient.postForm<{ token?: string }>(path, form)
-          : await apiClient.post<{ token?: string }>(path, body);
+          ? await apiClient.postForm<Result>(path, form)
+          : await submit();
+      if (!result) return;
       dirty.current = false;
       if (result.token)
         setUrl(
-          (process.env.NEXT_PUBLIC_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '') +
+          (result.site || process.env.NEXT_PUBLIC_PUBLIC_SITE_URL || 'http://localhost:3000').replace(
+            /\/$/,
+            '',
+          ) +
             (choice === 'share_quote' ? '/bg#' : '/dg#') +
             result.token,
         );
@@ -456,7 +476,7 @@ export function FollowupPanel({
       }
       setNotice(
         result.token
-          ? 'Đã tạo liên kết riêng.'
+          ? ''
           : choice === 'resolved'
             ? 'Đã lưu minh chứng tư vấn. Không tính doanh số.'
             : choice === 'consult'
@@ -477,7 +497,7 @@ export function FollowupPanel({
       );
       setQuantities([]);
       setRate('');
-      setAction('');
+      setAction(result.token ? choice : '');
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không thể lưu thao tác.');
       if (e instanceof ApiClientError && [403, 404, 409].includes(e.status)) {
@@ -816,15 +836,6 @@ export function FollowupPanel({
                     </label>
                   </>
                 )}
-                {choice === 'share_quote' && (
-                  <p>
-                    {data.share_until
-                      ? 'Liên kết trước hết hạn lúc ' +
-                        date(data.share_until) +
-                        '. Tạo lại sẽ thu hồi liên kết đó.'
-                      : 'Liên kết dùng một lần, tối đa 7 ngày và đến hết hạn thuế.'}
-                  </p>
-                )}
                 {['start_aftercare', 'schedule', 'reschedule'].includes(choice) && (
                   <div>
                     <label>
@@ -1122,7 +1133,13 @@ export function FollowupPanel({
                     )}
                   </>
                 )}
-                {choice === 'invite' && <p>Liên kết có hiệu lực 7 ngày. Tạo lại sẽ thu hồi lời mời trước.</p>}
+                {sharing && (
+                  <p>
+                    {activeLink
+                      ? 'Dùng lại liên kết đến ' + date(linkExpiry!)
+                      : 'Một liên kết dùng chung cho email và Zalo, tối đa 7 ngày.'}
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={
@@ -1134,16 +1151,21 @@ export function FollowupPanel({
                     (choice === 'order' && !data.assigned)
                   }
                 >
-                  {busy ? 'Đang lưu…' : label[choice]}
+                  {busy ? 'Đang lưu…' : activeLink ? 'Mở lại liên kết' : label[choice]}
                 </button>
               </form>
             )}
             {url && !stale && (
               <div className={styles.customerLink}>
-                <label>
-                  Liên kết gửi khách · {url.includes('/bg#') ? 'Báo giá' : 'Đánh giá'}
-                  <input readOnly value={url} onFocus={(e) => e.target.select()} />
-                </label>
+                <div className={styles.shareSummary}>
+                  <strong>
+                    {url.includes('/bg#') ? 'Báo giá BG-' + data.quote_number : 'Lời mời đánh giá'}
+                  </strong>
+                  {linkExpiry && <span>Đến {date(linkExpiry)}</span>}
+                </div>
+                {data.customerMail && data.publicSite && !archived && (
+                  <CustomerMail key={url} path={path} url={url} disabled={busy || writeGate.busy} />
+                )}
                 <button
                   type="button"
                   onClick={async () => {
@@ -1151,14 +1173,15 @@ export function FollowupPanel({
                       await navigator.clipboard.writeText(url);
                       setNotice('Đã sao chép liên kết.');
                     } catch {
-                      setError('Chọn và sao chép liên kết trong ô phía trên.');
+                      window.prompt('Sao chép liên kết', url);
                     }
                   }}
                 >
                   Sao chép liên kết
                 </button>
-                {data.customerMail && !archived && (
-                  <CustomerMail key={url} path={path} url={url} disabled={busy || writeGate.busy} />
+                {localOnly && <small>Liên kết chỉ mở được trên máy này.</small>}
+                {data.customerMail && !data.publicSite && (
+                  <small>Chưa có địa chỉ website công khai để gửi email.</small>
                 )}
               </div>
             )}

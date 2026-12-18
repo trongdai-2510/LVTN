@@ -19,6 +19,7 @@ const actionLabels: Record<string, string> = {
 };
 
 const entityLabels: Record<string, string> = {
+  operations_mail_settings: 'Cấu hình email',
   admin_user: 'Tài khoản quản trị',
   admin_role: 'Vai trò quản trị',
   customer_profile: 'Khách hàng',

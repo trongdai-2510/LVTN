@@ -16,6 +16,8 @@ type AuditChange = { field: string; before: unknown; after: unknown };
 type ChangeSide = 'before' | 'after';
 
 const fieldLabels: Record<string, string> = {
+  credential_rotated: 'Mật khẩu ứng dụng', sender_changed: 'Hộp thư gửi', sender_name_changed: 'Tên người gửi',
+  staff_mail_enabled: 'Thông báo nhân viên', customer_enabled: 'Gửi thư cho khách', reply_website: 'Nhận phản hồi tại email công ty',
   name: 'Tên', display_name: 'Tên hiển thị', title: 'Tiêu đề', slug: 'Đường dẫn',
   excerpt: 'Tóm tắt', content_html: 'Nội dung', content_type: 'Loại nội dung',
   description: 'Mô tả', status: 'Trạng thái', review_status: 'Trạng thái duyệt',

@@ -46,7 +46,7 @@ export function CustomerMail({
   if (sent)
     return (
       <span role="status" className="text-sm font-medium text-teal-800">
-        Máy chủ đã tiếp nhận thư gửi khách.
+        Đã gửi email.
       </span>
     );
   return (
@@ -81,8 +81,8 @@ export function CustomerMail({
             <iframe
               title="Nội dung thư gửi khách"
               className="h-[min(65vh,610px)] w-full"
-              sandbox="allow-same-origin"
-              srcDoc={preview?.html.replace(/href="[^"]*"/g, '')}
+              sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              srcDoc={url ? preview?.html.replace(url, url.replace('#', '?preview=1#')) : preview?.html}
             />
             {error && (
               <p role="alert" className="px-4 pt-3 text-red-700">

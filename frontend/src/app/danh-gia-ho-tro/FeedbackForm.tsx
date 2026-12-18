@@ -14,6 +14,31 @@ export function FeedbackForm() {
 }
 
 function Rating({ token }: { token: string }) {
+  const demo = token === 'demo';
+  const preview = new URLSearchParams(window.location.search).get('preview') === '1';
+  const [status, setStatus] = useState(demo ? 'active' : 'loading');
+  const endpoint =
+    (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '') +
+    '/public/service-feedback';
+  useEffect(() => {
+    if (!token || demo) return;
+    const controller = new AbortController();
+    fetch(endpoint + '/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+      signal: controller.signal,
+    })
+      .then((res) =>
+        setStatus(
+          res.ok ? 'active' : res.status === 409 ? 'received' : res.status === 404 ? 'expired' : 'error',
+        ),
+      )
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus('error');
+      });
+    return () => controller.abort();
+  }, [token, demo, endpoint]);
   const [score, setScore] = useState(0),
     [callBack, setCallBack] = useState(false),
     [done, setDone] = useState(false);
@@ -21,14 +46,15 @@ function Rating({ token }: { token: string }) {
     [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!score || busy) return;
+    if (!score || busy || preview) return;
     const form = new FormData(event.currentTarget);
     setError('');
     setBusy(true);
     try {
-      const endpoint =
-        (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '') +
-        '/public/service-feedback';
+      if (demo) {
+        setDone(true);
+        return;
+      }
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -39,15 +65,11 @@ function Rating({ token }: { token: string }) {
           comment: form.get('comment'),
         }),
       });
-      if (!response.ok)
-        throw Error(
-          response.status === 404
-            ? 'Lời mời đã được sử dụng hoặc hết hạn.'
-            : 'Chưa gửi được phản hồi. Vui lòng thử lại.',
-        );
+      if (response.status === 409) return setStatus('received');
+      if (response.status === 404) return setStatus('expired');
+      if (!response.ok) throw Error('Chưa gửi được phản hồi. Vui lòng thử lại.');
       setCallBack(score <= 3 || form.get('callback') === 'yes');
       setDone(true);
-      window.history.replaceState(null, '', window.location.pathname);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Chưa gửi được phản hồi.');
     } finally {
@@ -58,10 +80,12 @@ function Rating({ token }: { token: string }) {
     <section className="border-y border-slate-200 bg-white px-5 py-8 text-slate-900 sm:border sm:px-10 sm:shadow-sm">
       <header className="mb-6 text-center">
         <p className="mb-3 text-xs font-semibold uppercase tracking-[.14em] text-[#215982]">
-          Song Thanh / Chăm sóc khách hàng
+          Song Thanh / Chăm sóc khách hàng {demo && ' · Bản thử'}
         </p>
         <h1 className="mx-auto max-w-sm text-2xl font-semibold leading-snug tracking-tight">
-          {done ? 'Cảm ơn anh/chị đã phản hồi' : 'Anh/chị thấy lần hỗ trợ này thế nào?'}
+          {done || status === 'received'
+            ? 'Cảm ơn anh/chị đã phản hồi'
+            : 'Anh/chị thấy lần hỗ trợ này thế nào?'}
         </h1>
       </header>
       <div>
@@ -79,7 +103,7 @@ function Rating({ token }: { token: string }) {
                     strokeLinejoin="round"
                   />
                 </svg>
-                Đã ghi nhận {score}/5 sao
+                {demo ? 'Đã thử' : 'Đã ghi nhận'} {score}/5 sao
               </div>
               <span aria-hidden className="text-2xl tracking-widest text-amber-500">
                 {'★'.repeat(score)}
@@ -97,67 +121,90 @@ function Rating({ token }: { token: string }) {
           </div>
         ) : !token ? (
           <p>Vui lòng mở liên kết riêng trong lời mời đánh giá.</p>
+        ) : status !== 'active' ? (
+          <p role="status" className="text-center">
+            {status === 'received'
+              ? 'Song Thanh đã nhận đánh giá của anh/chị. Anh/chị không cần gửi lại.'
+              : status === 'expired'
+                ? 'Lời mời đã hết hạn. Vui lòng liên hệ nhân viên phụ trách.'
+                : status === 'error'
+                  ? 'Chưa thể kiểm tra lời mời. Vui lòng tải lại trang.'
+                  : 'Đang kiểm tra lời mời…'}
+          </p>
         ) : (
           <form className="grid gap-4" onSubmit={submit}>
-            <fieldset>
-              <legend className="sr-only">Mức độ hài lòng</legend>
-              <div className="mx-auto flex max-w-xs justify-between gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    className={
-                      'h-14 w-14 rounded-full text-4xl transition-colors hover:bg-amber-50 ' +
-                      (score >= n ? 'text-amber-500' : 'text-slate-400')
-                    }
-                    type="button"
-                    aria-label={n + ' sao'}
-                    aria-pressed={score === n}
-                    onClick={() => setScore(n)}
-                  >
-                    ★
-                  </button>
-                ))}
-              </div>
-              <p
-                className="mx-auto mt-2 flex min-h-6 max-w-xs justify-between text-sm text-slate-600"
-                aria-live="polite"
+            {preview && (
+              <p className="text-center font-medium text-blue-800">Xem trước · Chỉ khách hàng gửi đánh giá</p>
+            )}
+            <fieldset disabled={preview} className="grid min-w-0 gap-4">
+              {demo && (
+                <p className="text-center text-sm">Bản thử không lưu đánh giá và không yêu cầu gọi lại.</p>
+              )}
+              <fieldset>
+                <legend className="sr-only">Mức độ hài lòng</legend>
+                <div className="mx-auto flex max-w-xs justify-between gap-1">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      className={
+                        'h-14 w-14 rounded-full text-4xl transition-colors hover:bg-amber-50 ' +
+                        (score >= n ? 'text-amber-500' : 'text-slate-400')
+                      }
+                      type="button"
+                      aria-label={n + ' sao'}
+                      aria-pressed={score === n}
+                      onClick={() => setScore(n)}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+                <p
+                  className="mx-auto mt-2 flex min-h-6 max-w-xs justify-between text-sm text-slate-600"
+                  aria-live="polite"
+                >
+                  {score ? (
+                    <b className="w-full text-center text-[#19476c]">
+                      {
+                        [
+                          '',
+                          'Rất không hài lòng',
+                          'Chưa hài lòng',
+                          'Bình thường',
+                          'Hài lòng',
+                          'Rất hài lòng',
+                        ][score]
+                      }
+                    </b>
+                  ) : (
+                    <>
+                      <span>Chưa hài lòng</span>
+                      <span>Rất hài lòng</span>
+                    </>
+                  )}
+                </p>
+              </fieldset>
+              <label className="flex min-h-11 items-center gap-3 border-t border-slate-200 pt-4 text-sm">
+                <input className="h-5 w-5" type="checkbox" name="callback" value="yes" />
+                Tôi cần nhân viên liên hệ lại
+              </label>
+              <label className="grid gap-2 text-sm font-medium">
+                Ý kiến thêm
+                <textarea
+                  className="rounded border border-slate-300 p-3"
+                  name="comment"
+                  rows={3}
+                  maxLength={1000}
+                />
+              </label>
+              {error && <p role="alert">{error}</p>}
+              <button
+                disabled={!score || busy}
+                className="rounded-md bg-[#0e507f] px-5 py-3 font-semibold text-white disabled:opacity-65"
               >
-                {score ? (
-                  <b className="w-full text-center text-[#19476c]">
-                    {
-                      ['', 'Rất không hài lòng', 'Chưa hài lòng', 'Bình thường', 'Hài lòng', 'Rất hài lòng'][
-                        score
-                      ]
-                    }
-                  </b>
-                ) : (
-                  <>
-                    <span>Chưa hài lòng</span>
-                    <span>Rất hài lòng</span>
-                  </>
-                )}
-              </p>
+                {busy ? 'Đang gửi…' : demo ? 'Thử gửi đánh giá' : 'Gửi đánh giá'}
+              </button>
             </fieldset>
-            <label className="flex min-h-11 items-center gap-3 border-t border-slate-200 pt-4 text-sm">
-              <input className="h-5 w-5" type="checkbox" name="callback" value="yes" />
-              Tôi cần nhân viên liên hệ lại
-            </label>
-            <label className="grid gap-2 text-sm font-medium">
-              Ý kiến thêm
-              <textarea
-                className="rounded border border-slate-300 p-3"
-                name="comment"
-                rows={3}
-                maxLength={1000}
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <button
-              disabled={!score || busy}
-              className="rounded-md bg-[#0e507f] px-5 py-3 font-semibold text-white disabled:opacity-65"
-            >
-              {busy ? 'Đang gửi…' : 'Gửi đánh giá'}
-            </button>
           </form>
         )}
       </div>

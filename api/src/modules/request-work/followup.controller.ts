@@ -15,6 +15,7 @@ import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as Actor } from '../../common/auth/auth.types';
 import { CareReportService } from './careReport.service';
+import { sampleQuote } from '../operations/mailTemplates';
 import { FollowupService } from './followup.service';
 import type { RequestSource } from './requestWorkPolicy';
 
@@ -138,7 +139,13 @@ export class FeedbackController {
   constructor(private readonly service: FollowupService) {}
   @Post('quote')
   quote(@Body() input: Record<string, unknown>) {
+    if (typeof input?.token === 'string' && /^demo-\d{13}$/.test(input.token))
+      return sampleQuote(Number(input.token.slice(5)));
     return this.service.sharedQuote(input?.token);
+  }
+  @Post('status')
+  status(@Body() input: Record<string, unknown>) {
+    return this.service.ratingStatus(input?.token);
   }
   @Post('respond')
   respond(@Body() input: Record<string, unknown>) {

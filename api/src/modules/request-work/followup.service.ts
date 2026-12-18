@@ -8,11 +8,12 @@ import {
   currentPolicy,
   rateFor,
 } from './salesPolicy';
+import { previewHtml } from '../operations/mailBrand';
 import { deliver, readMail, problem, validAddress, publicSite } from '../operations/mailSettings';
 import { linkLetter, returnLetter } from '../operations/mailTemplates';
 import { ledger, handleReturn, openReturn } from './salesReturn';
 import { Injectable } from '@nestjs/common';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 const sharp: typeof import('sharp').default = require('sharp');
 import { KnexService } from '../../db/knex.service';
 import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
@@ -29,7 +30,41 @@ const conflict = () =>
 const validCustomerId = (id: unknown): id is string =>
   typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
 // Keep the original 64-character invitations valid until their normal expiry.
-const issueLinkToken = () => randomBytes(16).toString('base64url');
+// Regenerate the same bearer link for the same invitation without storing it in clear text.
+function invitation(kind: 'quote' | 'rating', id: string, expires: Date, revision?: string) {
+  const key = Buffer.from(process.env.OPERATIONS_MAIL_KEY || '', 'base64');
+  if (key.length !== 32) return randomBytes(16).toString('base64url');
+  return createHmac('sha256', key)
+    .update(JSON.stringify(['songthanh:invite:v1', kind, id, expires.getTime(), revision]))
+    .digest('base64url')
+    .slice(0, 22);
+}
+const alreadyReceived = () =>
+  requestError('ALREADY_RECEIVED', 'Song Thanh đã nhận phản hồi của anh/chị.', 409);
+function customerQuote(entry: {
+  id: string;
+  details: {
+    lines: { product_name?: string; rate?: number }[];
+    total: number;
+    net?: number;
+    taxes?: Record<string, number>;
+  };
+}) {
+  const { lines, total, net, taxes } = entry.details;
+  const priced = pricedLines(lines);
+  if (priced.total !== Number(total)) throw unavailable();
+  return {
+    number: entry.id,
+    total: priced.total,
+    net,
+    taxes,
+    lines: priced.lines.map((line, i) => {
+      const { product_name, rate } = lines[i];
+      const name = product_name && product_name !== line.name ? product_name + ' · ' + line.name : line.name;
+      return { ...line, name, rate };
+    }),
+  };
+}
 const isLinkToken = (value: unknown): value is string =>
   typeof value === 'string' && /^(?:[A-Za-z0-9_-]{22}|[a-f0-9]{64})$/.test(value);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -71,7 +106,7 @@ export class FollowupService {
     const manager = actor.roles.includes('super_admin');
     const query = trx(source + '_request')
       .where({ id })
-      .select('id', 'assigned_to', 'deleted_at', 'status', 'email');
+      .select('id', 'assigned_to', 'deleted_at', 'status', 'email', 'full_name');
     const parent = await (write ? query.forUpdate() : query.forShare()).first();
     if (!parent || (!manager && parent.assigned_to !== actor.logic_user_id)) throw unavailable();
     if (write && (parent.deleted_at || ['spam', 'invalid'].includes(parent.status))) throw conflict();
@@ -180,6 +215,7 @@ export class FollowupService {
           : null;
       return {
         customerMail: validAddress(parent.email) && (await readMail(trx)).customer_enabled,
+        publicSite: publicSite(),
         ledger: await ledger(trx, row, manager),
         taxes: !row?.order_ref ? await activeTaxes(trx) : [],
         actor_id: actor.id,
@@ -453,6 +489,16 @@ export class FollowupService {
         const update: Record<string, unknown> = { version: row.version + 1 };
         const details: Record<string, unknown> = {};
         let token: string | undefined;
+        const share = (value: string) => ({ token: value, site: publicSite() });
+        const reuse = (candidate: string, saved: string) => {
+          if (hash(candidate) === saved) return share(candidate);
+          if (input.replaceLink !== true)
+            throw requestError(
+              'LEGACY_LINK',
+              'Không thể mở lại liên kết cũ. Tạo liên kết mới sẽ vô hiệu hóa liên kết đã gửi.',
+              409,
+            );
+        };
         let image: Buffer | undefined;
         const allow = (...stages: string[]) => {
           if (!stages.includes(row.stage)) throw conflict();
@@ -554,15 +600,22 @@ export class FollowupService {
               .first();
             await checkTaxes(trx, latest.details.lines);
             if (parent.assigned_to == null) invalid('Phân công trước khi gửi báo giá.');
-            token = issueLinkToken();
-            update.share_hash = hash(token);
+            if (row.share_hash && row.share_until > new Date()) {
+              const current = reuse(invitation('quote', row.id, row.share_until, latest.id), row.share_hash);
+              if (current) return current;
+            }
             const expiry = await trx('sales_tax')
               .whereIn(
                 'id',
                 latest.details.lines.map((l: { tax_id: number }) => l.tax_id),
               )
               .first(trx.raw("min((ends+1)::timestamp at time zone 'Asia/Ho_Chi_Minh') as until"));
-            update.share_until = new Date(Math.min(Date.now() + 7 * 86400000, +expiry.until - 1));
+            const until = new Date(
+              Math.min(Date.now() + 7 * 86400000, expiry.until ? +expiry.until - 1 : Infinity),
+            );
+            token = invitation('quote', row.id, until, latest.id);
+            update.share_hash = hash(token);
+            update.share_until = until;
             break;
           }
           case 'payout': {
@@ -600,9 +653,16 @@ export class FollowupService {
               source === 'quote'
                 ? await trx('quote_item as q')
                     .join('product_variant as v', 'v.id', 'q.product_variant_id')
+                    .leftJoin('product_group as g', 'g.id', 'v.product_group_id')
                     .where('q.quote_request_id', id)
                     .whereNull('q.deleted_at')
-                    .select('v.id', 'v.product_group_id', 'v.model_code', 'q.public_price_amount_at_request')
+                    .select(
+                      'v.id',
+                      'v.product_group_id',
+                      'v.model_code',
+                      'g.name as product_name',
+                      'q.public_price_amount_at_request',
+                    )
                 : [];
             const catalog = await trx('product_variant as v')
               .join('product_group as g', 'g.id', 'v.product_group_id')
@@ -621,6 +681,7 @@ export class FollowupService {
                 'v.id',
                 'v.product_group_id',
                 'v.model_code',
+                'g.name as product_name',
                 'v.public_price_mode',
                 'v.public_price_amount',
               );
@@ -663,6 +724,7 @@ export class FollowupService {
                   : undefined;
               return {
                 ...line,
+                product_name: original?.product_name ?? product?.product_name,
                 tax_id: tax.id,
                 rate: tax.rate,
                 group,
@@ -792,9 +854,14 @@ export class FollowupService {
           case 'invite': {
             allow('won', 'resolved', 'aftercare');
             if (row.rated_at) throw conflict();
-            token = issueLinkToken();
+            if (row.token_hash && row.expires_at > new Date()) {
+              const current = reuse(invitation('rating', row.id, row.expires_at), row.token_hash);
+              if (current) return current;
+            }
+            const expires = new Date(Date.now() + 7 * 86400000);
+            token = invitation('rating', row.id, expires);
             update.token_hash = hash(token);
-            update.expires_at = new Date(Date.now() + 7 * 86400000);
+            update.expires_at = expires;
             break;
           }
           case 'close_callback': {
@@ -894,7 +961,7 @@ export class FollowupService {
             .where({ event_id: reminder })
             .update({ available_at: update.appointment });
         }
-        return token ? { token } : { version: row.version + 1 };
+        return token ? share(token) : { version: row.version + 1 };
       })
       .catch((error) => {
         if (error.code === '23505')
@@ -942,16 +1009,43 @@ export class FollowupService {
           .first(
             'r.id',
             'r.gross',
+            'r.kind',
+            'r.replacement_id',
             'next.order_ref as ref',
             trx.raw('(next.amount + next.tax_amount) as total'),
           );
         if (!claim) throw unavailable();
+        const products: [string, string][] = [];
+        const parts = await trx('sales_return_item as p')
+          .join('sales_order_item as i', 'i.id', 'p.item_id')
+          .where('p.return_id', claim.id)
+          .orderBy('i.id')
+          .select('i.name', 'p.accepted', 'p.received');
+        for (const part of parts) {
+          if (part.accepted)
+            products.push([
+              claim.kind === 'exchange' ? 'Đổi cùng loại' : 'Hàng trả',
+              part.accepted + ' × ' + part.name,
+            ]);
+          if (part.received > part.accepted)
+            products.push(['Giao lại hàng ban đầu', part.received - part.accepted + ' × ' + part.name]);
+        }
+        if (claim.replacement_id) {
+          const items = await trx('sales_order_item')
+            .where('followup_id', claim.replacement_id)
+            .orderBy('id')
+            .select('name', 'quantity');
+          for (const item of items) products.push(['Hàng thay thế', item.quantity + ' × ' + item.name]);
+        }
         key = 'return-' + claim.id;
         letter = returnLetter(
           row.order_ref,
           claim.id,
           Number(claim.gross),
           claim.ref ? { ref: claim.ref, total: Number(claim.total) } : undefined,
+          parent.full_name,
+          false,
+          products,
         );
       } else if ((kind === 'quote' || kind === 'rating') && isLinkToken(input.token)) {
         const quote = kind === 'quote';
@@ -967,22 +1061,22 @@ export class FollowupService {
           throw conflict();
         const site = publicSite();
         if (!site) problem('Cần cấu hình địa chỉ website HTTPS công khai để khách mở được liên kết.');
-        let total: number | undefined;
+        let snapshot: ReturnType<typeof customerQuote> | undefined;
         if (quote) {
           const latest = await trx('request_followup_entry')
             .where({ followup_id: row.id, action: 'quote' })
             .orderBy('id', 'desc')
-            .first('details');
+            .first('id', 'details');
           if (!latest) throw unavailable();
           if (latest.details.taxes) await checkTaxes(trx, latest.details.lines);
-          total = Number(latest.details.total);
+          snapshot = customerQuote(latest);
         }
         key = kind + '-' + hash(input.token);
         letter = linkLetter(
-          kind,
           new URL(quote ? '/bg#' + input.token : '/dg#' + input.token, site).href,
           new Date(expires),
-          total,
+          parent.full_name,
+          snapshot,
         );
       } else throw unavailable();
       const digest = hash(JSON.stringify([config.version, parent.email, letter.html]));
@@ -991,7 +1085,7 @@ export class FollowupService {
         return {
           recipient: parent.email,
           subject: letter.subject,
-          html: letter.html,
+          html: await previewHtml(letter.html),
           digest,
           sentAt: previous?.sent_at,
         };
@@ -1019,11 +1113,11 @@ export class FollowupService {
       if (!parent) throw unavailable();
       const row = await trx('request_followup')
         .where(where)
-        .whereNull('response')
         .where('share_until', '>', trx.raw('clock_timestamp()'))
         .forUpdate()
         .first();
       if (!row) throw unavailable();
+      if (row.response) throw alreadyReceived();
       {
         const entry = await trx('request_followup_entry')
           .where({ followup_id: row.id, action: 'quote' })
@@ -1033,14 +1127,7 @@ export class FollowupService {
         if (entry.details.taxes) await checkTaxes(trx, entry.details.lines);
         if (!input)
           return {
-            total: entry.details.total,
-            net: entry.details.net,
-            taxes: entry.details.taxes,
-            lines: pricedLines(entry.details.lines).lines.map((l, i) => ({
-              ...l,
-              rate: entry.details.lines[i].rate,
-            })),
-            number: entry.id,
+            ...customerQuote(entry),
             issued: entry.created_at,
             expires: row.share_until,
           };
@@ -1056,8 +1143,6 @@ export class FollowupService {
         .update({
           response,
           response_note: note,
-          share_hash: null,
-          share_until: null,
           version: row.version + 1,
         });
       await trx('request_followup_entry').insert({
@@ -1070,6 +1155,18 @@ export class FollowupService {
     });
   }
 
+  async ratingStatus(token: unknown) {
+    if (!isLinkToken(token)) throw unavailable();
+    const row = await this.connection
+      .db('request_followup')
+      .where({ token_hash: hash(token) })
+      .where('expires_at', '>', this.connection.db.fn.now())
+      .first('rated_at');
+    if (!row) throw unavailable();
+    if (row.rated_at) throw alreadyReceived();
+    return { active: true };
+  }
+
   async rate(token: unknown, input: Record<string, unknown>) {
     if (!isLinkToken(token)) throw unavailable();
     const score = integer(input.score, 1, 5);
@@ -1078,7 +1175,6 @@ export class FollowupService {
     await this.connection.db.transaction(async (trx) => {
       const row = await trx('request_followup')
         .where({ token_hash: hash(token) })
-        .whereNull('rated_at')
         .where('expires_at', '>', trx.fn.now())
         .first();
       if (!row) throw unavailable();
@@ -1090,6 +1186,13 @@ export class FollowupService {
         .forUpdate()
         .first();
       if (!parent) throw unavailable();
+      const current = await trx('request_followup')
+        .where({ id: row.id, token_hash: hash(token) })
+        .where('expires_at', '>', trx.raw('clock_timestamp()'))
+        .forUpdate()
+        .first('stage', 'rated_at');
+      if (!current) throw unavailable();
+      if (current.rated_at) throw alreadyReceived();
       const needsCare = score <= 3 || input.callback;
       const count = await trx('request_followup')
         .where({ id: row.id, token_hash: hash(token) })
@@ -1097,11 +1200,10 @@ export class FollowupService {
         .where('expires_at', '>', trx.fn.now())
         .update({
           rated_at: trx.fn.now(),
-          token_hash: null,
           score,
           callback: input.callback,
           feedback: comment,
-          stage: needsCare ? 'callback' : row.stage,
+          stage: needsCare ? 'callback' : current.stage,
           version: trx.raw('version+1'),
         });
       if (!count) throw unavailable();
