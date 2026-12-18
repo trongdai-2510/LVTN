@@ -1,3 +1,4 @@
+import { CustomerMail } from './CustomerMail';
 import { useState, type FormEvent } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { money } from './SalesSettings';
@@ -69,6 +70,7 @@ const kinds: Record<string, string> = {
 };
 export function ReturnPanel({
   book,
+  customerMail,
   path,
   version,
   manager,
@@ -80,6 +82,7 @@ export function ReturnPanel({
   openProof,
 }: {
   book: Ledger;
+  customerMail: boolean;
   path: string;
   version: number;
   manager: boolean;
@@ -255,6 +258,9 @@ export function ReturnPanel({
                 </button>
               ))}
           </div>
+          {customerMail && c.status === 'closed' && (
+            <CustomerMail path={path} returnId={c.id} disabled={disabled} />
+          )}
           {paid &&
             c.approved_at &&
             Date.parse(c.approved_at) > Date.parse(paid) &&

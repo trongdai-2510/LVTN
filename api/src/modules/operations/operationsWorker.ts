@@ -1,5 +1,5 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { mailEnabled } from './operationsMail';
+import { readMail } from './mailSettings';
 import { randomUUID } from 'node:crypto';
 import { KnexService } from '../../db/knex.service';
 import { lockEffectiveActors } from '../../common/permissions/effective-access';
@@ -101,6 +101,7 @@ export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
           const sla=await trx('operations_sla_rule').where({id:event.payload.sla_rule_id,enabled:true,version:event.payload.sla_rule_version}).forShare().first('id');
           slaValid=!!sla;
         }
+        const useEmail = source && slaValid && ['contact','quote'].includes(source.module) && (await readMail(trx,true)).enabled;
         if (source && slaValid) for (const rule of currentRules) {
           if (usesManagers(rule)) rule.recipient_ids = managerIds;
           const recipients: string[] = [];
@@ -114,7 +115,7 @@ export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
           const priority=['sla_reminder','sla_escalated'].includes(event.type)&&['info','action_required','critical'].includes(event.payload.priority)?event.payload.priority:rule.priority;
           const inserted = await trx('operations_notification').insert({id:randomUUID(),event_id:event.id,rule_id:rule.id,source_module:source.module,source_record_id:source.id,type:event.type,strategy:rule.strategy,recipient_ids:JSON.stringify(rule.recipient_ids),priority,mandatory:isMandatoryAccountRule(rule)}).onConflict(['event_id','rule_id']).ignore().returning('id');
           const notification = inserted[0] ?? await trx('operations_notification').where({event_id:event.id,rule_id:rule.id}).first('id');
-          await trx('operations_notification_recipient').insert(recipients.map(id=>({notification_id:notification.id,admin_user_id:id,...(mailEnabled() && ['contact','quote'].includes(source.module)?{email_due:trx.fn.now()}:{})}))).onConflict(['notification_id','admin_user_id']).ignore();
+          await trx('operations_notification_recipient').insert(recipients.map(id=>({notification_id:notification.id,admin_user_id:id,...(useEmail?{email_due:trx.fn.now()}:{})}))).onConflict(['notification_id','admin_user_id']).ignore();
         }
         const committed = await trx('event_outbox').where({event_id:job.event_id,state:'processing',lease_token:job.lease_token}).where('lease_until','>',trx.raw('clock_timestamp()')).update({state:'completed',completed_at:trx.fn.now(),lease_token:null,lease_until:null,error_code:null});
         if (!committed) throw new LeaseLost();

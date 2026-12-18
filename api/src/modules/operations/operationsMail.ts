@@ -1,7 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { createTransport } from 'nodemailer';
-import { isEmail } from 'class-validator';
-import { COMPANY_INFO_TABLE } from '../website-settings/website-settings.types';
+import { readMail, deliver } from './mailSettings';
+import { staffLetter } from './mailTemplates';
 import { KnexService } from '../../db/knex.service';
 import { lockEffectiveActors } from '../../common/permissions/effective-access';
 import { scopedNotifications } from './operationsInbox';
@@ -42,9 +41,7 @@ export function requestMailContent(
   const topic = isQuote ? 'Báo giá' : 'Liên hệ';
   const summary =
     returns[notification.action ?? ''] ?? subjects[notification.type] ?? 'Công việc cần theo dõi';
-  const subject = 'Song Thanh · ' + topic + ' · ' + summary;
-  let text =
-    summary + '. Vui lòng đăng nhập trang quản trị Song Thanh và mở chuông thông báo để xem chi tiết.';
+  let link: string | undefined;
   if (adminUrl) {
     try {
       const url = new URL(adminUrl);
@@ -60,45 +57,13 @@ export function requestMailContent(
           url.pathname.replace(/\/$/, '') +
           (isQuote ? '/quotes/' : '/contacts/') +
           encodeURIComponent(notification.source_record_id);
-        text = summary + '. Đăng nhập Song Thanh để mở hồ sơ được giao.\n\n' + url.href;
+        link = url.href;
       }
     } catch {
       /* Keep the inbox instructions if the optional URL is malformed. */
     }
   }
-  return { subject, text };
-}
-
-export function operationsTransport() {
-  if (
-    !process.env.SMTP_HOST ||
-    !process.env.SMTP_FROM ||
-    (process.env.SMTP_USER && !process.env.SMTP_PASSWORD)
-  )
-    throw new Error('Chưa đủ cấu hình SMTP.');
-  const secure = process.env.SMTP_SECURE === 'true';
-  return createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || (secure ? 465 : 587)),
-    secure,
-    requireTLS: !secure,
-    connectionTimeout: 8000,
-    socketTimeout: 10000,
-    disableFileAccess: true,
-    disableUrlAccess: true,
-    auth: process.env.SMTP_USER
-      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-      : undefined,
-  });
-}
-
-export function mailEnabled() {
-  return Boolean(
-    process.env.SMTP_HOST &&
-    process.env.SMTP_FROM &&
-    (!process.env.SMTP_USER || process.env.SMTP_PASSWORD) &&
-    process.env.OPERATIONS_EMAIL_ENABLED === 'true',
-  );
+  return staffLetter(topic, summary, link);
 }
 
 @Injectable()
@@ -107,12 +72,12 @@ export class OperationsMail implements OnModuleInit, OnModuleDestroy {
   private sending?: Promise<void>;
   constructor(private readonly connection: KnexService) {}
   onModuleInit() {
-    if (!mailEnabled()) return;
-    const transport = operationsTransport();
     this.timer = setInterval(() => {
       if (this.sending) return;
       this.sending = this.connection.db
         .transaction(async (trx) => {
+          const config = await readMail(trx, true);
+          if (!config.enabled) return;
           const job = await trx('operations_notification_recipient')
             .where('email_due', '<=', trx.fn.now())
             .orderBy('email_due')
@@ -141,21 +106,14 @@ export class OperationsMail implements OnModuleInit, OnModuleDestroy {
             await trx('operations_notification_recipient').where(key).update({ email_due: null });
             return;
           }
-          const company =
-            process.env.OPERATIONS_REPLY_TO_WEBSITE === 'true'
-              ? await trx(COMPANY_INFO_TABLE)
-                  .whereNull('deleted_at')
-                  .orderBy('created_at', 'asc')
-                  .first('email')
-              : null;
           try {
-            await transport.sendMail({
-              replyTo: company?.email && isEmail(company.email) ? company.email : undefined,
-              from: process.env.SMTP_FROM,
-              to: user.email,
-              messageId: '<' + job.notification_id + '.' + user.id + '@notifications.songthanh>',
-              ...requestMailContent(permitted, process.env.OPERATIONS_ADMIN_URL),
-            });
+            await deliver(
+              trx,
+              config,
+              user.email,
+              requestMailContent(permitted, process.env.OPERATIONS_ADMIN_URL),
+              '<' + job.notification_id + '.' + user.id + '@notifications.songthanh>',
+            );
           } catch {
             const attempts = job.email_attempts + 1;
             await trx('operations_notification_recipient')

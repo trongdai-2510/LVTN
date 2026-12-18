@@ -8,6 +8,8 @@ import {
   currentPolicy,
   rateFor,
 } from './salesPolicy';
+import { deliver, readMail, problem, validAddress, publicSite } from '../operations/mailSettings';
+import { linkLetter, returnLetter } from '../operations/mailTemplates';
 import { ledger, handleReturn, openReturn } from './salesReturn';
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
@@ -69,7 +71,7 @@ export class FollowupService {
     const manager = actor.roles.includes('super_admin');
     const query = trx(source + '_request')
       .where({ id })
-      .select('id', 'assigned_to', 'deleted_at', 'status');
+      .select('id', 'assigned_to', 'deleted_at', 'status', 'email');
     const parent = await (write ? query.forUpdate() : query.forShare()).first();
     if (!parent || (!manager && parent.assigned_to !== actor.logic_user_id)) throw unavailable();
     if (write && (parent.deleted_at || ['spam', 'invalid'].includes(parent.status))) throw conflict();
@@ -177,6 +179,7 @@ export class FollowupService {
               .first('id', 'details')
           : null;
       return {
+        customerMail: validAddress(parent.email) && (await readMail(trx)).customer_enabled,
         ledger: await ledger(trx, row, manager),
         taxes: !row?.order_ref ? await activeTaxes(trx) : [],
         actor_id: actor.id,
@@ -906,6 +909,98 @@ export class FollowupService {
           );
         throw error;
       });
+  }
+
+  async customerMail(
+    source: RequestSource,
+    id: string,
+    user: string,
+    input: Record<string, unknown>,
+    send: boolean,
+  ) {
+    return this.connection.db.transaction(async (trx) => {
+      const { parent } = await this.access(trx, source, id, user, true);
+      const config = await readMail(trx, true);
+      if (!config.customer_enabled) problem('Super Admin chưa bật email gửi khách.', 403);
+      if (!validAddress(parent.email)) problem('Phiếu chưa có địa chỉ email hợp lệ.');
+      const row = await trx('request_followup')
+        .where({ [source + '_id']: id })
+        .forUpdate()
+        .first();
+      if (!row) throw unavailable();
+      const kind = input?.kind;
+      let letter: ReturnType<typeof linkLetter>;
+      let key: string;
+      if (kind === 'return') {
+        const claim = await trx('sales_return as r')
+          .leftJoin('request_followup as next', 'next.id', 'r.replacement_id')
+          .where({
+            'r.followup_id': row.id,
+            'r.status': 'closed',
+            'r.id': integer(input.returnId, 1, 2147483647),
+          })
+          .first(
+            'r.id',
+            'r.gross',
+            'next.order_ref as ref',
+            trx.raw('(next.amount + next.tax_amount) as total'),
+          );
+        if (!claim) throw unavailable();
+        key = 'return-' + claim.id;
+        letter = returnLetter(
+          row.order_ref,
+          claim.id,
+          Number(claim.gross),
+          claim.ref ? { ref: claim.ref, total: Number(claim.total) } : undefined,
+        );
+      } else if ((kind === 'quote' || kind === 'rating') && isLinkToken(input.token)) {
+        const quote = kind === 'quote';
+        const expires = quote ? row.share_until : row.expires_at;
+        if (
+          !expires ||
+          +new Date(expires) <= Date.now() ||
+          hash(input.token) !== (quote ? row.share_hash : row.token_hash) ||
+          (quote
+            ? row.stage !== 'quoted' || row.price_review || row.response || !parent.assigned_to
+            : row.rated_at)
+        )
+          throw conflict();
+        const site = publicSite();
+        if (!site) problem('Cần cấu hình địa chỉ website HTTPS công khai để khách mở được liên kết.');
+        let total: number | undefined;
+        if (quote) {
+          const latest = await trx('request_followup_entry')
+            .where({ followup_id: row.id, action: 'quote' })
+            .orderBy('id', 'desc')
+            .first('details');
+          if (!latest) throw unavailable();
+          if (latest.details.taxes) await checkTaxes(trx, latest.details.lines);
+          total = Number(latest.details.total);
+        }
+        key = kind + '-' + hash(input.token);
+        letter = linkLetter(
+          kind,
+          new URL(quote ? '/bg#' + input.token : '/dg#' + input.token, site).href,
+          new Date(expires),
+          total,
+        );
+      } else throw unavailable();
+      const digest = hash(JSON.stringify([config.version, parent.email, letter.html]));
+      const previous = await trx('customer_mail_delivery').where({ delivery_key: key }).first('sent_at');
+      if (!send)
+        return {
+          recipient: parent.email,
+          subject: letter.subject,
+          html: letter.html,
+          digest,
+          sentAt: previous?.sent_at,
+        };
+      if (digest !== input.digest) throw conflict();
+      if (previous) problem('Thư này đã được gửi.', 409);
+      await trx('customer_mail_delivery').insert({ delivery_key: key, sent_by: user });
+      await deliver(trx, config, parent.email, letter, '<' + key + '@customer.songthanh>');
+      return { sent: true };
+    });
   }
 
   async sharedQuote(token: unknown, input?: Record<string, unknown>) {

@@ -46,8 +46,9 @@ import { extractItems, extractRecord } from '@/features/shared/extract';
 import { PERMISSIONS } from '@/lib/permissions';
 import { authStore } from '@/features/auth/auth.store';
 import type { AuthState } from '@/features/auth/auth.types';
+import { MailSettingsPanel } from './MailSettingsPanel';
 
-type Tab = 'company' | 'social' | 'map';
+type Tab = 'company' | 'social' | 'map' | 'mail';
 type SocialLink = {
   id: string;
   platform: string;
@@ -78,6 +79,7 @@ const SOCIAL_PLATFORMS: { value: string; label: string; icon: BrandIcon }[] = [
 const TABS: { id: Tab; label: string; icon: BrandIcon }[] = [
   { id: 'company', label: 'Thông tin công ty', icon: Building2 as BrandIcon },
   { id: 'social', label: 'Mạng xã hội', icon: Share2 as BrandIcon },
+  { id: 'mail', label: 'Email', icon: Mail as BrandIcon },
   { id: 'map', label: 'Giờ làm & Bản đồ', icon: MapPin as BrandIcon },
 ];
 
@@ -172,6 +174,10 @@ export function WebsiteSettingsPage() {
   const [deletingLink, setDeletingLink] = useState(false);
   const [togglingLinkId, setTogglingLinkId] = useState<string | null>(null);
 
+  const isSuper = authState.roles.includes('super_admin');
+  useEffect(() => {
+    if (isSuper && new URLSearchParams(window.location.search).get('tab') === 'mail') setTab('mail');
+  }, [isSuper]);
   const canUpdate = authState.permissions.includes(PERMISSIONS.websiteSettingsUpdate);
   const canCreateLink = authState.permissions.includes(PERMISSIONS.websiteSettingsSocialLinkCreate);
   const canUpdateLink = authState.permissions.includes(PERMISSIONS.websiteSettingsSocialLinkUpdate);
@@ -448,13 +454,10 @@ export function WebsiteSettingsPage() {
     <section className="admin-page">
       <div>
         <h1 className="text-2xl font-semibold leading-8 tracking-tight text-text">Cài đặt website</h1>
-        <p className="mt-1 text-sm text-[#444653]">
-          Thông tin công ty, mạng xã hội và thông tin liên hệ.
-        </p>
       </div>
 
-      <div className="flex gap-1 border-b border-border">
-        {TABS.map((t) => {
+      <div className="flex flex-wrap gap-1 border-b border-border">
+        {TABS.filter((t) => t.id !== 'mail' || isSuper).map((t) => {
           const Icon = t.icon;
           return (
             <button
@@ -474,6 +477,7 @@ export function WebsiteSettingsPage() {
         })}
       </div>
 
+      {tab === 'mail' ? isSuper && <MailSettingsPanel /> : (
       <form onSubmit={handleSave}>
         {tab === 'company' && (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -846,6 +850,7 @@ export function WebsiteSettingsPage() {
           </div>
         )}
       </form>
+      )}
 
       <ConfirmDialog
         open={deleteLinkId !== null}

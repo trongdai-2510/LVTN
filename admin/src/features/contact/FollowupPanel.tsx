@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CustomerMail } from './CustomerMail';
 import { ReturnPanel, returnLabels, type Ledger } from './ReturnPanel';
 import type { Tax } from './SalesSettings';
 import { PriceInput } from '@/components/form/PriceInput';
@@ -129,6 +130,7 @@ type State = {
   stage: string;
   version: number;
   manager: boolean;
+  customerMail: boolean;
   assigned: boolean;
   entries: Entry[];
   amount?: string;
@@ -705,6 +707,7 @@ export function FollowupPanel({
             </dl>
             {data.ledger && data.commission != null && (data.ledger.cases.length > 0 || !data.manager) && (
               <ReturnPanel
+                customerMail={data.customerMail}
                 key={data.version}
                 path={path}
                 version={data.version}
@@ -1154,6 +1157,9 @@ export function FollowupPanel({
                 >
                   Sao chép liên kết
                 </button>
+                {data.customerMail && !archived && (
+                  <CustomerMail key={url} path={path} url={url} disabled={busy || writeGate.busy} />
+                )}
               </div>
             )}
             {data.entries.length > 0 && (

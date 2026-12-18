@@ -119,11 +119,15 @@ PostgreSQL chỉ nhận một lần duyệt và một lần chi cho mỗi đơn.
 
 ## Cấu hình
 
-API cần chạy các migration đến `202612180001_sales_ledger.js`. Admin dùng `NEXT_PUBLIC_PUBLIC_SITE_URL` trỏ đến website khách có thể truy cập. Địa chỉ localhost chỉ hoạt động trên máy chạy ứng dụng. Người có liên kết có thể thay mặt khách phản hồi, vì vậy chỉ gửi riêng cho người nhận.
+API cần chạy các migration đến `202612180002_mail_settings.js`. Admin dùng `NEXT_PUBLIC_PUBLIC_SITE_URL` trỏ đến website khách có thể truy cập. Địa chỉ localhost chỉ hoạt động trên máy chạy ứng dụng. Người có liên kết có thể thay mặt khách phản hồi, vì vậy chỉ gửi riêng cho người nhận.
 
-Email nội bộ dùng `OPERATIONS_EMAIL_ENABLED=true`, `OPERATIONS_ADMIN_URL` gồm đường dẫn /admin và các biến SMTP trong `api/.env.example`. Chỉ bật sau khi cấu hình máy chủ thư. Mỗi lần gửi đều kiểm tra quyền hiện tại của người nhận. Email dẫn về hồ sơ cần đăng nhập, không kèm ảnh, mã phiếu chi hoặc liên kết phản hồi của khách.
+### Hộp thư gửi
 
-- `SMTP_USER` là tài khoản gửi được máy chủ thư xác thực. Dùng địa chỉ gửi hợp lệ của tài khoản đó trong `SMTP_FROM`. Lưu mật khẩu ứng dụng trong môi trường riêng của API. Khi thay hộp thư gửi, thay cả thông tin xác thực và khởi động lại API.
-- `OPERATIONS_REPLY_TO_WEBSITE=true` lấy địa chỉ nhận phản hồi từ email đang lưu trong cấu hình website ở mỗi lần gửi. Chỉ bật nếu hộp thư này được phép nhận phản hồi nội bộ. Khi tắt hoặc địa chỉ trống, thư dùng địa chỉ gửi làm nơi trả lời. Thay đổi này không ảnh hưởng đến các thư đã gửi.
-- Email người nhận thông báo lấy ngay trước lúc gửi từ tài khoản được phân quyền. Đổi email liên hệ công ty không làm thay đổi người nhận thông báo.
-- Từ thư mục `api`, chạy `npm run mail:check` để kiểm tra kết nối mà không gửi thư. Muốn gửi một thư thử, chạy `npm run mail:check -- nguoinhan@example.com` với địa chỉ đã được cho phép. Thao tác này độc lập với công tắc gửi tự động.
+1. Khi triển khai, cấu hình máy chủ trong API qua `SMTP_HOST`, `SMTP_PORT` và `SMTP_SECURE`. Gmail dùng `smtp.gmail.com`, cổng 587, `SMTP_SECURE=false` với STARTTLS bắt buộc. Tạo `OPERATIONS_MAIL_KEY` một lần bằng `node -p "require('node:crypto').randomBytes(32).toString('base64')"`. Cất khóa ngoài Git và sao lưu riêng. Đổi khóa, máy chủ hoặc cổng thì cần nhập lại mật khẩu ứng dụng.
+2. Đặt `OPERATIONS_ADMIN_URL` gồm cả `/admin`. Đặt `OPERATIONS_PUBLIC_URL` trùng tên miền HTTPS của `NEXT_PUBLIC_PUBLIC_SITE_URL`, không kèm đường dẫn. Thiếu địa chỉ công khai thì hệ thống chặn email có liên kết báo giá hoặc đánh giá. Có thể xem thư mẫu và gửi xác nhận đổi trả.
+3. Super Admin mở **Cấu hình website → Email**, nhập tên, email và mật khẩu ứng dụng. **Kiểm tra kết nối** không gửi thư. **Lưu cài đặt** có hiệu lực ngay. Đổi địa chỉ phải nhập mật khẩu mới. Giữ nguyên địa chỉ thì để trống mật khẩu để giữ thông tin đã lưu. Địa chỉ nhận phản hồi có thể theo email công ty trên website hoặc theo tài khoản gửi.
+4. Chọn mẫu rồi bấm **Gửi mẫu về hộp thư gửi**. Thư thử chỉ gửi về tài khoản vừa lưu, dùng dữ liệu minh họa và không có liên kết hoạt động. Mỗi lần thử cách nhau ít nhất 30 giây.
+5. **Thông báo nhân viên** tự gửi cho người còn quyền với liên hệ hoặc báo giá. Tắt và lưu để hủy các thư đang chờ. Chuông trong Admin vẫn hoạt động.
+6. **Email cho khách** cho phép quản lý hoặc nhân viên phụ trách gửi từ phiếu có email. Sau khi tạo liên kết báo giá, mời đánh giá hoặc hoàn tất phiếu đổi trả, chọn **Xem và gửi email**, kiểm tra người nhận và nội dung rồi **Xác nhận gửi**. Mỗi liên kết hoặc phiếu đổi trả chỉ gửi một lần. Thư không kèm thông tin hoa hồng, chứng từ nội bộ hay liên kết quản trị.
+
+Trước lần lưu đầu tiên, API giữ các giá trị SMTP và công tắc nội bộ từ môi trường. Sau đó cấu hình trong Admin được ưu tiên. Lệnh `npm run mail:check` tại thư mục `api` kiểm tra kết nối hiện hành. Thêm `-- nguoinhan@example.com` để gửi thư thử riêng đến địa chỉ được phép. Máy chủ tiếp nhận thư chưa đảm bảo thư đã vào hộp thư đến.

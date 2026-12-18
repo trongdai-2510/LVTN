@@ -30,6 +30,24 @@ export class FollowupController {
   ) {
     return this.service.read(source, id, actor.id);
   }
+  @Post('email/preview')
+  previewMail(
+    @Param('source') source: RequestSource,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: Actor,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.service.customerMail(source, id, actor.id, body, false);
+  }
+  @Post('email/send')
+  sendMail(
+    @Param('source') source: RequestSource,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: Actor,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.service.customerMail(source, id, actor.id, body, true);
+  }
   @Get('document/:entry')
   document(
     @Param('source') source: RequestSource,
