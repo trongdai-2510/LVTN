@@ -546,6 +546,7 @@ export class FollowupService {
               .where({ followup_id: row.id, action: 'quote' })
               .orderBy('id', 'desc')
               .first();
+            if (action === 'price_accept') await checkTaxes(trx, quote.details.lines);
             if (quote.actor_id === user) invalid('Người lập không được duyệt giá.');
             if (action === 'price_reject') {
               update.response = 'change';
@@ -1114,7 +1115,7 @@ export class FollowupService {
             .orderBy('id', 'desc')
             .first('id', 'details');
           if (!latest) throw unavailable();
-          if (latest.details.taxes) await checkTaxes(trx, latest.details.lines);
+          await checkTaxes(trx, latest.details.lines);
           snapshot = customerQuote(latest);
         }
         key = kind + '-' + hash(input.token);
@@ -1181,7 +1182,12 @@ export class FollowupService {
           .orderBy('id', 'desc')
           .first('id', 'details', 'created_at');
         if (!entry) throw unavailable();
-        if (entry.details.taxes) await checkTaxes(trx, entry.details.lines);
+        try {
+          await checkTaxes(trx, entry.details.lines);
+        } catch (error) {
+          if ((error as { code?: string }).code === 'FOLLOWUP_INVALID') throw unavailable();
+          throw error;
+        }
         if (!input)
           return {
             ...customerQuote(entry),

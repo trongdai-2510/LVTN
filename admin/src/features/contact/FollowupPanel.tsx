@@ -370,6 +370,10 @@ export function FollowupPanel({
     const selected = taxFor(line);
     return { ...line, tax_id: selected?.id, rate: selected?.rate };
   });
+  const changedLines = draft.flatMap((l, i) =>
+    l.tax_id && lines[i].tax_id && l.tax_id !== lines[i].tax_id ? [i] : [],
+  );
+  const priorTotal = lines.reduce((s, l) => s + lineAmounts(l).gross, 0);
   const ready = !!data?.policyReady && !!data.taxes.length;
   const complete = draft.every(
     (l) => l.rate != null && l.price > 0 && l.quantity > 0 && Number.isInteger(l.quantity),
@@ -385,14 +389,18 @@ export function FollowupPanel({
       const tax = taxFor(l);
       return tax
         ? tax.id !== l.tax_id || tax.rate !== l.rate
-        : !data.taxes.some((t) => t.common && t.id === l.tax_id && t.rate === l.rate);
+        : !!l.group || !data.taxes.some((t) => t.common && t.id === l.tax_id && t.rate === l.rate);
     });
   const currentLines = action === 'quote' ? draft : latest.length ? latest : defaults;
   const missingGroup = currentLines.some((l) => l.group && !taxFor(l));
+  const inactive = (id?: number) => !!id && !data?.taxes.some((t) => t.id === id);
+  const expiredGroup = currentLines.some(
+    (l, i) => l.group && !taxFor(l) && inactive(action === 'quote' ? lines[i]?.tax_id : l.tax_id),
+  );
   const vatRates = [...new Set(draft.flatMap((l) => (l.rate == null ? [] : [l.rate])))].sort((a, b) => a - b);
   const options = (commands[data?.stage ?? ''] ?? []).filter(
     (a) =>
-      (!outdatedTax || !['price_accept', 'order', 'share_quote'].includes(a)) &&
+      (!outdatedTax || !['price_accept', 'price_reject', 'order', 'share_quote'].includes(a)) &&
       (!a.startsWith('price_') || !!(data?.price_review && data.manager)) &&
       (!data?.price_review || !['order', 'share_quote'].includes(a)) &&
       (a !== 'consult' || (source === 'contact' && !data?.appointment)) &&
@@ -495,7 +503,8 @@ export function FollowupPanel({
         (latest.length ? latest : defaults.length ? defaults : [emptyLine()]).map((l) => ({
           ...l,
           price_basis: l.price_basis ?? (latest.length || l.reference ? 'gross' : 'net'),
-          tax_id: taxFor(l)?.id,
+          tax_id: l.tax_id ?? taxFor(l)?.id,
+          rate: l.rate ?? taxFor(l)?.rate,
         })),
       );
   }
@@ -561,7 +570,7 @@ export function FollowupPanel({
       body.appointment = appointment.toISOString();
     }
     if (choice === 'quote') {
-      if (!ready || !complete || exceeds) return;
+      if (!ready || !complete || exceeds || changedLines.length) return;
       body.lines = draft;
     }
     if (choice === 'order')
@@ -618,6 +627,10 @@ export function FollowupPanel({
       setAction('');
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không thể lưu thao tác.');
+      if (choice === 'quote' && e instanceof ApiClientError && e.status === 400) {
+        const next = await load().catch(() => null);
+        if (next && next.version === data.version) setData(next);
+      }
       if (e instanceof ApiClientError && [403, 404, 409].includes(e.status)) {
         await refresh();
         setData(await load().catch(() => null));
@@ -743,11 +756,13 @@ export function FollowupPanel({
               ['open', 'consulting', 'quoted'].includes(data.stage) && (
                 <div className={styles.guide}>
                   <strong>
-                    {!data.taxes.length
-                      ? 'Chưa có nhóm thuế còn hiệu lực'
-                      : missingGroup
-                        ? 'Có vật tư chưa được gán nhóm thuế'
-                        : 'Chưa có chính sách hoa hồng'}
+                    {expiredGroup
+                      ? 'Kỳ thuế của vật tư đã hết hạn'
+                      : !data.taxes.length
+                        ? 'Chưa có nhóm thuế còn hiệu lực'
+                        : missingGroup
+                          ? 'Có vật tư chưa được gán nhóm thuế'
+                          : 'Chưa có chính sách hoa hồng'}
                     {(!data.taxes.length || missingGroup) &&
                       !data.policyReady &&
                       ' và chưa có chính sách hoa hồng'}
@@ -755,7 +770,9 @@ export function FollowupPanel({
                   {data.manager ? (
                     <SalesSettings
                       requestGroups={currentLines.flatMap((l) => (l.group ? [l.group] : []))}
-                      setup={data.taxes.length && !missingGroup ? 'commission' : 'tax'}
+                      setup={
+                        expiredGroup || !data.taxes.length ? 'period' : missingGroup ? 'tax' : 'commission'
+                      }
                       onClose={() => window.dispatchEvent(new Event('sales-settings-changed'))}
                     />
                   ) : (
@@ -763,9 +780,9 @@ export function FollowupPanel({
                   )}
                 </div>
               )}
-            {outdatedTax && (
+            {outdatedTax && !missingGroup && action !== 'quote' && (
               <p className={styles.guide}>
-                Thuế của báo giá cũ không còn áp dụng. Cập nhật báo giá và gửi lại cho khách trước khi chốt.
+                Kỳ thuế của báo giá đã thay đổi. Lập bản mới và gửi lại cho khách trước khi chốt.
               </p>
             )}
             {data.price_review && !outdatedTax && (
@@ -947,7 +964,9 @@ export function FollowupPanel({
                         {key === 'quote' && !ready
                           ? 'Nhập giá nháp'
                           : key === 'quote' && latest.length
-                            ? 'Sửa báo giá'
+                            ? outdatedTax
+                              ? 'Lập lại theo kỳ mới'
+                              : 'Sửa báo giá'
                             : actions[key]}
                       </button>
                     ))}
@@ -1079,6 +1098,35 @@ export function FollowupPanel({
                 )}
                 {choice === 'quote' && (
                   <>
+                    {!!changedLines.length && (
+                      <div className={styles.taxChange} role="status">
+                        <b>Kỳ thuế đã thay đổi</b>
+                        {changedLines.map((i) => (
+                          <span key={i}>
+                            {draft[i].name} ·{' '}
+                            {lines[i].rate === draft[i].rate
+                              ? 'Giữ mức ' + draft[i].rate + '%'
+                              : lines[i].rate + '% → ' + draft[i].rate + '%'}
+                          </span>
+                        ))}
+                        {complete && (
+                          <strong>
+                            Tổng thanh toán · {money(priorTotal)} → {money(total)}
+                          </strong>
+                        )}
+                        <button
+                          type="button"
+                          disabled={missingGroup}
+                          onClick={() => {
+                            setLines(draft);
+                            setError('');
+                            dirty.current = true;
+                          }}
+                        >
+                          Đã kiểm tra thuế mới
+                        </button>
+                      </div>
+                    )}
                     {draft.map((l, i) => (
                       <div className={styles.row} key={i}>
                         <MaterialField
@@ -1094,11 +1142,14 @@ export function FollowupPanel({
                                 (!material || row.variant_id === material.id),
                             );
                             const reference = original ? original.reference : material?.reference;
+                            const group = original?.group || material?.group;
+                            const tax = data.taxes.find((t) => group && t.groups.includes(group));
                             changeLine(i, {
                               name,
-                              group: original?.group || material?.group,
+                              group,
                               product_name: original?.product_name ?? material?.name,
-                              tax_id: undefined,
+                              tax_id: tax?.id,
+                              rate: tax?.rate,
                               variant_id: original?.variant_id ?? material?.id,
                               origin: original ? 'request' : material ? 'catalog' : 'manual',
                               reference,
@@ -1134,7 +1185,11 @@ export function FollowupPanel({
                             <span className={styles.taxValue}>{l.rate}%</span>
                           ) : (
                             <span className={styles.taxMissing}>
-                              {l.group ? 'Chờ xác minh' : 'Chọn vật tư'}
+                              {!l.group
+                                ? 'Chọn vật tư'
+                                : inactive(lines[i].tax_id)
+                                  ? 'Hết hiệu lực'
+                                  : 'Chờ xác minh'}
                             </span>
                           )}
                         </label>
@@ -1375,7 +1430,7 @@ export function FollowupPanel({
                     stale ||
                     writeGate.busy ||
                     busy ||
-                    (choice === 'quote' && (!ready || !complete || exceeds)) ||
+                    (choice === 'quote' && (!ready || !complete || exceeds || !!changedLines.length)) ||
                     (choice === 'approve' && !proof) ||
                     (choice === 'order' && !data.assigned)
                   }

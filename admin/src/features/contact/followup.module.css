@@ -971,3 +971,14 @@
 
 .taxAlert > button {color:#914407;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding-block:8px}
 .taxAlert dialog {font-size:15px;line-height:1.5}
+
+.taxChange {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+  color: #77420a;
+  background: #fff7e6;
+  border-left: 3px solid #d48720;
+  font-size: 14px;
+}
+.taxChange button { justify-self: start; }

@@ -1,3 +1,4 @@
+import { rollover } from './taxRollover';
 import { assignCategories, categoryList, taxWarnings } from './taxCategories';
 import { lineAmounts, type PriceBasis } from '../../../../shared/quotePricing.cjs';
 import type { Knex } from 'knex';
@@ -79,7 +80,9 @@ export async function salesSettings(
         name: preset.name.slice(0, 54) + ' · ' + ids.length + ' nhóm · ' + ids[0].slice(0, 8),
       };
     }
-    if (input.kind === 'categories') await assignCategories(trx, user, input);
+    if (input.kind === 'period_preview') return rollover(trx, user, input);
+    if (input.kind === 'period_apply') await rollover(trx, user, input);
+    else if (input.kind === 'categories') await assignCategories(trx, user, input);
     else if (input.kind === 'tax') {
       const starts = field(input.starts, 'Chọn ngày bắt đầu.', 10),
         ends = field(input.ends, 'Chọn ngày kết thúc.', 10);
@@ -187,6 +190,7 @@ export async function salesSettings(
       't.name',
       't.rate',
       't.basis',
+      't.previous_id',
       'u.display_name',
       trx.raw(
         "starts::text, ends::text, count(g.group_id)::int as product_count, string_agg(p.name, E'\\n' order by p.name) as products",
@@ -194,6 +198,7 @@ export async function salesSettings(
     );
   return {
     history,
+    today: (await trx.raw("select (now() at time zone 'Asia/Ho_Chi_Minh')::date::text as day")).rows[0].day,
     taxes,
     categories: await categoryList(trx),
     warnings: await taxWarnings(trx),
@@ -245,7 +250,7 @@ export async function checkTaxes(trx: Knex.Transaction, lines: TaxLine[]) {
     lines.some((l) => {
       const fixed = taxes.find((t) => l.group && t.groups.includes(l.group));
       return !taxes.some(
-        (t) => t.id === l.tax_id && t.rate === l.rate && (fixed ? fixed.id === t.id : t.common),
+        (t) => t.id === l.tax_id && t.rate === l.rate && (l.group ? fixed?.id === t.id : t.common),
       );
     })
   )

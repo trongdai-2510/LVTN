@@ -1,7 +1,9 @@
 'use client';
-import { useState, useRef, type FormEvent } from 'react';
+import { useState, useRef, useEffect, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { TaxCategoryPicker, type Category, type ProductGroup } from './TaxCategoryPicker';
+import { TaxRollover } from './TaxRollover';
 import css from './sales.module.css';
 
 type Tier = { minimum: number; bp: number };
@@ -17,11 +19,13 @@ type Policy = {
 export type Tax = { common: boolean; id: number; name: string; rate: number; groups: string[] };
 type Data = {
   current?: number;
+  today: string;
   categories: Category[];
   warnings: { name: string; rate: number; days: number; ends: string }[];
   history: Policy[];
   taxes: (Tax & {
     basis: string;
+    previous_id: number | null;
     starts: string;
     ends: string;
     products?: string;
@@ -46,6 +50,8 @@ export function SalesSettings({
   requestGroups?: string[];
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [data, setData] = useState<Data>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -59,7 +65,8 @@ export function SalesSettings({
     [tiers, setTiers] = useState<Tier[]>([]),
     [saved, message] = useState(''),
     [loaded, refresh] = useState(0);
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  const today =
+    data?.today ?? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   const commonTaxes = data?.taxes.filter((t) => !t.products && t.starts <= today && today <= t.ends) ?? [];
   const displayDate = (iso: string) => iso.split('-').reverse().join('/');
   const categories = new Map(data?.categories.map((c) => [c.id, c]));
@@ -94,13 +101,15 @@ export function SalesSettings({
       filter('');
       if (body)
         message(
-          body.kind === 'categories'
-            ? 'Đã cập nhật thuế cho ' + (body.categories as unknown[]).length + ' danh mục.'
-            : body.kind === 'groups'
-              ? 'Đã phân loại ' + groups.length + ' nhóm ở mức ' + rule?.rate + '%.'
-              : body.kind === 'tax'
-                ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
-                : 'Đã lưu chính sách hoa hồng.',
+          body.kind === 'period_apply'
+            ? 'Đã chuyển phân loại sang kỳ kết thúc ngày ' + displayDate(String(body.ends)) + '.'
+            : body.kind === 'categories'
+              ? 'Đã cập nhật thuế cho ' + (body.categories as unknown[]).length + ' danh mục.'
+              : body.kind === 'groups'
+                ? 'Đã phân loại ' + groups.length + ' nhóm ở mức ' + rule?.rate + '%.'
+                : body.kind === 'tax'
+                  ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
+                  : 'Đã lưu chính sách hoa hồng.',
         );
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không tải được chính sách.');
@@ -130,24 +139,8 @@ export function SalesSettings({
       });
   }
   const rate = tiers.reduce((n, t) => (preview >= t.minimum ? t.bp : n), 0);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          select(setup ?? 'commission');
-          dialog.current?.scrollTo(0, 0);
-          dialog.current?.showModal();
-          void load();
-        }}
-      >
-        {trigger ??
-          (setup === 'tax'
-            ? 'Thiết lập thuế GTGT'
-            : setup === 'commission'
-              ? 'Thiết lập hoa hồng'
-              : 'Chính sách kinh doanh')}
-      </button>
+  function renderDialog() {
+    return (
       <dialog onClose={onClose} ref={dialog} className={css.dialog} aria-label="Chính sách kinh doanh">
         <header>
           <h2>Chính sách kinh doanh</h2>
@@ -185,6 +178,16 @@ export function SalesSettings({
             groups={data.groups}
             rules={data.taxes}
             taxes={commonTaxes}
+            busy={busy}
+            save={load}
+          />
+        )}
+        {data && tab === 'period' && !newPeriod && (
+          <TaxRollover
+            key={loaded}
+            taxes={data.taxes}
+            groups={data.groups}
+            today={today}
             busy={busy}
             save={load}
           />
@@ -403,34 +406,8 @@ export function SalesSettings({
               </>
             ) : (
               <>
-                <div className={css.summary}>
-                  <div>
-                    <strong>Mức thuế dùng để phân loại</strong>
-                    {commonTaxes.length ? (
-                      commonTaxes.map((t) => (
-                        <p key={t.id}>
-                          {t.rate}% · {t.name} · đến hết {displayDate(t.ends)}
-                        </p>
-                      ))
-                    ) : (
-                      <p>Chưa có mức dùng chung còn hiệu lực</p>
-                    )}
-                  </div>
-                  <button type="button" onClick={() => select('history')}>
-                    Xem tất cả
-                  </button>
-                </div>
-                {!!data.warnings.length && (
-                  <div className={css.warning}>
-                    {data.warnings.filter((w) => w.ends === data.warnings[0].ends).length} mục hết hạn{' '}
-                    {data.warnings[0].days ? 'ngày ' + displayDate(data.warnings[0].ends) : 'hôm nay'}.
-                    <button type="button" onClick={() => select('history')}>
-                      Xem thời hạn
-                    </button>
-                  </div>
-                )}
                 <button type="button" aria-expanded={newPeriod} onClick={() => setNewPeriod(!newPeriod)}>
-                  {newPeriod ? 'Hủy thêm mức thuế' : '+ Thêm mức thuế cho kỳ mới'}
+                  {newPeriod ? 'Hủy thêm mức thuế' : '+ Tạo mức thuế riêng'}
                 </button>
                 {newPeriod && (
                   <>
@@ -529,6 +506,29 @@ export function SalesSettings({
         {error && <p role="alert">{error}</p>}
         {(saved || busy) && <p role="status">{busy ? 'Đang tải…' : saved}</p>}
       </dialog>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          select(setup ?? 'commission');
+          dialog.current?.scrollTo(0, 0);
+          dialog.current?.showModal();
+          void load();
+        }}
+      >
+        {trigger ??
+          (setup === 'tax'
+            ? 'Thiết lập thuế GTGT'
+            : setup === 'period'
+              ? 'Chuyển kỳ thuế'
+              : setup === 'commission'
+                ? 'Thiết lập hoa hồng'
+                : 'Chính sách kinh doanh')}
+      </button>
+      {mounted && createPortal(renderDialog(), document.body)}
     </>
   );
 }

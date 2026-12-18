@@ -364,3 +364,25 @@
 .dialog form button[hidden] { display: none; }
 .dialog nav { gap: 6px; }
 .dialog form { gap: 10px; }
+
+.roll, .roll fieldset, .rollQuotes { display:grid; gap:12px; min-width:0; }
+.roll { margin-bottom: 12px; }
+.roll input[readonly] { background:#f1f5f9; }
+.roll summary, .roll a { cursor:pointer; color:#125b99; font-weight:600; font-size:14px; }
+.roll small { display:block; color:#526b81; font-weight:400; font-size:13px; }
+.rollRates,.metrics { display:flex; flex-wrap:wrap; gap:10px; }
+.rollRates label, .ruleList label, .roll label.confirmRate { display:flex; gap:12px; align-items:center; }
+.rollRates label {flex:1 1 250px; justify-content:space-between; border-bottom:1px solid #dce6ef; padding:6px 0;}
+.rollRates select, .ruleList select { flex: 0 0 110px; }
+.ruleList,.impact,.rollQuotes { max-height: 220px; overflow:auto; }
+.impact > div, .ruleList label { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:8px; border-bottom:1px solid #dee7f0; font-size:14px; }
+.impact span, .ruleList span { overflow-wrap:anywhere; }
+.impact b { white-space:nowrap; color:#46617a; }
+.impact [data-change='true'] { color:#a14806; }
+.dialog .metrics button {flex:1 1 auto; padding:6px 10px; border-bottom:2px solid #d8e6f0; }
+.metrics b {margin-left:6px; font-size:18px; font-variant-numeric: tabular-nums;}
+.dialog .metrics button[aria-pressed='true'] {border-color:#0f68aa; background:#eaf5ff; }
+.dialog .roll button.nextPeriod {background:#0c5086; color:white; border-radius:7px; padding:10px 16px; justify-self:end;}
+.dialog .roll button.nextPeriod:hover { background:#093e6b; }
+.rollQuotes,.scheduled {background:#f3f7fb; border-left:3px solid #2371af; padding:10px 14px; font-size:14px; gap:4px;}
+.scheduled {color:#076048; border-color:#078768; background:#effaf6;}
