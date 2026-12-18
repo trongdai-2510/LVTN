@@ -91,7 +91,7 @@ type PreviewMessage = {
 
 const EMPTY_DRAFT: PageContentPreviewDraft = {
   id: 'preview',
-  title: 'Ban xem truoc',
+  title: 'Bản xem trước',
   slug: '',
   content_type: 'page',
   excerpt: null,
@@ -287,7 +287,7 @@ async function normalizeDraft(payload: PageContentPreviewDraft): Promise<PageCon
 
   return {
     id: safeText(payload.id) || 'preview',
-    title: safeText(payload.title) || 'Ban xem truoc',
+    title: safeText(payload.title) || 'Bản xem trước',
     slug: safeText(payload.slug),
     content_type: contentType,
     excerpt: nullableText(payload.excerpt),

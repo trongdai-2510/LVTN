@@ -26,6 +26,7 @@ export function buildProductQuoteRequestItem(
     product_variant_id: selectedVariant?.id,
     product_name: productGroup.name,
     variant_name: selectedVariant?.variant_name,
+    model_code: selectedVariant?.model_code?.trim() || productGroup.model_code?.trim(),
     public_price_amount: publicPriceAmount,
     request_kind: publicPriceAmount === undefined ? 'quote' : 'priced'
   };

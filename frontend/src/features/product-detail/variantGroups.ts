@@ -22,7 +22,6 @@ import {
   createPriorityMap,
   MIN_SIGNATURE_RATIO,
   type VariantPickerMode,
-  COMPACT_VARIANT_THRESHOLD,
   SEARCH_VARIANT_THRESHOLD
 } from './variantConfigTypes.ts';
 import { parseRouteCountDisplay, inferVariantPickerDomain } from './variantFacts.ts';
@@ -380,21 +379,8 @@ export function buildPlanMode(
     return 'single';
   }
 
-  // No real attribute dimension → hide selector entirely.
-  // - groups empty: nothing derived at all
-  // - sole group is model-code with no attribute dimension alongside it: confusing chips
-  const onlyModelCodeGroup =
-    groups.length === 1 && groups[0]?.id === 'model-code';
-  if (groups.length === 0 || onlyModelCodeGroup) {
-    return 'single';
-  }
-
-  if (shouldUseAttributeMode(variantsCount, groups, items)) {
+  if (groups.some((group) => group.id !== 'model-code') && shouldUseAttributeMode(variantsCount, groups, items)) {
     return 'attribute';
-  }
-
-  if (variantsCount <= COMPACT_VARIANT_THRESHOLD) {
-    return 'compact';
   }
 
   return variantsCount > SEARCH_VARIANT_THRESHOLD ? 'search' : 'compact';

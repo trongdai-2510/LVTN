@@ -52,7 +52,7 @@ import { toPublicFileSummary, type PublicFileRecord } from "./public-file";
 import { buildPublicPriceSummaryMap, type PublicPriceRow } from './publicPrice';
 import { publicPriceAmountAtRequest } from './publicQuotePrice';
 import { preventDuplicatePublicSubmission } from './publicSubmission';
-import type { PublicFileSummary, PublicHighlightSpec, PublicProductPriceSummary } from "./public.types";
+import type { PublicFileSummary, PublicHighlightSpec, PublicProductGroupListItem, PublicProductPriceSummary } from "./public.types";
 const PROJECT_GALLERY_TABLE = "project_gallery";
 const FILE_USAGE_TABLE = "file_usage";
 const PARTNER_TABLE = "partner";
@@ -801,10 +801,30 @@ export class PublicRepository {
     }
     if (params.q) {
       const { textPattern, slugPattern } = publicSearchPatterns(params.q);
+      const matchingVariants = this.knexService
+        .db({ v: PRODUCT_VARIANT_TABLE })
+        .select("v.id")
+        .whereRaw("?? = ??", ["v.product_group_id", `${groupAlias}.id`])
+        .whereNull("v.deleted_at")
+        .where({
+          "v.status": "active",
+          "v.review_status": "approved",
+          "v.publish_status": "published",
+        })
+        .andWhere((variant) => {
+          variant
+            .whereILike("v.model_code", textPattern)
+            .orWhereILike("v.sku", textPattern)
+            .orWhereILike("v.variant_name", textPattern);
+        });
       query.andWhere((builder) => {
         builder
-          .whereRaw("?? ILIKE ?", [`${groupAlias}.name`, textPattern])
-          .orWhereRaw("?? ILIKE ?", [`${groupAlias}.slug`, slugPattern]);
+          .whereILike(`${groupAlias}.name`, textPattern)
+          .orWhereILike(`${groupAlias}.slug`, slugPattern)
+          .orWhereILike(`${groupAlias}.model_code`, textPattern)
+          .orWhereILike(`${brandAlias}.name`, textPattern)
+          .orWhereILike(`${brandAlias}.slug`, slugPattern)
+          .orWhereExists(matchingVariants);
       });
     }
     return query;
@@ -2030,7 +2050,10 @@ export class PublicRepository {
       .andWhere((builder) => {
         builder
           .whereRaw("?? ILIKE ?", [`${groupAlias}.name`, searchPattern])
-          .orWhereRaw("?? ILIKE ?", [`${groupAlias}.slug`, slugSearchPattern]);
+          .orWhereILike(`${groupAlias}.model_code`, searchPattern)
+          .orWhereILike(`${brandAlias}.name`, searchPattern)
+          .orWhereILike(`${brandAlias}.slug`, slugSearchPattern)
+          .orWhereILike(`${groupAlias}.slug`, slugSearchPattern);
       })
       .select(
         `${groupAlias}.id`,
@@ -2114,7 +2137,10 @@ export class PublicRepository {
           ])
           .orWhereRaw("?? ILIKE ?", [`${variantAlias}.sku`, searchPattern])
           .orWhereRaw("?? ILIKE ?", [`${groupAlias}.name`, searchPattern])
-          .orWhereRaw("?? ILIKE ?", [`${groupAlias}.slug`, slugSearchPattern]);
+          .orWhereILike(`${groupAlias}.model_code`, searchPattern)
+          .orWhereILike(`${brandAlias}.name`, searchPattern)
+          .orWhereILike(`${brandAlias}.slug`, slugSearchPattern)
+          .orWhereILike(`${groupAlias}.slug`, slugSearchPattern);
       })
       .select(
         `${variantAlias}.model_code`,
@@ -2340,10 +2366,21 @@ export class PublicRepository {
   }
   async publicModelCodeSummaryMap(
     productGroupIds: string[],
-  ): Promise<Map<string, { count: number; codes: Array<{ id: string; code: string }> }>> {
+    search?: string,
+  ): Promise<Map<string, NonNullable<PublicProductGroupListItem["model_code_summary"]>>> {
     if (productGroupIds.length === 0) return new Map();
 
     const db = this.knexService.db;
+    const pattern = search && publicSearchPatterns(search).textPattern;
+    const priority = search && pattern
+      ? db.raw(
+          `case when lower(model_code) = lower(?) then 0
+                when lower(sku) = lower(?) then 1
+                when model_code ilike ? or sku ilike ? then 2
+                when variant_name ilike ? then 3 else 4 end`,
+          [search, search, pattern, pattern, pattern],
+        )
+      : db.raw("0");
     const rankedCodes = db(PRODUCT_VARIANT_TABLE)
       .whereIn("product_group_id", productGroupIds)
       .whereNull("deleted_at")
@@ -2354,27 +2391,39 @@ export class PublicRepository {
       })
       .whereNotNull("model_code")
       .whereRaw("btrim(model_code) <> ''")
-      .select("id", "product_group_id", "model_code")
-      .select(db.raw("row_number() over (partition by product_group_id order by sort_order asc, created_at asc, id asc) as code_rank"))
+      .select("id", "product_group_id", "model_code", "variant_name", "public_price_mode", "public_price_amount")
+      .select(db.raw(
+        "row_number() over (partition by product_group_id order by ?, sort_order, created_at, id) as code_rank",
+        [priority],
+      ))
       .select(db.raw("count(*) over (partition by product_group_id) as code_count"))
       .as("ranked_codes");
     const rows = await db(rankedCodes)
       .where("code_rank", "<=", 1)
       .select<
-        Array<{
+        Array<PublicPriceRow & {
           id: string;
-          product_group_id: string;
           model_code: string;
+          variant_name: string;
           code_count: string | number;
         }>
-      >("id", "product_group_id", "model_code", "code_count");
+      >("id", "product_group_id", "model_code", "code_count", "variant_name", "public_price_mode", "public_price_amount");
+
+    const exactRows = rows.filter((row) => row.model_code.trim().toLowerCase() === search?.toLowerCase());
+    const prices = buildPublicPriceSummaryMap(exactRows.map((row) => row.product_group_id), exactRows);
 
     return new Map(
       rows.map((row) => [
         row.product_group_id,
         {
           count: Number(row.code_count),
-          codes: [{ id: row.id, code: row.model_code.trim() }],
+          codes: [{
+            id: row.id,
+            code: row.model_code.trim(),
+            match: prices.has(row.product_group_id)
+              ? { name: row.variant_name, price: prices.get(row.product_group_id)! }
+              : undefined,
+          }],
         },
       ]),
     );

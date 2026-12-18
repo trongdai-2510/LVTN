@@ -1,7 +1,6 @@
-import Link from 'next/link';
 import { ShieldAlert } from '@/components/icons';
 
-import { Button } from './Button';
+import { LinkButton } from './Button';
 import { Card } from './Card';
 
 export function AccessDeniedState() {
@@ -14,9 +13,7 @@ export function AccessDeniedState() {
       <p className="mt-2 text-sm text-slate-500">
         Tài khoản hiện tại không có quyền xem hoặc thao tác với màn hình này.
       </p>
-      <Link href="/dashboard" className="mt-5 inline-flex">
-        <Button variant="secondary">Về dashboard</Button>
-      </Link>
+      <LinkButton href="/dashboard" className="mt-5">Về tổng quan</LinkButton>
     </Card>
   );
 }

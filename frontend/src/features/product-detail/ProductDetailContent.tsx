@@ -17,6 +17,7 @@ import type {
   PublicProductGroupListItem
 } from '@/types/contracts/public-product-groups';
 
+import { displaySpecification } from './display-specification';
 import { ProductDetailOverview } from './ProductDetailOverview';
 import { ProductOverviewPanel } from './ProductOverviewPanel';
 import { ProductLegacySpecs, hasLegacySpecs } from './ProductLegacySpecs';
@@ -89,9 +90,23 @@ export function ProductDetailContent({
   relatedItems
 }: ProductDetailContentProps) {
   const { openQuoteRequest } = useSiteShell();
+  const variants = useMemo(() => detail.variants.map((variant) => ({
+    ...variant,
+    highlight_specs: variant.highlight_specs.map((spec) => ({
+      ...spec,
+      display_value: displaySpecification(variant.variant_name, spec.display_label, spec.display_value)
+    })),
+    spec_groups: variant.spec_groups.map((group) => ({
+      ...group,
+      items: group.items.map((spec) => ({
+        ...spec,
+        spec_value: displaySpecification(variant.variant_name, spec.spec_name, spec.spec_value)
+      }))
+    }))
+  })), [detail.variants]);
   const lastTrackedSlugRef = useRef<string | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
-    resolveSelectedVariantId(detail.variants, initialVariantToken, detail.product_group)
+    () => resolveSelectedVariantId(variants, initialVariantToken, detail.product_group)
   );
   const [listingHref, setListingHref] = useState(PRODUCT_LISTING_PATH);
 
@@ -103,8 +118,8 @@ export function ProductDetailContent({
   }, []);
 
   useEffect(() => {
-    setSelectedVariantId(resolveSelectedVariantId(detail.variants, initialVariantToken, detail.product_group));
-  }, [detail.variants, detail.product_group, initialVariantToken]);
+    setSelectedVariantId(resolveSelectedVariantId(variants, initialVariantToken, detail.product_group));
+  }, [variants, detail.product_group, initialVariantToken]);
 
   useEffect(() => {
     try {
@@ -119,10 +134,10 @@ export function ProductDetailContent({
 
   const selectedVariant = useMemo(
     () =>
-      detail.variants.find((variant) => variant.id === selectedVariantId) ??
-      detail.variants[0] ??
+      variants.find((variant) => variant.id === selectedVariantId) ??
+      variants[0] ??
       null,
-    [detail.variants, selectedVariantId]
+    [variants, selectedVariantId]
   );
   const visibleDocuments = useMemo(
     () =>
@@ -200,7 +215,7 @@ export function ProductDetailContent({
             shared_spec_groups={detail.shared_spec_groups}
             selectedVariant={selectedVariant}
             selectedVariantId={selectedVariantId}
-            variants={detail.variants}
+            variants={variants}
           />
         </Container>
       </section>

@@ -28,6 +28,7 @@ export type QuoteContextItem = {
   product_variant_id?: string;
   product_name?: string;
   variant_name?: string;
+  model_code?: string;
   quantity?: number;
   request_kind?: QuoteRequestKind;
   public_price_amount?: number;
@@ -70,6 +71,7 @@ function normalizeQuoteRequestItem(item: QuoteContextItem): QuoteRequestItem {
     product_variant_id: item.product_variant_id,
     product_name: item.product_name,
     variant_name: item.variant_name,
+    model_code: item.model_code,
     selection_context:parseSelectionQuoteContext(item.selection_context),
     request_kind: item.request_kind,
     public_price_amount:
@@ -155,6 +157,10 @@ function readStoredQuoteRequestItems() {
           product_name:
             'product_name' in candidate && typeof candidate.product_name === 'string'
               ? candidate.product_name
+              : undefined,
+          model_code:
+            'model_code' in candidate && typeof candidate.model_code === 'string'
+              ? candidate.model_code
               : undefined,
           variant_name:
             'variant_name' in candidate && typeof candidate.variant_name === 'string'

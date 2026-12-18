@@ -1,4 +1,5 @@
 'use client';
+import { displaySpecification } from '@/features/product-detail/display-specification';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -200,7 +201,8 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
         ? { product_variant_id: item.product_variant_id }
         : {}),
       product_name: item.name,
-      variant_name: item.model_code ?? item.variant_name ?? undefined,
+      variant_name: item.variant_name ?? undefined,
+      model_code: item.model_code ?? undefined,
       request_kind: 'quote',
       quantity: 1,
     });
@@ -596,7 +598,7 @@ export function ComparisonPage({ title = 'So sánh các model', description }: {
                       {row.cells.map((cell, cellIndex) => (
                         <td key={cellIndex}>
                           {cell.text ? (
-                            <span>{cell.text}</span>
+                            <span>{displaySpecification(items[cellIndex]?.variant_name, row.label, cell.text)}</span>
                           ) : (
                             <span
                               className={styles.missing}

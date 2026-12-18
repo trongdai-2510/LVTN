@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { PublicProductGroupListItem } from '@/types/contracts/public-product-groups';
 
 import { ProductGroupCard } from './ProductGroupCard';
@@ -7,6 +8,7 @@ type ProductGroupListProps = {
   productGroups: PublicProductGroupListItem[];
   columns?: 'three' | 'four' | 'five' | 'catalog';
   mobileRail?: boolean;
+  searchQuery?: string;
   priorityFirst?: boolean;
   headingLevel?: 2 | 3 | 4;
   /** slug thương hiệu → nguồn ảnh logo, để thẻ hiển thị logo thay vì chữ. */
@@ -18,6 +20,7 @@ export function ProductGroupList({
   columns = 'three',
   brandLogoBySlug,
   mobileRail = false,
+  searchQuery,
   priorityFirst = false,
   headingLevel = 3
 }: ProductGroupListProps) {
@@ -30,7 +33,8 @@ export function ProductGroupList({
       : columns === 'five'
         ? 'sm:grid-cols-2 sm:gap-6 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
         : 'sm:grid-cols-2 sm:gap-5 xl:grid-cols-3';
-  const gridClassName = columns === 'catalog'
+  const singleResult = Boolean(searchQuery && productGroups.length === 1);
+  const gridClassName = singleResult ? 'grid grid-cols-1' : columns === 'catalog'
     ? `grid grid-cols-1 gap-4 ${responsiveGridClassName}`
     : mobileRail
     ? `-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:overflow-visible sm:px-0 sm:pb-0 ${responsiveGridClassName}`
@@ -43,7 +47,11 @@ export function ProductGroupList({
           Không tìm thấy sản phẩm phù hợp
         </Heading>
         <p className="mt-2 max-w-[44ch] text-[15px] leading-6 text-body">
-          Thử điều chỉnh từ khóa, thương hiệu hoặc danh mục con để tiếp tục tra cứu.
+          Thử một mã khác hoặc bỏ bớt bộ lọc.
+        </p>
+        <p className="mt-5 flex flex-wrap gap-x-6 gap-y-3 font-semibold text-primaryStrong">
+          <Link className="hover:underline" href="/san-pham/danh-sach">Xem tất cả sản phẩm</Link>
+          <Link className="hover:underline" href="/lien-he#gui-yeu-cau">Nhờ tư vấn</Link>
         </p>
       </div>
     );
@@ -66,6 +74,7 @@ export function ProductGroupList({
             priority={priorityFirst && index === 0}
             headingLevel={headingLevel}
             productGroup={productGroup}
+            horizontal={singleResult}
           />}
         </div>
       ))}

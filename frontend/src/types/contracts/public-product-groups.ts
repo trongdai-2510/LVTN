@@ -27,7 +27,11 @@ export interface PublicProductGroupListItem {
   variant_count: number;
   model_code_summary?: {
     count: number;
-    codes: Array<{ id: string; code: string }>;
+    codes: Array<{
+      id: string;
+      code: string;
+      match?: { name: string; price: PublicProductPriceSummary };
+    }>;
   } | null;
   public_price_summary?: PublicProductPriceSummary;
   document_count: number;

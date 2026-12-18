@@ -114,7 +114,7 @@ export function renderListRow(
         <>
           <IdentityCell title={row.name} subtitle={undefined} />
           <StatusTextCell
-            value={row.parent_id ? 'Cấp 2 / Lớp cha' : 'Cấp 1 / Lớp ông'}
+            value={row.parent_id ? 'Danh mục con' : 'Danh mục chính'}
           />
           <StatusTextCell value={row.parent_name || 'Danh mục gốc'} />
           <StatusTextCell value={row.active_product_group_count ?? 0} />
@@ -539,7 +539,7 @@ function mobileCardMetaRows(kind: BusinessKind, row: RecordMap): Array<[string, 
   switch (kind) {
     case 'category':
       return [
-        ['Cấp', formatValue(row.parent_id ? 'Cấp 2 / Lớp cha' : 'Cấp 1 / Lớp ông')],
+        ['Cấp', formatValue(row.parent_id ? 'Danh mục con' : 'Danh mục chính')],
         ['Danh mục cha', formatValue(row.parent_name || 'Danh mục gốc')],
         ['Số sản phẩm', formatValue(row.active_product_group_count ?? 0)],
         ['Cập nhật', formatDate(row.updated_at)]

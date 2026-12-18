@@ -115,7 +115,12 @@ function Rating({ token, visit }: { token: string; visit: number }) {
             </Link>
           </div>
         ) : !token ? (
-          <p>Vui lòng mở liên kết riêng trong lời mời đánh giá.</p>
+          <p className="text-center">
+            Vui lòng mở liên kết riêng trong lời mời đánh giá.
+            <Link href="/lien-he#gui-yeu-cau" className="mt-3 block font-semibold text-primaryStrong hover:underline">
+              Liên hệ Song Thanh
+            </Link>
+          </p>
         ) : status !== 'active' ? (
           <p role="status" className="text-center">
             {status === 'received'
@@ -125,6 +130,11 @@ function Rating({ token, visit }: { token: string; visit: number }) {
                 : status === 'error'
                   ? 'Chưa thể kiểm tra lời mời. Vui lòng tải lại trang.'
                   : 'Đang kiểm tra lời mời…'}
+            {status === 'expired' && (
+              <Link href="/lien-he#gui-yeu-cau" className="mt-3 block font-semibold text-primaryStrong underline underline-offset-4">
+                Liên hệ Song Thanh
+              </Link>
+            )}
           </p>
         ) : (
           <form className="grid gap-4" onSubmit={submit}>

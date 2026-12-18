@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useCustomerLink } from '@/components/layout/customerLink';
 import { useEffect, useState, type FormEvent } from 'react';
 type Quote = {
@@ -40,7 +41,19 @@ async function send(route: string, body: Record<string, string>) {
 }
 export function QuoteResponse() {
   const { token, visit } = useCustomerLink();
-  return token === null ? null : <QuoteForm key={token} token={token} visit={visit} />;
+  if (token === null) return null;
+  if (!token) {
+    return (
+      <section className="space-y-3 bg-white p-8 text-center">
+        <h1 className="text-2xl font-semibold text-secondary">Phản hồi báo giá</h1>
+        <p>Vui lòng mở liên kết trong email hoặc tin nhắn báo giá của Song Thanh.</p>
+        <Link href="/lien-he#gui-yeu-cau" className="inline-block font-semibold text-primaryStrong hover:underline">
+          Yêu cầu gửi lại báo giá
+        </Link>
+      </section>
+    );
+  }
+  return <QuoteForm key={token} token={token} visit={visit} />;
 }
 function QuoteForm({ token, visit }: { token: string; visit: number }) {
   const preview = new URLSearchParams(window.location.search).get('preview') === '1';
@@ -273,6 +286,11 @@ function QuoteForm({ token, visit }: { token: string; visit: number }) {
         {error && (
           <p role="status" className={error === received ? 'text-emerald-800' : 'text-red-800'}>
             {error}
+            {error === closed && (
+              <Link href="/lien-he#gui-yeu-cau" className="mt-3 block font-semibold text-primaryStrong underline underline-offset-4">
+                Liên hệ Song Thanh
+              </Link>
+            )}
           </p>
         )}
       </div>

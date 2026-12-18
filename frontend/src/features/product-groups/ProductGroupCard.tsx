@@ -9,6 +9,7 @@ import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
 import { ComparisonAction } from '@/features/product-comparison/ComparisonAction';
 import { resolvePublicFileSource } from '@/lib/public-file';
 import type { PublicProductGroupListItem } from '@/types/contracts/public-product-groups';
+import { productCardContext } from './productCardContext';
 import { ProductCodeSummary } from './ProductCodeSummary';
 import { hasPublicPrice, ProductPrice } from './ProductPrice';
 import { TagGlyph, tagToneClass } from './tagAppearance';
@@ -18,6 +19,7 @@ type ProductGroupCardProps = {
   variant?: 'default' | 'homeFeatured';
   priority?: boolean;
   compactMobile?: boolean;
+  horizontal?: boolean;
   headingLevel?: 2 | 3 | 4;
   /** Nguồn ảnh logo thương hiệu — có thì hiển thị logo thay vì chữ. */
   brandLogoSource?: string | null;
@@ -32,6 +34,7 @@ export function ProductGroupCard({
   variant = 'default',
   priority = false,
   compactMobile = false,
+  horizontal,
   headingLevel = 3,
   brandLogoSource = null
 }: ProductGroupCardProps) {
@@ -39,9 +42,7 @@ export function ProductGroupCard({
   const [imageHidden, setImageHidden] = useState(false);
   const [brandLogoHidden, setBrandLogoHidden] = useState(false);
   const description = getProductDescription(productGroup).trim();
-  const detailHref =
-    (productGroup as PublicProductGroupListItem & { href?: string }).href?.trim() ||
-    `/san-pham/${encodeURIComponent(productGroup.slug)}`;
+  const { variant: matched, quoteItem, name, priceSummary, href: detailHref } = productCardContext(productGroup);
   const thumbnailSource = useMemo(
     () => resolvePublicFileSource(productGroup.thumbnail_file),
     [productGroup.thumbnail_file]
@@ -50,14 +51,15 @@ export function ProductGroupCard({
   const isHomeFeatured = variant === 'homeFeatured';
   const compact = !isHomeFeatured;
   const mobileRow = compact && compactMobile && hasThumbnail;
-  const highlightSpecs = productGroup.highlight_specs.slice(0, isHomeFeatured ? 3 : 2);
+  const highlightSpecs = matched ? [] : productGroup.highlight_specs.slice(0, isHomeFeatured ? 3 : 2);
   const brandLabel = productGroup.brand_name?.trim() || 'Đang cập nhật';
   const hasBrandLogo = Boolean(brandLogoSource) && !brandLogoHidden;
-  const showsPublicPrice = hasPublicPrice(productGroup.public_price_summary);
+  const showsPublicPrice = hasPublicPrice(priceSummary);
   const Heading = `h${headingLevel}` as 'h2' | 'h3' | 'h4';
 
   const articleClassName = [
     'group/card flex h-full flex-col bg-white',
+    horizontal ? 'sm:flex-row sm:items-center sm:gap-4 sm:px-4' : '',
     'motion-reduce:transition-none motion-reduce:hover:translate-y-0',
     mobileRow ? 'max-sm:grid max-sm:grid-cols-[96px_minmax(0,1fr)]' : '',
     isHomeFeatured
@@ -77,7 +79,7 @@ export function ProductGroupCard({
     ? '(min-width: 1280px) 22vw, (min-width: 1024px) 28vw, (min-width: 640px) 42vw, 88vw'
     : '(min-width: 1536px) 21vw, (min-width: 1280px) 25vw, (min-width: 1024px) 32vw, (min-width: 480px) 48vw, 92vw';
   const bodyClassName = [
-    'flex flex-1 flex-col',
+    'flex min-w-0 flex-1 flex-col',
     mobileRow ? 'max-sm:contents' : '',
     isHomeFeatured ? 'px-5 py-5' : 'p-4 sm:p-4'
   ].join(' ');
@@ -86,14 +88,14 @@ export function ProductGroupCard({
     <article className={articleClassName} data-product-card="true">
       {hasThumbnail && thumbnailSource ? <div
         className={[
-          'relative',
+          horizontal ? 'relative sm:w-1/3' : 'relative',
           isHomeFeatured ? 'border-b border-borderSoft/40' : '',
           mobileRow ? 'max-sm:row-span-2 max-sm:ml-3 max-sm:mt-3' : ''
         ].join(' ')}
         data-product-card-media="true"
       >
         <Link
-          aria-label={`Xem chi tiết ${productGroup.name}`}
+          aria-label={`Xem chi tiết ${name}`}
           className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primaryStrong/35"
           href={detailHref}
         >
@@ -158,7 +160,7 @@ export function ProductGroupCard({
               mobileRow ? 'max-sm:text-[15px] max-sm:leading-[21px]' : ''
             ].join(' ')}
           >
-            {productGroup.name}
+            {name}
           </Heading>
         </Link>
 
@@ -171,7 +173,7 @@ export function ProductGroupCard({
           product={productGroup}
         />
 
-        {description ? (
+        {description && !matched ? (
           <p
             className={[
               'mt-2 line-clamp-2 text-[13px] leading-5 text-body/75',
@@ -208,7 +210,7 @@ export function ProductGroupCard({
                 </div>
               ))}
             </dl>
-          ) : (
+          ) : matched ? null : (
             <div
               className={[
                 'mb-4 border-t border-borderSoft/40 pt-4',
@@ -217,8 +219,11 @@ export function ProductGroupCard({
             />
           )}
 
-          <ProductPrice summary={productGroup.public_price_summary} />
-          <ComparisonAction group={productGroup}/>
+          <ProductPrice summary={priceSummary} />
+          <ComparisonAction
+            group={productGroup}
+            variant={matched}
+          />
 
           <div
             className={
@@ -240,7 +245,7 @@ export function ProductGroupCard({
               {compact ? 'Xem sản phẩm' : 'Chi tiết'}
             </Link>
             {!showsPublicPrice ? <Button
-              aria-label={`Yêu cầu báo giá ${productGroup.name}`}
+              aria-label={`Yêu cầu báo giá ${name}`}
               className={[
                 'whitespace-nowrap font-bold shadow-none',
                 compact
@@ -248,13 +253,7 @@ export function ProductGroupCard({
                   : 'h-11 px-3 text-[12px] leading-[16.5px] md:h-10'
               ].join(' ')}
               data-product-card-secondary-action="true"
-              onClick={() =>
-                openQuoteRequest({
-                  product_group_id: productGroup.id,
-                  product_name: productGroup.name,
-                  request_kind: 'general'
-                })
-              }
+              onClick={() => openQuoteRequest(quoteItem)}
               size="sm"
               variant={compact ? 'secondary' : 'primary'}
             >

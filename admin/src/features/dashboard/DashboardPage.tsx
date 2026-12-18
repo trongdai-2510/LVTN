@@ -188,7 +188,7 @@ export default function DashboardPage() {
         <div className={styles.commandLayout}>
           <DashboardPriority refreshKey={priorityRefresh}/>
           {flags.products && <aside className={styles.websiteSnapshot}>
-            <header><span className={styles.eyebrow}>WEBSITE SONG THÀNH</span><button type="button" onClick={()=>setView('reports')}>Xem báo cáo<ArrowRight size={15}/></button></header>
+            <header><span className={styles.eyebrow}>WEBSITE SONG THANH</span><button type="button" onClick={()=>setView('reports')}>Xem báo cáo<ArrowRight size={15}/></button></header>
             <div data-dashboard-analytics="true"><TrafficPanel compact analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey} controls={<Select aria-label="Khoảng thời gian tổng quan" value={mode} onChange={(event)=>setMode(event.target.value as AnalyticsMode)}><option value="days">20 ngày gần nhất</option><option value="month">Tháng {monthValue.slice(5)}/{monthValue.slice(0,4)}</option><option value="year">Năm {year}</option></Select>}/></div>
             <div className={styles.shortcutRow}><Link href="/product-groups">Sửa sản phẩm<ArrowRight size={15}/></Link>{flags.imports&&<Link href="/import">Nhập Excel<ArrowRight size={15}/></Link>}{['file.read','product_variant.read'].every(code=>permissions.includes(code))&&<Link href="/media">Gán ảnh hàng loạt<ArrowRight size={15}/></Link>}</div>
           </aside>}

@@ -272,7 +272,7 @@ export function formatAdminError(
     return withTechnicalDetail(
       {
         title: 'Thiếu danh mục cấp 1',
-        message: 'Vui lòng chọn danh mục cấp 1 / Lớp ông hợp lệ.',
+        message: 'Vui lòng chọn danh mục chính hợp lệ.',
         suggestedAction:
           'Chọn lại một danh mục cấp 1 đang hoạt động rồi thử lưu lại.'
       },
@@ -495,7 +495,7 @@ export function formatAdminError(
         message:
           'Danh mục đang chọn không đúng cấp cần dùng cho thao tác này.',
         suggestedAction:
-          'Chọn lại Danh mục cấp 1 / Lớp ông hoặc Danh mục cấp 2 / Lớp cha cho đúng.'
+          'Vui lòng kiểm tra lại danh mục chính và danh mục con.'
       },
       normalized
     );

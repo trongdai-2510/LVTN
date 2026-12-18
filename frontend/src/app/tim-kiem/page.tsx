@@ -88,7 +88,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       aria-labelledby="public-search-title"
       className="min-h-[70vh] bg-[#F7FAFF] pb-20"
     >
-      <section className="border-b border-borderSoft/40 bg-white py-10 sm:py-14">
+      <section className="border-b border-borderSoft/40 bg-white py-6 sm:py-8">
         <Container className="space-y-7" size="narrow">
           <nav className="type-caption flex flex-wrap items-center gap-2 text-body/70">
             <Link className="transition hover:text-primaryStrong" href="/">
@@ -98,7 +98,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             <span className="font-bold text-primaryStrong">Tìm kiếm</span>
           </nav>
 
-          <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(360px,520px)] lg:items-end">
+          <div className="grid min-w-0 gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(360px,520px)] lg:items-end">
             <div className="space-y-3">
               <h1
                 className="type-page-title-compact text-secondary"
@@ -107,11 +107,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 {pageContent?.title || 'Kết quả tìm kiếm'}
               </h1>
               <p className="type-body-lg max-w-[680px] text-body">
-                {pageContent?.excerpt || 'Tìm theo tên sản phẩm, mã model hoặc thương hiệu. Kết quả chỉ gồm dữ liệu đã đủ điều kiện công khai.'}
+                {pageContent?.excerpt || 'Tìm theo tên sản phẩm, mã model hoặc thương hiệu.'}
               </p>
             </div>
 
-            <form action="/tim-kiem" className="rounded-sm border border-borderSoft bg-[#F7FAFF] p-2 shadow-soft" method="get" role="search">
+            <form action="/tim-kiem" className="min-w-0 rounded-sm border border-borderSoft bg-[#F7FAFF] p-2 shadow-soft" method="get" role="search">
               <div className="flex gap-2">
                 <label className="sr-only" htmlFor="public-search-query">
                   Từ khóa tìm kiếm
@@ -138,27 +138,20 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         </Container>
       </section>
 
-      <section className="pt-10 sm:pt-12">
+      <section className="pt-6 sm:pt-8">
         <Container className="space-y-7" size="narrow">
           {query ? (
             <>
-              <div className="flex flex-col gap-2 border-b border-borderSoft/50 pb-5 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <p className="type-caption font-bold uppercase tracking-[0.06em] text-primary">
-                    Từ khóa
-                  </p>
-                  <h2 className="mt-1 font-display text-[26px] font-extrabold leading-8 text-secondary">
-                    &ldquo;{query}&rdquo;
-                  </h2>
-                </div>
-                <p aria-live="polite" className="type-body-sm text-body">
-                  {total > 0 ? `${total} sản phẩm phù hợp` : 'Chưa có sản phẩm phù hợp'}
-                </p>
-              </div>
+              {total > 0 && (
+                <h2 aria-live="polite" className="break-words text-lg font-semibold text-secondary">
+                  {total} sản phẩm phù hợp với “{query}”
+                </h2>
+              )}
 
               <ProductGroupList
                 brandLogoBySlug={brandLogoBySlug}
                 columns="four"
+                searchQuery={query}
                 productGroups={searchResponse.items}
               />
 
@@ -191,7 +184,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               <p className="type-caption font-bold uppercase tracking-[0.06em] text-primary">
                 Bắt đầu tra cứu
               </p>
-              <h2 className="mt-2 font-display text-[26px] font-extrabold leading-8 text-secondary">
+              <h2 className="mt-2 font-display break-words text-[26px] font-extrabold leading-8 text-secondary">
                 Nhập từ khóa để tìm sản phẩm
               </h2>
               <p className="mt-3 max-w-[58ch] text-[15px] leading-7 text-body">

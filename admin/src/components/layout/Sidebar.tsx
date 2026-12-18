@@ -120,7 +120,7 @@ function SidebarItem({
         )}
       >
         <Icon className={cn('h-4 w-4 shrink-0 transition-colors', parentActive ? 'text-sky-100' : 'text-slate-400 group-hover:text-slate-100')} />
-        <span className="truncate">{item.label}</span>
+        <span className="whitespace-normal leading-5">{item.label}</span>
       </Link>
     );
   }
@@ -139,10 +139,10 @@ function SidebarItem({
           href={item.href}
           aria-current={pathname === item.href ? 'page' : undefined}
           data-sidebar-active={parentActive ? 'true' : undefined}
-          className="group flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-[13px]"
+          className="group flex min-h-10 min-w-0 flex-1 items-center gap-2 pl-3 py-2 text-[13px]"
         >
           <Icon className={cn('h-4 w-4 shrink-0 transition-colors', parentActive ? 'text-sky-100' : 'text-slate-400 group-hover:text-slate-100')} />
-          <span className="truncate">{item.label}</span>
+          <span className="whitespace-normal leading-5">{item.label}</span>
         </Link>
         <button
           type="button"
@@ -150,7 +150,7 @@ function SidebarItem({
           aria-expanded={expanded}
           onClick={onToggle}
           className={cn(
-            'flex w-10 items-center justify-center rounded-r-md text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-200',
+            'flex w-9 items-center justify-center rounded-r-md text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-200',
             parentActive ? 'text-white' : ''
           )}
         >
@@ -176,7 +176,7 @@ function SidebarItem({
                       : 'text-slate-400 hover:bg-white/[0.06] hover:text-white'
                   )}
                 >
-                  <span className="truncate">{child.label}</span>
+                  <span className="whitespace-normal leading-5">{child.label}</span>
                 </Link>
               );
             })}

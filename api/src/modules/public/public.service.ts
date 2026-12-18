@@ -315,6 +315,7 @@ export class PublicService {
       await Promise.all([
         this.publicRepository.publicModelCodeSummaryMap(
           result.items.map((item) => item.id),
+          query.q?.trim(),
         ),
         this.publicRepository.publicPriceSummaryMap(
           result.items.map((item) => item.id),

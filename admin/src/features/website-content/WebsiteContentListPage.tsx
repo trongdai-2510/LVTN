@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Image as ImageIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { LinkButton } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Pagination } from '@/components/data-table/Pagination';
 import { AdminFileThumbnail, type AdminPreviewFile } from '@/features/website-content/AdminFileThumbnail';
@@ -136,7 +136,10 @@ export function WebsiteContentListPage({ kind }: { kind: ContentKind }) {
         title={meta.title}
         subtitle={meta.subtitle}
       query={query}
-      queryPlaceholder={kind === 'banner' ? 'Tìm tên banner hoặc đường dẫn trang...' : undefined}
+      queryPlaceholder={
+        kind === 'redirect' ? 'Tìm đường dẫn cũ hoặc mới…'
+          : kind === 'banner' ? 'Tìm tên banner hoặc đường dẫn trang…' : undefined
+      }
       onQuery={(value) => {
         updateListUrl((next) => {
           if (value) next.set('q', value);
@@ -149,15 +152,20 @@ export function WebsiteContentListPage({ kind }: { kind: ContentKind }) {
       filters={<ContentListFilterControls kind={kind} filters={filters} onFilterChange={updateFilter} />}
       rightSlot={
         canCreate ?(
-          <Link href={`${meta.detailPath}/new`}>
-            <Button type="button">{contentCreateLabel(kind)}</Button>
-          </Link>
+          <LinkButton href={`${meta.detailPath}/new`}>{contentCreateLabel(kind)}</LinkButton>
         ) : null
       }
     >
       <Card className="min-h-[420px] overflow-hidden">
         {loading ?<ListSkeleton columns={kind === 'redirect' ?4 : 5} /> : error ?<ErrorBox error={error} context="load" /> : items.length === 0 ?(
-          <EmptyBox title="Chưa có bản ghi" description="Không có dữ liệu phù hợp với bộ lọc hiện tại." />
+          <EmptyBox
+            title={hasActiveFilters ? 'Không tìm thấy kết quả' : kind === 'redirect' ? 'Chưa có chuyển hướng' : 'Chưa có nội dung'}
+            description={
+              hasActiveFilters ? 'Thử đổi từ khóa hoặc xóa bộ lọc.'
+                : kind === 'redirect' ? 'Khi thay đổi đường dẫn, thêm chuyển hướng để khách vẫn mở được liên kết cũ.'
+                : 'Nội dung mới sẽ xuất hiện tại đây.'
+            }
+          />
         ) : (
           <>
             {kind === 'page-content' ?<PageContentRows items={items} /> : kind === 'banner' ?<BannerRows items={items} /> : <RedirectRows items={items} />}
@@ -260,7 +268,7 @@ function ContentListFilterControls({
         options={statusFilterOptions}
       />
       <CompactFilterSelect
-        label="Loại redirect"
+        label="Loại chuyển hướng"
         value={filters.redirect_type}
         onChange={(value) => onFilterChange('redirect_type', value)}
         options={redirectTypeFilterOptions}

@@ -155,8 +155,8 @@ function renderCategorySections({
                 })
               }
             >
-              <option value="level_1">Danh mục cấp 1 / Lớp ông</option>
-              <option value="level_2">Danh mục cấp 2 / Lớp cha</option>
+              <option value="level_1">Danh mục chính</option>
+              <option value="level_2">Danh mục con</option>
             </Select>
           </Field>
           <Field

@@ -91,7 +91,7 @@ export function buildQuickSpecs(
     }));
 
   if (curatedItems.length > 0) {
-    return curatedItems;
+    return curatedItems.slice(0, maxItems);
   }
 
   const orderedItems = [
@@ -102,6 +102,7 @@ export function buildQuickSpecs(
   const quickSpecs: QuickSpecItem[] = [];
 
   for (const definition of QUICK_SPEC_DEFINITIONS) {
+    if (quickSpecs.length >= maxItems) break;
     const matchedItem = orderedItems.find(
       (item) =>
         !takenIds.has(item.id) &&

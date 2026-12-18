@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { prepareRecaptcha } from '../../../../shared/recaptcha';
 import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 
@@ -35,8 +36,9 @@ type QuantityState = 'confirmed' | 'unspecified';
 function buildItemLabel(item: QuoteRequestItem) {
   const productName = item.product_name?.trim();
   const variantName = item.variant_name?.trim();
-  if (productName && variantName && productName.localeCompare(variantName, 'vi', { sensitivity: 'base' }) === 0) {
-    return productName;
+  if (variantName && variantName === item.model_code) return productName;
+  if (productName && variantName?.toLocaleLowerCase('vi').startsWith(productName.toLocaleLowerCase('vi'))) {
+    return variantName;
   }
   return [productName, variantName].filter(Boolean).join(' / ');
 }
@@ -292,8 +294,14 @@ export function QuoteRequestForm() {
     return (
       <div className="space-y-5 px-5 py-6 sm:px-7">
         <div className="rounded-lg bg-panel px-4 py-4 text-sm leading-6 text-body">
-          Danh sách yêu cầu đang trống. Bạn có thể chọn sản phẩm từ trang sản phẩm
-          rồi mở lại mục này.
+          Chưa có sản phẩm trong danh sách.
+          <Link
+            href="/san-pham/danh-sach"
+            onClick={closeQuoteRequest}
+            className="mt-2 block w-fit font-semibold text-primaryStrong hover:underline"
+          >
+            Chọn sản phẩm →
+          </Link>
         </div>
 
         <div className="flex flex-wrap justify-end gap-3">
@@ -345,6 +353,11 @@ export function QuoteRequestForm() {
               return (
                 <div className="border-t border-borderBlue/70 py-4 first:border-t-0 first:pt-0" key={item.key}>
                   <p className="text-sm font-semibold leading-6 text-secondary">{itemLabel}</p>
+                  {item.model_code && (
+                    <p className="mt-1 break-words text-sm text-body">
+                      Mã sản phẩm <strong className="text-primaryStrong">{item.model_code}</strong>
+                    </p>
+                  )}
                   {selectionDraft(item)?<fieldset disabled={isSubmitting} className="mt-3 min-w-0 space-y-3 rounded-lg border border-borderBlue bg-white p-3" data-selection-quote-item={item.product_variant_id??item.product_group_id}>
                     <legend className="px-1 text-sm font-semibold text-secondary">Nhu cầu đã chọn cho mặt hàng này</legend>
                     <p className="text-xs leading-5 text-body">{selectionDraft(item)!.title} · phiên bản {selectionDraft(item)!.version}. Xem lại, sửa hoặc bỏ trước khi gửi. Điều kiện chưa biết vẫn cần trao đổi kỹ thuật.</p>

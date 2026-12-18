@@ -425,6 +425,29 @@ export function ProductVariantSelector({
     );
   }
 
+  if (plan.mode === 'compact' && plan.groups.every((group) => group.id === 'model-code')) {
+    return (
+      <fieldset>
+        <legend className="text-sm font-semibold text-secondary">Chọn mã sản phẩm</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {variants.map((variant) => (
+            <button
+              key={variant.id}
+              type="button"
+              disabled={!isReady}
+              aria-pressed={variant.id === selectedVariantId}
+              title={variant.variant_name}
+              onClick={() => onSelectVariant(variant.id)}
+              className="min-h-11 max-w-full break-words rounded-md border border-borderSoft px-4 text-sm font-semibold text-secondary hover:border-primary aria-pressed:border-primaryStrong aria-pressed:bg-subtle aria-pressed:text-primaryStrong"
+            >
+              {variant.model_code?.trim() || variant.variant_name}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
+
   if (plan.mode === 'compact') {
     return (
       <div className="space-y-4">

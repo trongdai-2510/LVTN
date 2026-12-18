@@ -116,10 +116,10 @@ export function ProductDetailOverview({
   const categoryName = product_group.category_name?.trim() || null;
   const variantName = selectedVariant?.variant_name?.trim();
   const productCode = selectedVariant?.model_code?.trim() || product_group.model_code?.trim();
-  // Chỉ hiện dòng phụ khi tên biến thể khác tên sản phẩm (tránh lặp tiêu đề).
-  const showSubtitle =
-    Boolean(variantName) &&
-    variantName!.toLowerCase() !== product_group.name.trim().toLowerCase();
+  const groupName = product_group.name.trim();
+  const subtitle = variantName?.toLowerCase().startsWith(groupName.toLowerCase())
+    ? variantName.slice(groupName.length).trim()
+    : variantName;
   const quoteRequestItem = useMemo(
     () => buildProductQuoteRequestItem(product_group, selectedVariant),
     [product_group, selectedVariant]
@@ -175,8 +175,8 @@ export function ProductDetailOverview({
           {product_group.name}
         </h1>
 
-        {showSubtitle ? (
-          <p className="text-[17px] font-semibold leading-7 text-body">{variantName}</p>
+        {subtitle ? (
+          <p className="text-[17px] font-semibold leading-7 text-body">{subtitle}</p>
         ) : null}
         {productCode ? (
           <dl
@@ -191,14 +191,6 @@ export function ProductDetailOverview({
       </div>
 
       <div className="order-3 min-w-0 space-y-6 lg:order-none lg:col-start-2 lg:row-start-2">
-        <ProductQuickSpecs
-          highlightSpecs={highlight_specs}
-          sharedSpecGroups={shared_spec_groups}
-          tone="hero"
-          variantHighlightSpecs={selectedVariant?.highlight_specs ?? []}
-          variantSpecGroups={selectedVariant?.spec_groups ?? []}
-        />
-
         {variants.length > 1 ? (
           <div className="scroll-mt-28 border-t border-borderSoft/70 pt-5" id="product-configuration">
             <ProductVariantSelector
@@ -267,6 +259,13 @@ export function ProductDetailOverview({
           <ComparisonAction group={product_group} variant={selectedVariant}/>
         </div>
 
+        <ProductQuickSpecs
+          highlightSpecs={highlight_specs}
+          sharedSpecGroups={shared_spec_groups}
+          tone="hero"
+          variantHighlightSpecs={selectedVariant?.highlight_specs ?? []}
+          variantSpecGroups={selectedVariant?.spec_groups ?? []}
+        />
       </div>
     </section>
   );

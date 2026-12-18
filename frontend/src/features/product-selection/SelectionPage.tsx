@@ -299,7 +299,8 @@ export function SelectionPage({ title = 'Chọn thiết bị theo nhu cầu', de
         ? { product_variant_id: item.product_variant_id }
         : {}),
       product_name: item.name,
-      variant_name: item.model_code ?? item.variant_name ?? undefined,
+      variant_name: item.variant_name ?? undefined,
+      model_code: item.model_code ?? undefined,
       request_kind: 'quote',
       quantity: 1,
       selection_context: {

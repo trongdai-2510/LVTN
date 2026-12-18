@@ -16,7 +16,7 @@ export default function LoginPage() {
             <LoginForm />
           </Suspense>
         </section>
-        <footer className="pt-7 text-center text-xs text-[var(--login-muted)]">© Song Thành</footer>
+        <footer className="pt-7 text-center text-xs text-[var(--login-muted)]">© Song Thanh</footer>
       </div>
     </main>
   );

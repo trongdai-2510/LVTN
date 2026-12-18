@@ -12,11 +12,15 @@ export function normalizePublicSearchSlugQuery(value: string): string {
 export function publicSearchPatterns(value: string) {
   const slugQuery = normalizePublicSearchSlugQuery(value) || value.toLowerCase();
 
+  const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
+  const text = escapeLike(value);
+  const slug = escapeLike(slugQuery);
+
   return {
-    textPattern: `%${value}%`,
-    textPrefixPattern: `${value}%`,
+    textPattern: `%${text}%`,
+    textPrefixPattern: `${text}%`,
     slugQuery,
-    slugPattern: `%${slugQuery}%`,
-    slugPrefixPattern: `${slugQuery}%`
+    slugPattern: `%${slug}%`,
+    slugPrefixPattern: `${slug}%`
   };
 }

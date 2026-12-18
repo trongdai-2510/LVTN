@@ -8,6 +8,7 @@ import { useSiteShell } from '@/features/site-shell/SiteShellProvider';
 import { ComparisonAction } from '@/features/product-comparison/ComparisonAction';
 import { resolvePublicFileSource } from '@/lib/public-file';
 import type { PublicProductGroupListItem } from '@/types/contracts/public-product-groups';
+import { productCardContext } from './productCardContext';
 import { ProductCodeSummary } from './ProductCodeSummary';
 import { hasPublicPrice, ProductPrice } from './ProductPrice';
 import { TagGlyph, tagToneClass } from './tagAppearance';
@@ -22,8 +23,8 @@ export function ProductCatalogCard({
   const { openQuoteRequest } = useSiteShell();
   const [imageFailed, setImageFailed] = useState(false);
   const imageSource = resolvePublicFileSource(product.thumbnail_file);
-  const href = `/san-pham/${encodeURIComponent(product.slug)}`;
-  const showsPublicPrice = hasPublicPrice(product.public_price_summary);
+  const { href, name, priceSummary, variant, quoteItem } = productCardContext(product);
+  const showsPublicPrice = hasPublicPrice(priceSummary);
 
   return (
     <article
@@ -32,13 +33,13 @@ export function ProductCatalogCard({
       data-product-card="true"
     >
       <Link
-        aria-label={`Xem chi tiết ${product.name}`}
+        aria-label={`Xem chi tiết ${name}`}
         className="relative block h-full min-h-[128px] overflow-hidden border-r border-[#eef2f6] bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:h-[194px] sm:min-h-0 sm:border-b sm:border-r-0"
         href={href}
       >
         {imageSource && !imageFailed ? (
           <Image
-            alt={product.name}
+            alt={name}
             className="object-contain p-2.5 transition-transform duration-200 group-hover:scale-[1.035] motion-reduce:transition-none sm:p-5"
             fill
             onError={() => setImageFailed(true)}
@@ -58,8 +59,8 @@ export function ProductCatalogCard({
           {product.brand_name || 'Song Thanh'}
         </p>
         <Link className="mt-1 block text-secondary transition-colors hover:text-primaryStrong sm:mt-2" href={href}>
-          <h2 className="break-words text-[15px] font-semibold leading-5 [overflow-wrap:anywhere] sm:min-h-[48px] sm:text-base sm:leading-6" title={product.name}>
-            {product.name}
+          <h2 className="break-words text-[15px] font-semibold leading-5 [overflow-wrap:anywhere] sm:min-h-[48px] sm:text-base sm:leading-6" title={name}>
+            {name}
           </h2>
         </Link>
         {product.category_name ? (
@@ -69,10 +70,10 @@ export function ProductCatalogCard({
           <Link className={'inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-[11px] font-semibold hover:brightness-95 ' + tagToneClass(tag.tone_key)} href={`/san-pham/nhan/${encodeURIComponent(tag.slug)}`} key={tag.id}><TagGlyph className="h-3.5 w-3.5" icon={tag.icon_key} />{tag.name}</Link>
         )}</div> : null}
         <ProductCodeSummary product={product} />
-        <ComparisonAction group={product}/>
+        <ComparisonAction group={product} variant={variant} />
 
         <div className="mt-auto pt-2 sm:pt-3">
-          <ProductPrice summary={product.public_price_summary} />
+          <ProductPrice summary={priceSummary} />
         </div>
       </div>
       <div className="col-span-2 flex items-center justify-between gap-2 border-t border-[#e8edf4] px-3 text-sm font-semibold sm:mx-5 sm:mt-auto sm:px-0 sm:pt-3">
@@ -85,14 +86,10 @@ export function ProductCatalogCard({
         </Link>
         {!showsPublicPrice ? (
           <button
-            aria-label={`Yêu cầu báo giá ${product.name}`}
+            aria-label={`Yêu cầu báo giá ${name}`}
             className="inline-flex min-h-11 items-center rounded-lg px-2 text-secondary transition-colors hover:bg-[#f0f6fd] hover:text-primaryStrong"
             data-product-card-secondary-action="true"
-            onClick={() => openQuoteRequest({
-              product_group_id: product.id,
-              product_name: product.name,
-              request_kind: 'general'
-            })}
+            onClick={() => openQuoteRequest(quoteItem)}
             type="button"
           >
             Báo giá

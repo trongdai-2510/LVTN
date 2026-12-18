@@ -10,8 +10,6 @@ export const MODEL_CODE_ONLY_OPTION_LIMIT = 12;
 
 export const SEARCH_VARIANT_THRESHOLD = 8;
 
-export const COMPACT_VARIANT_THRESHOLD = 6;
-
 export const PREVIEW_SPEC_LIMIT = 3;
 
 export const MIN_GROUP_COVERAGE_RATIO = 0.6;
