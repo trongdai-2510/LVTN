@@ -164,7 +164,9 @@ export async function salesSettings(
       't.rate',
       't.basis',
       'u.display_name',
-      trx.raw("starts::text, ends::text, string_agg(p.name, ', ') as products"),
+      trx.raw(
+        "starts::text, ends::text, count(g.group_id)::int as product_count, string_agg(p.name, E'\\n' order by p.name) as products",
+      ),
     );
   return {
     history,
@@ -179,7 +181,11 @@ export async function salesSettings(
         'p.id',
         'p.name',
         'p.category_id',
-        'p.model_code',
+        trx.raw(`coalesce(nullif(trim(p.model_code), ''), (
+          select v.model_code from product_variant v
+          where v.product_group_id=p.id and v.deleted_at is null and nullif(trim(v.model_code),'') is not null
+          order by v.id limit 1
+        )) as model_code`),
         trx.raw(
           `(select g.tax_id from sales_tax_group g join sales_tax t on t.id=g.tax_id where g.group_id=p.id and (now() at time zone 'Asia/Ho_Chi_Minh')::date between t.starts and t.ends) as fixed_id`,
         ),

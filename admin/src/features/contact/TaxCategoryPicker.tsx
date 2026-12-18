@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { downloadExportFile } from '@/lib/exportFile';
 import css from './sales.module.css';
 
@@ -46,19 +46,40 @@ export function TaxCategoryPicker({
   save: (input: Record<string, unknown>) => void;
 }) {
   const [exporting, exportBusy] = useState(false),
-    [error, notify] = useState('');
+    [error, notify] = useState(''),
+    [pendingOnly, setPendingOnly] = useState(false),
+    [expanded, setExpanded] = useState('');
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const pending = groups.filter((g) => !g.fixed_id && !byId.get(g.category_id)?.tax_id);
+  const remaining = (c: Category) => (c.tax_id ? 0 : c.size - c.exceptions);
   async function download() {
     exportBusy(true);
     notify('');
     const title = 'Rà soát thuế GTGT';
     try {
-      const byId = new Map(categories.map((c) => [c.id, c]));
       const byRule = new Map(rules.map((t) => [t.id, t]));
       await downloadExportFile({
         title,
         format: 'xlsx',
         filename: 'Song Thanh - ' + title,
         tables: [
+          ...(pending.length
+            ? [
+                {
+                  title: 'Chưa gán thuế',
+                  rows: pending.map((g) => ({
+                    'Danh mục cha': byId.get(g.category_id)?.parent,
+                    'Danh mục con': byId.get(g.category_id)?.name,
+                    'Nhóm sản phẩm': g.name,
+                    'Mã hàng đại diện': g.model_code,
+                    'Mã phân loại đối chiếu': '',
+                    'Thuế suất xác nhận (%)': '',
+                    'Căn cứ xác nhận': '',
+                    'ID nhóm': g.id,
+                  })),
+                },
+              ]
+            : []),
           {
             title: 'Danh mục',
             rows: categories.map((c) => ({
@@ -66,7 +87,8 @@ export function TaxCategoryPicker({
               'Danh mục con': c.name,
               'Số nhóm sản phẩm': c.size,
               'Số nhóm có thuế riêng': c.exceptions,
-              'Mức đang áp dụng': desc(c.tax_id),
+              'Số nhóm chưa gán': remaining(c),
+              'Mức theo danh mục': c.tax_id ? desc(c.tax_id) : '',
               'Thuế suất đề xuất (%)': '',
               'Căn cứ xác nhận': '',
             })),
@@ -79,7 +101,7 @@ export function TaxCategoryPicker({
               return {
                 'Danh mục': c?.parent,
                 'Danh mục con': c?.name,
-                'Mã sản phẩm': g.model_code,
+                'Mã hàng đại diện': g.model_code,
                 'Nhóm sản phẩm': g.name,
                 'Nguồn thuế': g.fixed_id ? 'Gán riêng' : t ? 'Theo danh mục' : 'Chọn trên phiếu',
                 'GTGT hiện tại': t ? t.rate + '%' : '',
@@ -104,8 +126,12 @@ export function TaxCategoryPicker({
     [checked, setChecked] = useState<string[]>([]),
     [preview, show] = useState(false);
   const parents = [...new Set(categories.map((c) => c.parent))];
+  const search = normalize(query);
   const visible = categories.filter(
-    (c) => (!parent || c.parent === parent) && normalize(c.parent + ' ' + c.name).includes(normalize(query)),
+    (c) =>
+      (!pendingOnly || remaining(c) > 0) &&
+      (!parent || c.parent === parent) &&
+      normalize(c.parent + ' ' + c.name).includes(search),
   );
   const selected = categories.filter((c) => checked.includes(c.id));
   const target = taxes.find((t) => String(t.id) === rate);
@@ -117,8 +143,6 @@ export function TaxCategoryPicker({
     const t = taxes.find((x) => x.id === id);
     return t ? t.rate + '%' : 'Chọn trên phiếu';
   };
-  const count = categories.reduce((n, c) => n + c.size, 0);
-  const fixed = categories.reduce((n, c) => n + (c.tax_id ? c.size : c.exceptions), 0);
   function toggle(ids: string[], add: boolean) {
     setChecked(add ? [...new Set([...checked, ...ids])] : checked.filter((id) => !ids.includes(id)));
   }
@@ -193,7 +217,7 @@ export function TaxCategoryPicker({
         <>
           <div className={css.row}>
             <strong>
-              {number(fixed)} / {number(count)} nhóm đã tự điền thuế
+              {number(groups.length - pending.length)} / {number(groups.length)} nhóm đã có thuế
             </strong>
             <button type="button" onClick={download} disabled={exporting}>
               {exporting ? 'Đang xuất…' : 'Xuất bảng rà soát'}
@@ -229,41 +253,82 @@ export function TaxCategoryPicker({
               />
             </label>
           </div>
-          <label className={css.pick}>
-            <input
-              type="checkbox"
-              checked={all}
-              disabled={!visible.length}
-              ref={(el) => {
-                if (el) el.indeterminate = !all && visible.some((c) => checked.includes(c.id));
-              }}
-              onChange={(e) =>
-                toggle(
-                  visible.map((c) => c.id),
-                  e.target.checked,
-                )
-              }
-            />
-            Chọn cả {visible.length} danh mục đang hiển thị
-          </label>
+          <div className={css.row}>
+            <label className={css.pick}>
+              <input
+                type="checkbox"
+                checked={pendingOnly}
+                onChange={(e) => {
+                  setPendingOnly(e.target.checked);
+                  setChecked([]);
+                }}
+              />
+              Chỉ xem danh mục còn thiếu thuế ({number(pending.length)} nhóm)
+            </label>
+            <label className={css.pick}>
+              <input
+                type="checkbox"
+                checked={all}
+                disabled={!visible.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = !all && visible.some((c) => checked.includes(c.id));
+                }}
+                onChange={(e) =>
+                  toggle(
+                    visible.map((c) => c.id),
+                    e.target.checked,
+                  )
+                }
+              />
+              Chọn cả {visible.length} danh mục
+            </label>
+          </div>
           <div className={css.categoryList}>
             {!visible.length && <p>Không tìm thấy danh mục.</p>}
             {visible.map((c) => (
-              <label key={c.id} data-checked={checked.includes(c.id)}>
-                <input
-                  type="checkbox"
-                  checked={checked.includes(c.id)}
-                  onChange={(e) => toggle([c.id], e.target.checked)}
-                />
-                <span>
-                  {c.name}
-                  <small>
-                    {!parent && c.parent + ' · '}
-                    {number(c.size)} nhóm{c.exceptions ? ' · ' + c.exceptions + ' nhóm có thuế riêng' : ''}
-                  </small>
-                </span>
-                <span>{desc(c.tax_id)}</span>
-              </label>
+              <Fragment key={c.id}>
+                <div className={css.categoryRow}>
+                  <label data-checked={checked.includes(c.id)}>
+                    <input
+                      type="checkbox"
+                      checked={checked.includes(c.id)}
+                      onChange={(e) => toggle([c.id], e.target.checked)}
+                    />
+                    <span>
+                      {c.name}
+                      <small>
+                        {!parent && c.parent + ' · '}
+                        {number(c.size)} nhóm
+                        {c.exceptions ? ' · ' + number(c.exceptions) + ' nhóm có thuế riêng' : ''}
+                      </small>
+                    </span>
+                  </label>
+                  {remaining(c) ? (
+                    <button
+                      type="button"
+                      aria-expanded={expanded === c.id}
+                      aria-label={`${c.name}, ${remaining(c)} nhóm chưa gán thuế`}
+                      onClick={() => setExpanded(expanded === c.id ? '' : c.id)}
+                    >
+                      {expanded === c.id ? 'Thu gọn' : number(remaining(c)) + ' chưa gán'}
+                    </button>
+                  ) : (
+                    <b>{c.tax_id ? desc(c.tax_id) : c.size ? 'Đã gán riêng' : 'Trống'}</b>
+                  )}
+                </div>
+                {expanded === c.id && (
+                  <ul className={css.pendingGroups} aria-label={'Chưa gán thuế trong ' + c.name}>
+                    {pending
+                      .filter((g) => g.category_id === c.id)
+                      .map((g) => (
+                        <li key={g.id}>
+                          {g.name}
+                          <small>{g.model_code || 'Chưa có mã hàng'}</small>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </Fragment>
             ))}
           </div>
           <div className={css.row}>

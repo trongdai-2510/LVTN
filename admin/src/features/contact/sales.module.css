@@ -100,6 +100,21 @@
   border-bottom: 1px solid #dde6ef;
   font-variant-numeric: tabular-nums;
 }
+.productScope summary {
+  color: #125588;
+  font-size: 14px;
+  cursor: pointer;
+  padding-block: 6px;
+}
+.productScope > div {
+  overflow: auto;
+  max-height: 12rem;
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.8;
+  padding-inline: 10px;
+  background: #f1f7fb;
+}
 .dialog small,
 .ledger small {
   display: block;
@@ -250,6 +265,31 @@
 }
 .categoryList > div {
   cursor: default;
+}
+.categoryList > div.categoryRow {
+  padding-block: 0;
+}
+.dialog .categoryRow label {
+  flex: 1;
+  border-bottom: 0;
+  padding-inline: 0;
+}
+.dialog .categoryRow button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pendingGroups {
+  padding: 0 12px 0 35px;
+  background: #f1f7fb;
+  list-style: none;
+}
+.pendingGroups li {
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.pendingGroups li + li {
+  border-top: 1px solid #dce6ee;
 }
 .categoryList label:hover,
 .categoryList label[data-checked='true'] {

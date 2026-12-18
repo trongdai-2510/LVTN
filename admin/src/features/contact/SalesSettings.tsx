@@ -20,7 +20,14 @@ type Data = {
   categories: Category[];
   warnings: { name: string; rate: number; days: number; ends: string }[];
   history: Policy[];
-  taxes: (Tax & { basis: string; starts: string; ends: string; products?: string; display_name: string })[];
+  taxes: (Tax & {
+    basis: string;
+    starts: string;
+    ends: string;
+    products?: string;
+    product_count: number;
+    display_name: string;
+  })[];
   groups: ProductGroup[];
 };
 const endpoint = '/song-thanh/sales-settings';
@@ -52,7 +59,7 @@ export function SalesSettings({
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   const commonTaxes = data?.taxes.filter((t) => !t.products && t.starts <= today && today <= t.ends) ?? [];
   const displayDate = (iso: string) => iso.split('-').reverse().join('/');
-  const matchingGroups = data?.groups.filter((g) => requestGroups.includes(g.id)) ?? [];
+  const matchingGroups = data?.groups.filter((g) => !g.fixed_id && requestGroups.includes(g.id)) ?? [];
   const active = data?.history.find((p) => p.id === data.current);
   async function load(body?: Record<string, unknown>) {
     setBusy(true);
@@ -284,18 +291,11 @@ export function SalesSettings({
                 </div>
                 {!!data.warnings.length && (
                   <div className={css.warning}>
-                    Sắp hết hạn ·{' '}
-                    {data.warnings
-                      .map(
-                        (w) =>
-                          w.name +
-                          ' ' +
-                          w.rate +
-                          '% (' +
-                          (w.days ? 'còn ' + w.days + ' ngày' : 'hôm nay') +
-                          ')',
-                      )
-                      .join(' · ')}
+                    {data.warnings.filter((w) => w.ends === data.warnings[0].ends).length} quy định hết hạn{' '}
+                    {data.warnings[0].days ? 'ngày ' + displayDate(data.warnings[0].ends) : 'hôm nay'}.
+                    <button type="button" onClick={() => select('history')}>
+                      Xem thời hạn
+                    </button>
                   </div>
                 )}
                 <h3>Thêm quy định thuế</h3>
@@ -411,8 +411,15 @@ export function SalesSettings({
                   {t.name} · {t.rate}%
                 </b>
                 <p>
-                  {displayDate(t.starts)} → {displayDate(t.ends)} · {t.products || 'Dùng chung'}
+                  {displayDate(t.starts)} → {displayDate(t.ends)}
+                  {!t.products && ' · Dùng chung'}
                 </p>
+                {t.products && (
+                  <details className={css.productScope}>
+                    <summary>{t.product_count} nhóm sản phẩm</summary>
+                    <div tabIndex={0}>{t.products}</div>
+                  </details>
+                )}
                 <small>
                   {t.basis} · {t.display_name}
                 </small>
