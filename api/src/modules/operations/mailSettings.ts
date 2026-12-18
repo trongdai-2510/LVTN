@@ -132,13 +132,10 @@ export function draft(previous: Config, input: Record<string, unknown>): Config 
 }
 export function operationsTransport(c: Config = initial()) {
   const secure = process.env.SMTP_SECURE === 'true';
-  if (
-    !process.env.SMTP_HOST ||
-    (!c.version && !process.env.SMTP_FROM) ||
-    (c.sender && !hasPassword(c)) ||
-    (c.version && !c.sender)
-  )
-    problem('Thiếu máy chủ, tài khoản hoặc mật khẩu ứng dụng.');
+  if (!process.env.SMTP_HOST) problem('Chưa cấu hình máy chủ SMTP.');
+  if ((!c.version && !process.env.SMTP_FROM) || (c.version && !c.sender))
+    problem('Nhập địa chỉ email gửi.');
+  if (c.sender && !hasPassword(c)) problem('Nhập mật khẩu ứng dụng của hộp thư gửi.');
   return createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || (secure ? 465 : 587)),

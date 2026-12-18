@@ -16,7 +16,7 @@ import {
   websiteMail,
   type Config,
 } from './mailSettings';
-import { samples, sampleLetter } from './mailTemplates';
+import { samples } from './mailTemplates';
 
 @Controller('song-thanh/operations/mail')
 @UseGuards(AuthGuard)
@@ -71,10 +71,11 @@ export class MailSettingsController {
     const config = await this.current(actor);
     if (config.version !== body?.version || !config.version || !hasPassword(config))
       problem('Lưu hộp thư gửi trước khi thử.', 409);
-    if (typeof body.kind !== 'string' || !Object.keys(samples()).includes(body.kind)) problem('Chọn mẫu thư.');
+    const letters = samples();
+    if (typeof body.kind !== 'string' || !Object.keys(letters).includes(body.kind)) problem('Chọn mẫu thư.');
     if (this.sampleAfter > Date.now()) problem('Đợi 30 giây trước khi gửi thử lại.', 429);
     this.sampleAfter = Date.now() + 30000;
-    await deliver(this.connection.db, config, config.sender, sampleLetter(body.kind));
+    await deliver(this.connection.db, config, config.sender, letters[body.kind]);
     return { accepted: true };
   }
   @Put() async save(@CurrentUser() actor: Actor, @Body() body: Record<string, unknown>) {

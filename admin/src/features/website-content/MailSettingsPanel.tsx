@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -30,11 +30,16 @@ function message(e: unknown) {
   return e instanceof ApiClientError ? e.serverMessage : 'Không thể kết nối máy chủ.';
 }
 export function MailSettingsPanel() {
+  const previewObserver = useRef<ResizeObserver | null>(null);
+  useEffect(() => () => previewObserver.current?.disconnect(), []);
   const [saved, setSaved] = useState<Settings>(),
     [form, setForm] = useState<Config>(),
     [password, setPassword] = useState(''),
     [kind, setKind] = useState<Kind>('exchange'),
     [busy, setBusy] = useState(''),
+    [sampleStatus, setSampleStatus] = useState<{ message: string; error?: boolean }>(),
+    [cooldown, setCooldown] = useState(0),
+    [retryAt, setRetryAt] = useState(0),
     [notice, setNotice] = useState(''),
     [error, setError] = useState('');
   function apply(s: Settings) {
@@ -57,8 +62,18 @@ export function MailSettingsPanel() {
       active = false;
     };
   }, []);
+  useEffect(() => {
+    if (!retryAt) return;
+    const tick = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setCooldown(seconds);
+      if (!seconds) window.clearInterval(tick);
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [retryAt]);
   if (!saved || !form) return <p role="status">{error || 'Đang tải cài đặt email…'}</p>;
   function reset() {
+    setSampleStatus(undefined);
     setNotice('');
     setError('');
   }
@@ -69,6 +84,14 @@ export function MailSettingsPanel() {
   const keep = saved.hasPassword && form.sender === saved.sender;
   const dirty =
     !!password || Object.keys(form).some((k) => form[k as keyof Config] !== saved[k as keyof Config]);
+  const missingPassword = !keep && !password.trim();
+  const sampleHint = !saved.host
+    ? 'Chưa cấu hình máy chủ SMTP.'
+    : missingPassword
+      ? 'Nhập và lưu mật khẩu ứng dụng để gửi thử.'
+      : dirty || !saved.version
+        ? 'Lưu cài đặt trước khi gửi thử.'
+        : 'Gửi thử đến ' + saved.sender;
   async function run(action: 'save' | 'verify' | 'sample') {
     if (busy) return;
     setBusy(action);
@@ -76,7 +99,9 @@ export function MailSettingsPanel() {
     try {
       if (action === 'sample' && saved) {
         await apiClient.post(path + '/sample', { kind, version: saved.version });
-        setNotice('Máy chủ đã nhận thư thử gửi đến ' + saved.sender + '.');
+        setCooldown(30);
+        setRetryAt(Date.now() + 30000);
+        setSampleStatus({ message: 'Đã gửi mẫu ' + templates[kind] + ' đến ' + saved.sender + '.' });
       } else if (action === 'save') {
         apply(await apiClient.put<Settings>(path, { ...form, password }));
         setNotice('Đã lưu. Cài đặt mới có hiệu lực ngay.');
@@ -85,7 +110,8 @@ export function MailSettingsPanel() {
         setNotice('Kết nối thành công. Chưa gửi thư.');
       }
     } catch (e) {
-      setError(message(e));
+      if (action === 'sample') setSampleStatus({ message: message(e), error: true });
+      else setError(message(e));
     } finally {
       setBusy('');
     }
@@ -95,11 +121,11 @@ export function MailSettingsPanel() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (dirty) void run('save');
+          if (dirty || (!saved.version && saved.hasPassword)) void run('save');
         }}
         className="rounded-xl border border-border bg-panel px-5 py-5 sm:px-6"
       >
-        <fieldset disabled={!!busy} className="min-w-0 space-y-4">
+        <fieldset disabled={!!busy} className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
               <Mail size={20} />
@@ -134,6 +160,7 @@ export function MailSettingsPanel() {
             <Input
               type="password"
               maxLength={256}
+              required={!keep}
               autoComplete="new-password"
               value={password}
               placeholder={keep ? 'Đã lưu · Để trống để giữ nguyên' : 'Nhập mật khẩu ứng dụng của hộp thư'}
@@ -143,6 +170,16 @@ export function MailSettingsPanel() {
               }}
             />
           </label>
+          {saved.host === 'smtp.gmail.com' && !keep && (
+            <a
+              className="inline-block text-sm text-primary underline underline-offset-2"
+              href="https://myaccount.google.com/apppasswords"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Tạo mật khẩu ứng dụng Google ↗
+            </a>
+          )}
           <label className="block space-y-1 text-sm font-medium">
             <span>Nhận phản hồi tại</span>
             <select
@@ -187,10 +224,18 @@ export function MailSettingsPanel() {
             ))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button type="button" variant="secondary" onClick={() => void run('verify')}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={missingPassword || !saved.host}
+              onClick={() => void run('verify')}
+            >
               {busy === 'verify' ? 'Đang kiểm tra…' : 'Kiểm tra kết nối'}
             </Button>
-            <Button type="submit" disabled={!dirty}>
+            <Button
+              type="submit"
+              disabled={(!dirty && (!!saved.version || !saved.hasPassword)) || missingPassword}
+            >
               <Save size={16} />
               {busy === 'save' ? 'Đang lưu…' : 'Lưu cài đặt'}
             </Button>
@@ -218,19 +263,36 @@ export function MailSettingsPanel() {
             type="button"
             size="sm"
             variant="secondary"
-            disabled={!!busy || dirty || !saved.hasPassword || !saved.version}
+            disabled={!!busy || cooldown > 0 || dirty || !saved.hasPassword || !saved.version || !saved.host}
             onClick={() => void run('sample')}
           >
-            {busy === 'sample' ? 'Đang gửi…' : 'Gửi mẫu về hộp thư gửi'}
+            {busy === 'sample'
+              ? 'Đang gửi…'
+              : cooldown
+                ? 'Gửi lại sau ' + cooldown + ' giây'
+                : 'Gửi thử mẫu này'}
           </Button>
         </div>
+        <p
+          role={sampleStatus?.error ? 'alert' : 'status'}
+          className={
+            'break-words text-sm ' +
+            (sampleStatus?.error ? 'text-red-700' : sampleStatus ? 'text-teal-800' : 'text-slate-600')
+          }
+        >
+          {sampleStatus?.message || sampleHint}
+        </p>
         <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 border-b border-border">
           {(Object.keys(templates) as Kind[]).map((k) => (
             <button
               key={k}
               type="button"
               aria-pressed={k === kind}
-              onClick={() => setKind(k)}
+              disabled={busy === 'sample'}
+              onClick={() => {
+                setKind(k);
+                setSampleStatus(undefined);
+              }}
               className={
                 'border-b-2 py-2 text-sm font-medium ' +
                 (k === kind ? 'border-primary text-primary' : 'border-transparent text-slate-600')
@@ -240,13 +302,20 @@ export function MailSettingsPanel() {
             </button>
           ))}
         </div>
-        <p className="break-words text-sm text-slate-600">
-          Dữ liệu minh họa · {form.display_name} &lt;{form.sender}&gt;
-        </p>
+        <p className="break-words text-sm text-slate-600">Dữ liệu minh họa · {form.display_name}</p>
         <p className="mb-3 font-medium">{saved.samples[kind].subject}</p>
         <iframe
           title="Xem trước email"
-          className="h-[710px] sm:h-[610px] w-full rounded-xl border border-border"
+          className="block w-full rounded-xl border border-border"
+          onLoad={({ currentTarget: frame }) => {
+            previewObserver.current?.disconnect();
+            const body = frame.contentDocument?.body;
+            if (!body) return;
+            previewObserver.current = new ResizeObserver(() => {
+              frame.style.height = Math.ceil(body.getBoundingClientRect().height + 2) + 'px';
+            });
+            previewObserver.current.observe(body);
+          }}
           sandbox="allow-same-origin"
           srcDoc={saved.samples[kind].html}
         />
