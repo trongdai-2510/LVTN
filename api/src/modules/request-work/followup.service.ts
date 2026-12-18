@@ -24,6 +24,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 const sharp: typeof import('sharp').default = require('sharp');
 import { KnexService } from '../../db/knex.service';
 import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
+import { taxWarnings } from './taxCategories';
 import { appendRequestEvent } from './requestEvents';
 import { preventDuplicatePublicSubmission } from '../public/publicSubmission';
 import { resolveCustomerIdentity, recordCustomerMatchReview } from '../customer/customerIdentity';
@@ -185,6 +186,7 @@ export class FollowupService {
           'serviced_at',
           'amount',
           'order_ref',
+          'is_demo',
           'tax_amount',
           'paid_amount',
           'price_review',
@@ -227,7 +229,7 @@ export class FollowupService {
       const config = await readMail(trx);
       const recipient = validAddress(parent.email) ? parent.email : null;
       return {
-        customerMail: !!recipient && config.customer_enabled,
+        customerMail: !row?.is_demo && !!recipient && config.customer_enabled,
         recipient,
         publicSite: customerSite(config.sender, recipient),
         ledger: await ledger(trx, row, manager),
@@ -270,6 +272,7 @@ export class FollowupService {
       pending: "q.stage in ('won','aftercare') and q.commission>0 and q.paid_at is null",
       paid: 'q.paid_at is not null',
       closed: "q.stage in ('won','lost','resolved')",
+      demo: 'q.is_demo',
     };
     if (
       typeof search !== 'string' ||
@@ -329,6 +332,7 @@ export class FollowupService {
               'f.paid_at',
               'f.order_ref',
               'f.amount',
+              trx.raw('coalesce(f.is_demo,false) as is_demo'),
               trx.raw('?::text as source', [source]),
               trx.raw('coalesce(f.beneficiary,p.assigned_to) as staff'),
             );
@@ -349,7 +353,10 @@ export class FollowupService {
       const scoped = () => (staff ? base().where('q.staff', Number(staff)) : base());
       const counts = await scoped().first(
         ...Object.entries(filters).map(([key, sql]) =>
-          trx.raw('count(*) filter(where ' + sql + ')::int as ??', [key]),
+          trx.raw(
+            'count(*) filter(where ' + (key === 'demo' ? '' : 'not q.is_demo and ') + sql + ')::int as ??',
+            [key],
+          ),
         ),
       );
       if (summary) {
@@ -368,10 +375,17 @@ export class FollowupService {
               .orderBy('r.month', 'desc')
               .first(trx.raw("to_char(r.month,'YYYY-MM') as month"))
           : null;
-        return { manager, counts, sales, unread_month: unread?.month };
+        return {
+          manager,
+          counts,
+          sales,
+          unread_month: unread?.month,
+          warnings: manager ? await taxWarnings(trx) : [],
+        };
       }
       const items = await scoped()
         .select('q.*', 'a.display_name')
+        .where('q.is_demo', filter === 'demo')
         .whereRaw('(' + filters[filter] + ')')
         .orderByRaw(
           "case when q.stage='callback' then 0 when q.appointment<=now() then 1 when q.stage='review' then 2 when q.response is not null then 3 when q.stage='assigned' then 4 else 5 end, q.appointment asc nulls last, q.paid_at desc nulls last, q.created_at desc, q.id",
@@ -381,6 +395,7 @@ export class FollowupService {
       if (customerId)
         return { manager, counts, items: items.slice(0, 10), results: [], more: items.length > 10 };
       const results = await base()
+        .where('q.is_demo', false)
         .whereNotNull('q.staff')
         .groupBy('q.staff', 'a.display_name')
         .orderBy('a.display_name')
@@ -636,6 +651,7 @@ export class FollowupService {
             allow('won', 'aftercare');
             if (!manager || actor.logic_user_id === row.beneficiary)
               throw requestError('FOLLOWUP_FORBIDDEN', 'Chỉ quản lý độc lập được xác nhận chi.', 403);
+            if (row.is_demo) invalid('Đơn thử không được chi hoa hồng.');
             if (row.paid_at || !(Number(row.net_commission ?? row.commission) > 0)) throw conflict();
             if (row.payout_after && +new Date(row.payout_after) > Date.now())
               invalid('Chưa đến ngày chi hoa hồng.');
@@ -727,7 +743,7 @@ export class FollowupService {
               const group = original?.product_group_id ?? product?.product_group_id;
               const fixed = taxes.find((t) => t.groups.includes(group));
               const tax = taxes.find((t) => t.id === raw.tax_id);
-              if (!tax || (fixed && tax.id !== fixed.id) || (!fixed && tax.groups.length))
+              if (!tax || (fixed && tax.id !== fixed.id) || (!fixed && !tax.common))
                 invalid('Kiểm tra nhóm thuế của ' + line.name + (fixed ? ' · ' + fixed.name : ''));
               if (raw.rate !== undefined && raw.rate !== tax.rate)
                 invalid('Thuế suất đã thay đổi. Kiểm tra lại ' + line.name + '.');
@@ -815,6 +831,7 @@ export class FollowupService {
               'Nhập mã đơn thực tế.',
               100,
             ).toUpperCase();
+            update.is_demo = String(update.order_ref).startsWith('DEMO-');
             update.stage = 'ordered';
             break;
           }
@@ -853,7 +870,8 @@ export class FollowupService {
                 ? await trx('sales_policy').where('id', row.sales_policy_id).first()
                 : null;
               const bp = policy ? rateFor(policy, Number(row.amount)) : integer(input.rate_bp, 0, 10000);
-              if (policy) update.payout_after = trx.raw("now()+?*interval '1 day'", [policy.hold_days]);
+              if (policy && !row.is_demo)
+                update.payout_after = trx.raw("now()+?*interval '1 day'", [policy.hold_days]);
               update.rate_bp = details.rate_bp = bp;
               update.commission = details.commission = commission(Number(row.amount), bp);
               update.stage = 'won';
@@ -1021,6 +1039,7 @@ export class FollowupService {
         .forUpdate()
         .first();
       if (!row) throw unavailable();
+      if (row.is_demo) problem('Đơn thử không gửi email cho khách.', 403);
       const kind = input?.kind;
       let letter: ReturnType<typeof linkLetter>;
       let key: string;

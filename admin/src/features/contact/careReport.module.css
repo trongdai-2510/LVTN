@@ -403,3 +403,14 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+.report .expiring > button {
+  margin-top: 8px;
+  min-height: 32px;
+  padding: 4px 0;
+  color: #8a4108;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.report .expiring > button:hover {text-decoration: underline;}

@@ -136,6 +136,7 @@ type State = {
   price_review?: boolean;
   taxes: Tax[];
   policyReady: boolean;
+  is_demo?: boolean;
   tax_amount?: string;
   payout_after?: string;
   paid_amount?: string;
@@ -221,6 +222,7 @@ export function FollowupPanel({
   defaults?: Line[];
 }) {
   const path = '/song-thanh/followup/' + source + '/' + id;
+  const [testOrder, setTestOrder] = useState(false);
   const [data, setData] = useState<State | null>(null);
   const [action, setAction] = useState(''),
     [lines, setLines] = useState<Line[]>([emptyLine()]);
@@ -361,7 +363,7 @@ export function FollowupPanel({
   const payable = data?.net_commission ?? data?.commission;
   const taxOptions = (l: Line) => {
     const fixed = data?.taxes.find((t) => l.group && t.groups.includes(l.group));
-    return fixed ? [fixed] : (data?.taxes.filter((t) => !t.groups.length) ?? []);
+    return fixed ? [fixed] : (data?.taxes.filter((t) => t.common) ?? []);
   };
   function requestedQuantity(line: Line) {
     const matches = defaults.filter((d) =>
@@ -374,7 +376,7 @@ export function FollowupPanel({
   const draft = lines.map((line) => {
     const available = taxOptions(line);
     const selected =
-      available.length === 1 && available[0].groups.length > 0
+      available.length === 1 && available[0].groups.includes(line.group ?? '')
         ? available[0]
         : available.find((t) => t.id === line.tax_id);
     return { ...line, tax_id: selected?.id, rate: selected?.rate };
@@ -408,6 +410,7 @@ export function FollowupPanel({
       (a !== 'payout' ||
         (data?.manager &&
           !data.can_submit &&
+          !data.is_demo &&
           !openReturn &&
           !waiting &&
           !data.paid_at &&
@@ -486,6 +489,7 @@ export function FollowupPanel({
     if (key === choice) return;
     if (dirty.current && !window.confirm('Bỏ nội dung đang nhập để chuyển thao tác?')) return;
     dirty.current = false;
+    setTestOrder(false);
     setAction(key);
     setNotice('');
     setError('');
@@ -795,6 +799,9 @@ export function FollowupPanel({
                   <p>{line.reason}</p>
                 </div>
               ))}
+            {data.is_demo && (
+              <strong className={styles.guide}>Đơn thử · Không tính doanh số, không chi hoa hồng</strong>
+            )}
             <dl className={data.order_ref ? styles.orderSummary : undefined}>
               {data.order_ref && (
                 <div>
@@ -831,22 +838,29 @@ export function FollowupPanel({
                     {money(data.amount!)} trước thuế × {data.ledger.bp / 100}%
                   </small>
                   <small className="block">
-                    {data.ledger.hold_days
-                      ? 'Chờ ' + data.ledger.hold_days + ' ngày sau duyệt'
-                      : 'Có thể chi sau khi duyệt'}
+                    {data.is_demo
+                      ? 'Mô phỏng · Không chi tiền'
+                      : data.ledger.hold_days
+                        ? 'Chờ ' + data.ledger.hold_days + ' ngày sau duyệt'
+                        : 'Có thể chi sau khi duyệt'}
                   </small>
                 </div>
               )}
               {data.commission != null && (
                 <div>
-                  <dt>Hoa hồng hiện tại · {(data.ledger?.current_bp ?? data.rate_bp ?? 0) / 100}%</dt>
+                  <dt>
+                    {data.is_demo ? 'Hoa hồng mô phỏng' : 'Hoa hồng hiện tại'} ·{' '}
+                    {(data.ledger?.current_bp ?? data.rate_bp ?? 0) / 100}%
+                  </dt>
                   <dd>{money(payable!)}</dd>
                   {data.net_commission != null && data.net_commission !== data.commission && (
                     <small>
                       Ban đầu {money(data.commission)} · {(data.rate_bp ?? 0) / 100}%
                     </small>
                   )}
-                  {!data.paid_at && waiting && <small>Được chi từ {date(data.payout_after!)}</small>}
+                  {!data.is_demo && !data.paid_at && waiting && (
+                    <small>Được chi từ {date(data.payout_after!)}</small>
+                  )}
                   {!data.paid_at && openReturn && <small>Tạm giữ khi đang đổi trả</small>}
                   {approval && (
                     <small className="block">
@@ -858,7 +872,7 @@ export function FollowupPanel({
                       Đã chi {money(data.paid_amount ?? data.commission)} · Phiếu {data.receipt} ·{' '}
                       {date(data.paid_at)}
                     </small>
-                  ) : Number(payable) > 0 ? (
+                  ) : !data.is_demo && Number(payable) > 0 ? (
                     <CareStage stage="pending" />
                   ) : null}
                 </div>
@@ -1121,7 +1135,9 @@ export function FollowupPanel({
                           Thuế GTGT
                           {taxOptions(l).length === 0 ? (
                             <span className={styles.taxMissing}>Chưa có nhóm phù hợp</span>
-                          ) : taxOptions(l).length === 1 && taxOptions(l)[0].groups.length > 0 && l.tax_id ? (
+                          ) : taxOptions(l).length === 1 &&
+                            taxOptions(l)[0].groups.includes(l.group ?? '') &&
+                            l.tax_id ? (
                             <span className={styles.taxValue}>
                               {l.rate}% · {taxOptions(l)[0].name}
                             </span>
@@ -1254,9 +1270,22 @@ export function FollowupPanel({
                       </>
                     )}
                     <label>
-                      Mã đơn thực tế
-                      <input required name="reference" maxLength={100} />
+                      Mã đơn hàng
+                      <input
+                        required
+                        name="reference"
+                        maxLength={100}
+                        placeholder="VD 2026-001 hoặc DEMO-001 để thử"
+                        onChange={(e) =>
+                          setTestOrder(e.target.value.trim().toUpperCase().startsWith('DEMO-'))
+                        }
+                      />
                     </label>
+                    {testOrder && (
+                      <strong className={styles.guide}>
+                        Mã DEMO- tạo đơn thử, không tính doanh số và không chi hoa hồng.
+                      </strong>
+                    )}
                     {data.response === 'accept' ? (
                       <OrderLines lines={latest} />
                     ) : (
@@ -1364,7 +1393,7 @@ export function FollowupPanel({
               <div className={styles.customerLink}>
                 <div className={styles.shareSummary}>
                   <strong>{choice === 'share_quote' ? 'Người nhận báo giá' : 'Mời đánh giá dịch vụ'}</strong>
-                  <span>{data.recipient || 'Chưa có email hợp lệ'}</span>
+                  <span>{data.is_demo ? 'Chỉ dùng để thử' : data.recipient || 'Chưa có email hợp lệ'}</span>
                   {activeLink && <span>Hiệu lực đến {date(linkExpiry!)}</span>}
                   {localOnly && <span>Liên kết chỉ mở trên máy này</span>}
                 </div>
@@ -1380,9 +1409,9 @@ export function FollowupPanel({
                   />
                 ) : null}
                 <button type="button" disabled={busy || writeGate.busy} onClick={copyLink}>
-                  Sao chép link Zalo
+                  {data.is_demo ? 'Sao chép liên kết thử' : 'Sao chép link Zalo'}
                 </button>
-                {data.recipient && !data.customerMail ? (
+                {!data.is_demo && data.recipient && !data.customerMail ? (
                   <small>
                     Gửi email đang tắt.
                     {data.manager && (

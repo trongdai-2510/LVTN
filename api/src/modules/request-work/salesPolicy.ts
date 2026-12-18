@@ -1,3 +1,4 @@
+import { assignCategories, categoryList, taxWarnings } from './taxCategories';
 import { lineAmounts, type PriceBasis } from '../../../../shared/quotePricing.cjs';
 import type { Knex } from 'knex';
 import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
@@ -19,17 +20,27 @@ export function currentPolicy(trx: Knex.Transaction) {
     .first<Policy | undefined>();
 }
 export async function activeTaxes(trx: Knex.Transaction) {
-  return trx('sales_tax as t')
-    .leftJoin('sales_tax_group as g', 'g.tax_id', 't.id')
-    .whereRaw("(now() at time zone 'Asia/Ho_Chi_Minh')::date between t.starts and t.ends")
-    .groupBy('t.id')
-    .orderBy('t.id', 'desc')
-    .select(
-      't.id',
-      't.rate',
-      't.name',
-      trx.raw("coalesce(array_agg(g.group_id) filter(where g.group_id is not null),'{}') as groups"),
-    );
+  const { rows } = await trx.raw(`
+    with active as (
+      select id,name,rate from sales_tax
+      where (now() at time zone 'Asia/Ho_Chi_Minh')::date between starts and ends
+    ), explicit_groups as (
+      select g.* from sales_tax_group g join active t on t.id=g.tax_id
+    ), assigned as (
+      select tax_id,group_id from explicit_groups
+      union all
+      select a.tax_id,g.id from sales_tax_category a
+      join product_group g on g.category_id=a.category_id
+      join product_category c on c.id=a.category_id
+      where a.removed_at is null and c.deleted_at is null and g.deleted_at is null
+        and not exists(select 1 from explicit_groups e where e.group_id=g.id)
+    )
+    select t.id,t.name,t.rate,not exists(select 1 from explicit_groups e where e.tax_id=t.id) as common,
+      coalesce(array_agg(g.group_id order by g.group_id) filter(where g.group_id is not null),'{}') as groups
+    from active t left join assigned g on g.tax_id=t.id
+    group by t.id,t.name,t.rate order by t.id desc
+  `);
+  return rows as { id: number; name: string; rate: number; groups: string[]; common: boolean }[];
 }
 export async function salesSettings(
   trx: Knex.Transaction,
@@ -44,7 +55,8 @@ export async function salesSettings(
   if (!manager || taxOnly) return { taxes: await activeTaxes(trx) };
   if (input) {
     await trx.raw('select pg_advisory_xact_lock(26121801)');
-    if (input.kind === 'tax') {
+    if (input.kind === 'categories') await assignCategories(trx, user, input);
+    else if (input.kind === 'tax') {
       const starts = field(input.starts, 'Chọn ngày bắt đầu.', 10),
         ends = field(input.ends, 'Chọn ngày kết thúc.', 10);
       for (const v of [starts, ends])
@@ -157,8 +169,21 @@ export async function salesSettings(
   return {
     history,
     taxes,
+    categories: await categoryList(trx),
+    warnings: await taxWarnings(trx),
     current: (await currentPolicy(trx))?.id,
-    groups: await trx('product_group').whereNull('deleted_at').orderBy('name').select('id', 'name'),
+    groups: await trx('product_group as p')
+      .whereNull('p.deleted_at')
+      .orderBy('p.name')
+      .select(
+        'p.id',
+        'p.name',
+        'p.category_id',
+        'p.model_code',
+        trx.raw(
+          `(select g.tax_id from sales_tax_group g join sales_tax t on t.id=g.tax_id where g.group_id=p.id and (now() at time zone 'Asia/Ho_Chi_Minh')::date between t.starts and t.ends) as fixed_id`,
+        ),
+      ),
   };
 }
 
@@ -190,7 +215,7 @@ export async function checkTaxes(trx: Knex.Transaction, lines: TaxLine[]) {
     lines.some((l) => {
       const fixed = taxes.find((t) => l.group && t.groups.includes(l.group));
       return !taxes.some(
-        (t) => t.id === l.tax_id && t.rate === l.rate && (fixed ? fixed.id === t.id : !t.groups.length),
+        (t) => t.id === l.tax_id && t.rate === l.rate && (fixed ? fixed.id === t.id : t.common),
       );
     })
   )

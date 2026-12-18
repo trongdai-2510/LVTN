@@ -30,6 +30,7 @@ function replacements(trx: Knex.Transaction, original: string, claim: { created_
     .where('e.action', 'order')
     .where('e.created_at', '>=', claim.created_at)
     .whereNot('f.id', original)
+    .where('f.is_demo', trx('request_followup').where('id', original).select('is_demo'))
     .whereNotNull('f.commission')
     .whereNotNull('f.sales_policy_id')
     .whereNull('c.deleted_at')

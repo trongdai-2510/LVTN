@@ -1,6 +1,7 @@
 'use client';
 import { useState, useRef, type FormEvent } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { TaxCategoryPicker, type Category, type ProductGroup } from './TaxCategoryPicker';
 import css from './sales.module.css';
 
 type Tier = { minimum: number; bp: number };
@@ -13,12 +14,14 @@ type Policy = {
   starts_at: string;
   display_name: string;
 };
-export type Tax = { id: number; name: string; rate: number; groups: string[] };
+export type Tax = { common: boolean; id: number; name: string; rate: number; groups: string[] };
 type Data = {
   current?: number;
+  categories: Category[];
+  warnings: { name: string; rate: number; days: number; ends: string }[];
   history: Policy[];
   taxes: (Tax & { basis: string; starts: string; ends: string; products?: string; display_name: string })[];
-  groups: { id: string; name: string }[];
+  groups: ProductGroup[];
 };
 const endpoint = '/song-thanh/sales-settings';
 const percent = (n: number) => Math.round(n * 100);
@@ -26,10 +29,12 @@ export const money = (n: number | string) => Number(n).toLocaleString('vi-VN') +
 
 export function SalesSettings({
   setup,
+  trigger,
   onClose,
   requestGroups = [],
 }: {
   setup?: 'commission' | 'tax';
+  trigger?: string;
   onClose?: () => void;
   requestGroups?: string[];
 }) {
@@ -42,7 +47,8 @@ export function SalesSettings({
     [groups, choose] = useState<string[]>([]),
     [preview, simulate] = useState(10000000),
     [tiers, setTiers] = useState<Tier[]>([]),
-    [saved, message] = useState('');
+    [saved, message] = useState(''),
+    [loaded, refresh] = useState(0);
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   const commonTaxes = data?.taxes.filter((t) => !t.products && t.starts <= today && today <= t.ends) ?? [];
   const displayDate = (iso: string) => iso.split('-').reverse().join('/');
@@ -55,14 +61,18 @@ export function SalesSettings({
     try {
       const d = body ? await apiClient.post<Data>(endpoint, body) : await apiClient.get<Data>(endpoint);
       setData(d);
+      refresh((v) => v + 1);
+      if (body) window.dispatchEvent(new Event('sales-settings-changed'));
       setTiers(d.history.find((p) => p.id === d.current)?.tiers ?? [{ minimum: 0, bp: 0 }]);
       choose([]);
       filter('');
       if (body)
         message(
-          body.kind === 'tax'
-            ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
-            : 'Đã lưu chính sách hoa hồng.',
+          body.kind === 'categories'
+            ? 'Đã cập nhật thuế cho ' + (body.categories as unknown[]).length + ' danh mục.'
+            : body.kind === 'tax'
+              ? 'Đã lưu ' + body.name + ' · ' + body.rate + '%.'
+              : 'Đã lưu chính sách hoa hồng.',
         );
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không tải được chính sách.');
@@ -92,15 +102,17 @@ export function SalesSettings({
         type="button"
         onClick={() => {
           if (setup) select(setup);
+          dialog.current?.scrollTo(0, 0);
           dialog.current?.showModal();
           void load();
         }}
       >
-        {setup === 'tax'
-          ? 'Thiết lập thuế GTGT'
-          : setup === 'commission'
-            ? 'Thiết lập hoa hồng'
-            : 'Chính sách kinh doanh'}
+        {trigger ??
+          (setup === 'tax'
+            ? 'Thiết lập thuế GTGT'
+            : setup === 'commission'
+              ? 'Thiết lập hoa hồng'
+              : 'Chính sách kinh doanh')}
       </button>
       <dialog onClose={onClose} ref={dialog} className={css.dialog} aria-label="Chính sách kinh doanh">
         <header>
@@ -110,23 +122,37 @@ export function SalesSettings({
           </button>
         </header>
         <nav>
-          {Object.entries({ commission: 'Hoa hồng & giá', tax: 'Thuế GTGT', history: 'Lịch sử áp dụng' }).map(
-            ([k, v]) => (
-              <button
-                key={k}
-                aria-pressed={tab === k}
-                onClick={() => {
-                  select(k);
-                  message('');
-                  setError('');
-                }}
-              >
-                {v}
-              </button>
-            ),
-          )}
+          {Object.entries({
+            commission: 'Hoa hồng & giá',
+            categories: 'Gán theo danh mục',
+            tax: 'Thuế GTGT',
+            history: 'Lịch sử áp dụng',
+          }).map(([k, v]) => (
+            <button
+              key={k}
+              aria-pressed={tab === k}
+              onClick={() => {
+                select(k);
+                message('');
+                setError('');
+              }}
+            >
+              {v}
+            </button>
+          ))}
         </nav>
-        {data && tab !== 'history' && (
+        {data && tab === 'categories' && (
+          <TaxCategoryPicker
+            key={loaded}
+            categories={data.categories}
+            groups={data.groups}
+            rules={data.taxes}
+            taxes={commonTaxes}
+            busy={busy}
+            save={load}
+          />
+        )}
+        {data && tab !== 'categories' && tab !== 'history' && (
           <form key={tab + data.history.length + '-' + data.taxes.length} onSubmit={save}>
             {tab === 'commission' ? (
               <>
@@ -256,6 +282,22 @@ export function SalesSettings({
                     Xem tất cả
                   </button>
                 </div>
+                {!!data.warnings.length && (
+                  <div className={css.warning}>
+                    Sắp hết hạn ·{' '}
+                    {data.warnings
+                      .map(
+                        (w) =>
+                          w.name +
+                          ' ' +
+                          w.rate +
+                          '% (' +
+                          (w.days ? 'còn ' + w.days + ' ngày' : 'hôm nay') +
+                          ')',
+                      )
+                      .join(' · ')}
+                  </div>
+                )}
                 <h3>Thêm quy định thuế</h3>
                 <div className={css.row}>
                   <label>

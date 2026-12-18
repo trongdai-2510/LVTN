@@ -3,6 +3,7 @@ import { CollapsibleSection } from '@/components/ui/CollapsibleSection';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
+import { SalesSettings } from './SalesSettings';
 import { statuses } from './ReturnPanel';
 import { CareStage, stageKey } from './CareStage';
 import styles from './followup.module.css';
@@ -16,6 +17,7 @@ type Task = {
   subject?: string;
   channel: string;
   stage: string;
+  is_demo?: boolean;
   reconcile?: boolean;
   paid_value?: string;
   price_review?: boolean;
@@ -45,6 +47,7 @@ type Result = {
 type Queue = {
   manager: boolean;
   sales?: boolean;
+  warnings?: { days: number; ends: string }[];
   unread_month?: string;
   counts: Record<string, number>;
   items: Task[];
@@ -66,6 +69,7 @@ const filters: Record<string, string> = {
   paid: 'Đã chi',
   serviced: 'Đã hỗ trợ sau bán',
   closed: 'Đã đóng',
+  demo: 'Đơn thử',
 };
 const money = (value?: string | null) => Number(value ?? 0).toLocaleString('vi-VN') + ' đ';
 
@@ -123,11 +127,13 @@ export function FollowupQueue({
     refresh();
     const timer = setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
+    window.addEventListener('sales-settings-changed', refresh);
     window.addEventListener('operations-inbox-changed', refresh);
     return () => {
       active = false;
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('sales-settings-changed', refresh);
       window.removeEventListener('operations-inbox-changed', refresh);
     };
   }, [offset, filter, staff, compact, search]);
@@ -152,6 +158,18 @@ export function FollowupQueue({
             {filters[key]} <b>{data.counts[key]}</b>
           </Link>
         ))}
+        {data.manager && !!data.warnings?.length && (
+          <span className={styles.taxAlert}>
+            <SalesSettings
+              setup="tax"
+              trigger={
+                data.warnings.length +
+                ' quy định thuế sắp hết hạn · Gần nhất ' +
+                data.warnings[0].ends.split('-').reverse().join('/')
+              }
+            />
+          </span>
+        )}
         {(data.sales || data.manager) && (
           <Link
             className={styles.reportLink}
@@ -222,7 +240,8 @@ export function FollowupQueue({
         {data.items.map((item) => (
           <Link className={styles.task} key={item.source + item.id} href={'/' + item.source + 's/' + item.id}>
             <div>
-              <strong>{item.full_name}</strong> {item.phone && <span>· {item.phone}</span>}
+              <strong>{item.full_name}</strong>
+              {item.is_demo && <b> · Đơn thử</b>} {item.phone && <span>· {item.phone}</span>}
               <small>
                 {item.appointment && item.order_ref
                   ? item.order_ref
@@ -260,7 +279,7 @@ export function FollowupQueue({
                 <strong>{item.order_ref}</strong>
                 {item.commission != null && (
                   <small>
-                    {item.paid_at ? 'Đã chi' : 'Đã duyệt'} ·{' '}
+                    {item.is_demo ? 'Mô phỏng' : item.paid_at ? 'Đã chi' : 'Đã duyệt'} ·{' '}
                     {money(item.paid_at ? (item.paid_value ?? item.commission) : item.commission)}
                   </small>
                 )}

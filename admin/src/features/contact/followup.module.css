@@ -962,3 +962,6 @@
 }
 .orderLines li > div { flex: 1 1 230px; }
 .orderLines b { color: #12548a; }
+
+.taxAlert > button {color:#914407;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding-block:8px}
+.taxAlert dialog {font-size:15px;line-height:1.5}

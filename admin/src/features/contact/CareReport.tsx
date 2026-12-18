@@ -54,7 +54,12 @@ type Review = Record<keyof typeof criteria, number> & {
 };
 type Staff = { staff: number; name: string; metrics: Values; reviews: Review[]; can_review: boolean };
 type Trend = { period: string; staff: number; received: number; won: number; revenue: string };
-type Report = { manager: boolean; trend: Trend[]; items: Staff[] };
+type Report = {
+  warnings?: { days: number; ends: string }[];
+  manager: boolean;
+  trend: Trend[];
+  items: Staff[];
+};
 type RecordItem = {
   source: string;
   id: string;
@@ -675,6 +680,19 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
+      {!!data?.warnings?.length && (
+        <div className={css.expiring}>
+          <SalesSettings
+            setup="tax"
+            trigger={
+              'Thuế GTGT · ' +
+              data.warnings.length +
+              ' quy định sắp hết hạn · Gần nhất ' +
+              data.warnings[0].ends.split('-').reverse().join('/')
+            }
+          />
+        </div>
+      )}
       {!data && !error && <p>Đang tổng hợp…</p>}
       {data && (
         <>
@@ -694,6 +712,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
           <div className={css.box}>
             <div className={css.bar}>
               <h3>Cần xử lý hiện tại</h3>
+              <Link href="/work?care=demo">Xem đơn thử →</Link>
               <Link
                 href={
                   '/work?care=aftercare' + (data.manager && current?.staff ? '&staff=' + current.staff : '')
@@ -773,10 +792,11 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
             <details>
               <summary>Cách tính</summary>
               <p>
-                Đơn cũ chưa tách thuế vẫn tính vào số đơn và hoa hồng, giá trị được theo dõi riêng. Tỷ lệ chốt
-                = đơn duyệt / (đơn duyệt + phiếu không chốt). Doanh số và hoa hồng theo ngày duyệt, tiền đã
-                chi theo ngày ghi phiếu chi. Điểm khách chỉ tính lượt đã nhận. Đúng giờ tính theo thời điểm
-                ghi kết quả so với lịch hẹn cuối. Số liệu theo giờ Việt Nam, loại phiếu lưu trữ và thư rác.
+                Đơn thử được loại khỏi báo cáo. Đơn cũ chưa tách thuế vẫn tính vào số đơn và hoa hồng, giá trị
+                được theo dõi riêng. Tỷ lệ chốt = đơn duyệt / (đơn duyệt + phiếu không chốt). Doanh số và hoa
+                hồng theo ngày duyệt, tiền đã chi theo ngày ghi phiếu chi. Điểm khách chỉ tính lượt đã nhận.
+                Đúng giờ tính theo thời điểm ghi kết quả so với lịch hẹn cuối. Số liệu theo giờ Việt Nam, loại
+                phiếu lưu trữ và thư rác.
               </p>
             </details>
           </section>

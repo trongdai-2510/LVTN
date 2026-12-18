@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { lineAmounts } from '../../../../shared/quotePricing.cjs';
 import { PriceInput } from './PriceInput';
-type Tax = { id: number; rate: number; name: string; groups: string[] };
+import type { Tax } from '@/features/contact/SalesSettings';
 export function TaxPrice({
   group,
   value,
@@ -31,10 +31,10 @@ export function TaxPrice({
   }, []);
   if (!taxes) return null;
   const fixed = taxes.find((t) => t.groups?.includes(group));
-  const options = fixed ? [fixed] : taxes.filter((t) => !t.groups?.length);
+  const options = fixed ? [fixed] : taxes.filter((t) => t.common);
   if (!options.length)
     return <p className="mt-2 text-sm text-amber-800">Chưa có nhóm thuế phù hợp để quy đổi giá.</p>;
-  const tax = options.length === 1 ? options[0] : options.find((t) => t.id === Number(selected));
+  const tax = fixed ?? options.find((t) => t.id === Number(selected));
   const net = tax && value ? lineAmounts({ price: Number(value), quantity: 1, rate: tax.rate }).net : 0;
   return (
     <div className="mt-3 grid gap-2 text-sm">
@@ -44,7 +44,7 @@ export function TaxPrice({
           className="block w-full rounded border p-2"
           value={tax?.id ?? ''}
           onChange={(e) => select(e.target.value)}
-          disabled={options.length === 1}
+          disabled={!!fixed}
         >
           <option value="">Chọn nhóm thuế</option>
           {options.map((t) => (

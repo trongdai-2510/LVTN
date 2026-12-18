@@ -1,3 +1,4 @@
+import { taxWarnings } from './taxCategories';
 import { Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
@@ -43,7 +44,7 @@ function facts(sources: string[]) {
       f.paid_at, f.score, f.feedback, f.rated_at, f.service_kind, f.appointment,
       coalesce(f.beneficiary,p.assigned_to,0) as staff
     from ${source}_request p left join request_followup f on f.${source}_id=p.id
-    where p.deleted_at is null and p.status not in ('spam','invalid')`,
+    where not coalesce(f.is_demo,false) and p.deleted_at is null and p.status not in ('spam','invalid')`,
     )
     .join(' union all ');
   return `with bounds as (
@@ -164,7 +165,7 @@ export class CareReportService {
       if (metric) {
         const { rows } = await trx.raw(
           sql +
-          ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,tax_amount,commission,turnover,goods,tax,reduction,refunded,extra_paid,offset_value,refund_due,variance,earnings,due_value,paid_value,
+            ` select id,source,full_name,staff,order_ref,status,stage,approved_at,paid_at,rated_at,amount,tax_amount,commission,turnover,goods,tax,reduction,refunded,extra_paid,offset_value,refund_due,variance,earnings,due_value,paid_value,
           score,feedback,appointment,created_at,serviced,returned,completed,on_time from facts where ${metrics[metric]}
           order by appointment asc nulls last,created_at desc,id limit 11 offset ?`,
           [...args, (Number(page) - 1) * 10],
@@ -232,6 +233,7 @@ export class CareReportService {
       const eligible = new Set(roster.map((p: { staff: number }) => p.staff));
       return {
         manager,
+        warnings: manager ? await taxWarnings(trx) : [],
         trend,
         month: query.month,
         items: ids.map((staff) => ({
