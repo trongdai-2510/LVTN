@@ -18,6 +18,21 @@ export function publicSite() {
     return null;
   return url.origin;
 }
+// A loopback URL is only usable for a local rehearsal sent to the configured sender.
+export function customerSite(sender: string | null, recipient: string | null) {
+  const site = publicSite();
+  if (site) return site;
+  const local = process.env.OPERATIONS_PUBLIC_URL || '';
+  if (
+    process.env.NODE_ENV !== 'development' ||
+    !sender ||
+    recipient !== sender ||
+    !/^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(local) ||
+    !URL.canParse(local)
+  )
+    return null;
+  return local;
+}
 export const settingsTable = 'operations_mail_settings';
 export function problem(message: string, statusCode = 400): never {
   throw new AppError({ code: 'MAIL_ERROR', statusCode, message });

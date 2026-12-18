@@ -1,4 +1,5 @@
 'use client';
+import { useCustomerLink } from '@/components/layout/customerLink';
 import { useEffect, useState, type FormEvent } from 'react';
 type Quote = {
   number: string;
@@ -7,12 +8,20 @@ type Quote = {
   total: number;
   net?: number;
   taxes?: Record<string, number>;
-  lines: { name: string; quantity: number; price: number; rate?: number }[];
+  lines: {
+    name: string;
+    quantity: number;
+    price: number;
+    rate?: number;
+    gross?: number;
+    price_basis?: 'net' | 'gross';
+  }[];
 };
 const money = (n: number) => n.toLocaleString('vi-VN') + ' đ';
 const date = (s: string) => new Date(s).toLocaleDateString('vi-VN');
 const choices = { accept: 'Đồng ý báo giá', change: 'Cần điều chỉnh', decline: 'Chưa có nhu cầu' };
 const closed = 'Báo giá này đã đóng hoặc hết hạn. Vui lòng mở bản mới nhất hoặc liên hệ nhân viên phụ trách.';
+const connectionError = 'Chưa kết nối được với Song Thanh. Vui lòng thử lại.';
 const received = 'Song Thanh đã nhận phản hồi của anh/chị. Anh/chị không cần gửi lại.';
 async function send(route: string, body: Record<string, string>) {
   const endpoint =
@@ -26,20 +35,14 @@ async function send(route: string, body: Record<string, string>) {
   });
   if (res.status === 409) throw Error(received);
   if (res.status === 404) throw Error(closed);
-  if (!res.ok) throw Error('Chưa kết nối được với Song Thanh. Vui lòng thử lại.');
+  if (!res.ok) throw Error(connectionError);
   return (await res.json()).data;
 }
 export function QuoteResponse() {
-  const [link, setLink] = useState<string | null>(null);
-  useEffect(() => {
-    const sync = () => setLink(window.location.hash.slice(1));
-    sync();
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, []);
-  return link === null ? null : <QuoteForm key={link} token={link} />;
+  const { token, visit } = useCustomerLink();
+  return token === null ? null : <QuoteForm key={token} token={token} visit={visit} />;
 }
-function QuoteForm({ token }: { token: string }) {
+function QuoteForm({ token, visit }: { token: string; visit: number }) {
   const preview = new URLSearchParams(window.location.search).get('preview') === '1';
   const demo = /^demo-\d{13}$/.test(token);
   const [quote, setQuote] = useState<Quote | null>(null),
@@ -48,19 +51,27 @@ function QuoteForm({ token }: { token: string }) {
     [busy, setBusy] = useState(false),
     [done, setDone] = useState(false);
 
+  const locked = error === received || error === closed;
   useEffect(() => {
+    if (done || locked) return;
     let active = true;
     send('quote', { token })
       .then((data) => {
-        if (active) setQuote(data);
+        if (active) {
+          setQuote(data);
+          setError((previous) => (previous === connectionError ? '' : previous));
+        }
       })
       .catch((err) => {
-        if (active) setError(err.message);
+        if (active) {
+          if ([closed, received].includes(err.message)) setQuote(null);
+          setError([closed, received].includes(err.message) ? err.message : connectionError);
+        }
       });
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, visit, done, locked]);
   async function respond(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || !choice || done || preview) return;
@@ -150,13 +161,25 @@ function QuoteForm({ token }: { token: string }) {
                       {l.name}
                       <span className="mt-1 block text-xs font-normal text-slate-600 sm:hidden">
                         {l.quantity} × {money(l.price)}
+                        {l.rate != null && (
+                          <small className="block font-normal text-slate-600">
+                            {l.price_basis === 'net' ? 'trước thuế' : 'gồm thuế'}
+                          </small>
+                        )}
                       </span>
                     </th>
                     <td className="hidden text-right sm:table-cell">{l.quantity}</td>
-                    <td className="hidden text-right sm:table-cell">{money(l.price)}</td>
+                    <td className="hidden text-right sm:table-cell">
+                      {money(l.price)}
+                      {l.rate != null && (
+                        <small className="block font-normal text-slate-600">
+                          {l.price_basis === 'net' ? 'trước thuế' : 'gồm thuế'}
+                        </small>
+                      )}
+                    </td>
                     {quote.taxes && <td className="text-right">{l.rate}%</td>}
                     <td className="pr-2 text-right font-medium [overflow-wrap:anywhere]">
-                      {money(l.price * l.quantity)}
+                      {money(l.gross ?? l.price * l.quantity)}
                     </td>
                   </tr>
                 ))}
@@ -164,7 +187,7 @@ function QuoteForm({ token }: { token: string }) {
             </table>
             {quote.taxes && (
               <p className="border-t border-slate-200 pt-2 text-xs text-slate-600">
-                Đơn giá và thành tiền đã gồm thuế GTGT.
+                Thành tiền đã gồm thuế GTGT.
               </p>
             )}
             <dl className="ml-auto grid max-w-sm gap-2 text-sm tabular-nums">

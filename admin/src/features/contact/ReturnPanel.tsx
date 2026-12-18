@@ -8,6 +8,7 @@ type Item = {
   name: string;
   quantity: number;
   price: string;
+  price_basis?: 'net' | 'gross';
   net: string;
   returned: number;
   rate: number;
@@ -332,7 +333,8 @@ export function ReturnPanel({
               </label>
               {book.items.map((i) => (
                 <label key={i.id}>
-                  {i.name} · {money(i.price)} gồm {i.rate}% GTGT · Còn {i.quantity - i.returned}
+                  {i.name} · {money(i.price)} {i.price_basis === 'net' ? 'trước thuế' : 'gồm thuế'} · GTGT{' '}
+                  {i.rate}% · Còn {i.quantity - i.returned}
                   <input
                     type="number"
                     required

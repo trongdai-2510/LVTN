@@ -1,3 +1,4 @@
+import { lineAmounts, type PriceBasis } from '../../../../shared/quotePricing.cjs';
 import type { Knex } from 'knex';
 import { authorizeEffectiveActor } from '../../common/permissions/effective-access';
 import { field, integer, invalid } from './followupPolicy';
@@ -161,19 +162,26 @@ export async function salesSettings(
   };
 }
 
-type TaxLine = { price: number; quantity: number; tax_id?: number; rate?: number; group?: string };
+type TaxLine = {
+  price_basis?: PriceBasis;
+  price: number;
+  quantity: number;
+  tax_id?: number;
+  rate?: number;
+  group?: string;
+};
 export function breakdown(lines: TaxLine[]) {
   const taxes: Record<string, number> = {};
   let total = 0,
     net = 0;
   for (const l of lines) {
-    const gross = l.price * l.quantity;
+    const { gross, net: before } = lineAmounts(l);
     total += gross;
     if (l.rate == null) continue;
-    const before = Math.round((gross * 100) / (100 + l.rate));
     net += before;
     taxes[l.rate] = (taxes[l.rate] ?? 0) + gross - before;
   }
+  if (total > 1_000_000_000_000) invalid('Tổng sau thuế vượt một nghìn tỷ đồng.');
   return { net, taxes, total };
 }
 export async function checkTaxes(trx: Knex.Transaction, lines: TaxLine[]) {
@@ -181,7 +189,9 @@ export async function checkTaxes(trx: Knex.Transaction, lines: TaxLine[]) {
   if (
     lines.some((l) => {
       const fixed = taxes.find((t) => l.group && t.groups.includes(l.group));
-      return !taxes.some((t) => t.id === l.tax_id && t.rate === l.rate && (!fixed || fixed.id === t.id));
+      return !taxes.some(
+        (t) => t.id === l.tax_id && t.rate === l.rate && (fixed ? fixed.id === t.id : !t.groups.length),
+      );
     })
   )
     invalid('Thuế suất chưa được xác nhận hoặc đã hết hiệu lực. Lập lại báo giá.');
@@ -191,15 +201,20 @@ export async function recordOrder(trx: Knex.Transaction, id: string, lines: (Tax
   const policy = await currentPolicy(trx);
   if (!policy) invalid('Cần Super Admin ban hành chính sách hoa hồng trước khi chốt.');
   const items = lines
-    .map((l) => ({
-      followup_id: id,
-      quantity: l.quantity,
-      name: l.name,
-      price: l.price,
-      tax_id: l.tax_id,
-      net: breakdown([l]).net,
-    }))
-    .filter((l) => l.quantity);
+    .filter((l) => l.quantity)
+    .map((l) => {
+      const { net, gross } = lineAmounts(l);
+      return {
+        followup_id: id,
+        quantity: l.quantity,
+        name: l.name,
+        price: l.price,
+        tax_id: l.tax_id,
+        price_basis: l.price_basis ?? 'gross',
+        net,
+        gross,
+      };
+    });
   await trx('sales_order_item').insert(items);
   const { total, net } = breakdown(lines);
   return { sales_policy_id: policy.id, tax_amount: total - net, amount: net };

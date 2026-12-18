@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import styles from './followup.module.css';
 
-type Material = { group:string; id: string; model: string; name: string; reference: number | null };
+type Material = { group: string; id: string; model: string; name: string; reference: number | null };
 export function MaterialField({
   path,
   index,
@@ -23,6 +23,8 @@ export function MaterialField({
     [cursor, highlight] = useState(-1);
   const [status, message] = useState('');
   const term = value.trim();
+  const longName = selected && term.length > 24;
+  const [editing, setEditing] = useState(false);
   const visible = open && term.length >= 2 && term.length <= 100;
   useEffect(() => {
     if (!visible) return;
@@ -52,11 +54,22 @@ export function MaterialField({
     change(item.model, item);
     setOpen(false);
   }
+  if (longName && !editing)
+    return (
+      <button className={styles.chosenMaterial} type="button" onClick={() => setEditing(true)}>
+        <span>
+          <small>Vật tư {index + 1}</small>
+          {value}
+        </span>
+        <span>Đổi vật tư</span>
+      </button>
+    );
   return (
-    <div className={styles.material}>
+    <div className={styles.material} data-long={longName}>
       <label htmlFor={id}>Vật tư {index + 1}</label>
       <input
         id={id}
+        autoFocus={editing}
         required
         maxLength={200}
         autoComplete="off"
@@ -69,6 +82,7 @@ export function MaterialField({
         value={value}
         onFocus={() => setOpen(true)}
         onBlur={() => {
+          setEditing(false);
           const exact = items.filter((item) => item.model.toLowerCase() === term.toLowerCase());
           if (!selected && exact.length === 1) pick(exact[0]);
           else setOpen(false);

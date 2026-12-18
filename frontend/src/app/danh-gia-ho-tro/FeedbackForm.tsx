@@ -1,27 +1,23 @@
 'use client';
+import { useCustomerLink } from '@/components/layout/customerLink';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 
 export function FeedbackForm() {
-  const [token, setToken] = useState<string | null>(null);
-  useEffect(() => {
-    const sync = () => setToken(window.location.hash.slice(1));
-    sync();
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, []);
-  return token === null ? null : <Rating key={token} token={token} />;
+  const { token, visit } = useCustomerLink();
+  return token === null ? null : <Rating key={token} token={token} visit={visit} />;
 }
-
-function Rating({ token }: { token: string }) {
+function Rating({ token, visit }: { token: string; visit: number }) {
   const demo = token === 'demo';
   const preview = new URLSearchParams(window.location.search).get('preview') === '1';
   const [status, setStatus] = useState(demo ? 'active' : 'loading');
   const endpoint =
     (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '') +
     '/public/service-feedback';
+  const [done, setDone] = useState(false);
+  const locked = status === 'received' || status === 'expired';
   useEffect(() => {
-    if (!token || demo) return;
+    if (!token || demo || done || locked) return;
     const controller = new AbortController();
     fetch(endpoint + '/status', {
       method: 'POST',
@@ -35,13 +31,12 @@ function Rating({ token }: { token: string }) {
         ),
       )
       .catch(() => {
-        if (!controller.signal.aborted) setStatus('error');
+        if (!controller.signal.aborted) setStatus((prev) => (prev === 'active' ? prev : 'error'));
       });
     return () => controller.abort();
-  }, [token, demo, endpoint]);
+  }, [token, demo, endpoint, visit, done, locked]);
   const [score, setScore] = useState(0),
-    [callBack, setCallBack] = useState(false),
-    [done, setDone] = useState(false);
+    [callBack, setCallBack] = useState(false);
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {

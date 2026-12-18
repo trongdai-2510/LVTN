@@ -9,7 +9,14 @@ import {
   rateFor,
 } from './salesPolicy';
 import { previewHtml } from '../operations/mailBrand';
-import { deliver, readMail, problem, validAddress, publicSite } from '../operations/mailSettings';
+import {
+  deliver,
+  readMail,
+  problem,
+  validAddress,
+  publicSite,
+  customerSite,
+} from '../operations/mailSettings';
 import { linkLetter, returnLetter } from '../operations/mailTemplates';
 import { ledger, handleReturn, openReturn } from './salesReturn';
 import { Injectable } from '@nestjs/common';
@@ -22,6 +29,7 @@ import { preventDuplicatePublicSubmission } from '../public/publicSubmission';
 import { resolveCustomerIdentity, recordCustomerMatchReview } from '../customer/customerIdentity';
 import { requestError, type RequestSource } from './requestWorkPolicy';
 import { publicPriceAmountAtRequest } from '../public/publicQuotePrice';
+import { lineAmounts } from '../../../../shared/quotePricing.cjs';
 import { field, integer, invalid, pricedLines } from './followupPolicy';
 
 const unavailable = () => requestError('FOLLOWUP_NOT_FOUND', 'Hồ sơ không khả dụng.', 404);
@@ -52,16 +60,17 @@ function customerQuote(entry: {
 }) {
   const { lines, total, net, taxes } = entry.details;
   const priced = pricedLines(lines);
-  if (priced.total !== Number(total)) throw unavailable();
+  const amounts = priced.lines.map((line, i) => lineAmounts({ ...line, rate: lines[i].rate }));
+  if (amounts.reduce((sum, a) => sum + a.gross, 0) !== Number(total)) throw unavailable();
   return {
     number: entry.id,
-    total: priced.total,
+    total: Number(total),
     net,
     taxes,
     lines: priced.lines.map((line, i) => {
       const { product_name, rate } = lines[i];
       const name = product_name && product_name !== line.name ? product_name + ' · ' + line.name : line.name;
-      return { ...line, name, rate };
+      return { ...line, name, rate, gross: amounts[i].gross };
     }),
   };
 }
@@ -194,6 +203,8 @@ export class FollowupService {
           'response',
           'response_note',
           'share_until',
+          trx.raw(`(select sent_at from customer_mail_delivery where delivery_key =
+             case when stage = 'quoted' then 'quote-' || share_hash else 'rating-' || token_hash end) as mail_sent_at`),
         );
       const entries = row
         ? await trx('request_followup_entry as e')
@@ -213,9 +224,12 @@ export class FollowupService {
               .orderBy('id', 'desc')
               .first('id', 'details')
           : null;
+      const config = await readMail(trx);
+      const recipient = validAddress(parent.email) ? parent.email : null;
       return {
-        customerMail: validAddress(parent.email) && (await readMail(trx)).customer_enabled,
-        publicSite: publicSite(),
+        customerMail: !!recipient && config.customer_enabled,
+        recipient,
+        publicSite: customerSite(config.sender, recipient),
         ledger: await ledger(trx, row, manager),
         taxes: !row?.order_ref ? await activeTaxes(trx) : [],
         actor_id: actor.id,
@@ -652,13 +666,13 @@ export class FollowupService {
             const requested =
               source === 'quote'
                 ? await trx('quote_item as q')
-                    .join('product_variant as v', 'v.id', 'q.product_variant_id')
-                    .leftJoin('product_group as g', 'g.id', 'v.product_group_id')
+                    .leftJoin('product_variant as v', 'v.id', 'q.product_variant_id')
+                    .leftJoin('product_group as g', 'g.id', 'q.product_group_id')
                     .where('q.quote_request_id', id)
                     .whereNull('q.deleted_at')
                     .select(
                       'v.id',
-                      'v.product_group_id',
+                      'q.product_group_id',
                       'v.model_code',
                       'g.name as product_name',
                       'q.public_price_amount_at_request',
@@ -693,8 +707,16 @@ export class FollowupService {
               const raw = (input.lines as Record<string, unknown>[])[i];
               const matches = (v: { id: string; model_code: string | null }) =>
                 v.model_code?.toLowerCase() === models[i] && (!raw.variant_id || v.id === raw.variant_id);
-              const original = requested.find(matches);
-              const product = catalog.find(matches);
+              // A website request can identify a group without selecting a variant.
+              // Only the original row can establish that link, never the submitted group alone.
+              const original = requested.find((v) =>
+                v.model_code
+                  ? matches(v)
+                  : !raw.variant_id &&
+                    v.product_group_id === raw.group &&
+                    v.product_name?.trim().toLowerCase() === models[i],
+              );
+              const product = original ? undefined : catalog.find(matches);
               if (raw.variant_id && !original && !product)
                 invalid('Mã vật tư đã thay đổi. Chọn lại từ danh mục.');
               const reference = original
@@ -707,7 +729,11 @@ export class FollowupService {
               const tax = taxes.find((t) => t.id === raw.tax_id);
               if (!tax || (fixed && tax.id !== fixed.id) || (!fixed && tax.groups.length))
                 invalid('Kiểm tra nhóm thuế của ' + line.name + (fixed ? ' · ' + fixed.name : ''));
-              if (reference && line.price > reference)
+              if (raw.rate !== undefined && raw.rate !== tax.rate)
+                invalid('Thuế suất đã thay đổi. Kiểm tra lại ' + line.name + '.');
+              const gross = lineAmounts({ ...line, rate: tax.rate }).gross;
+              const listed = reference && reference * line.quantity;
+              if (listed && gross > listed)
                 invalid(
                   'Giá vượt giá công khai của ' +
                     line.name +
@@ -715,11 +741,11 @@ export class FollowupService {
                 );
               if (
                 (!original && !product) ||
-                (reference && (reference - line.price) * 10000 > reference * policy.discount_bp)
+                (listed && BigInt(listed - gross) * 10000n > BigInt(listed) * BigInt(policy.discount_bp))
               )
                 review = true;
               const reason =
-                reference && reference !== line.price
+                listed && listed !== gross
                   ? field(raw.reason, 'Nêu lý do điều chỉnh đơn giá ' + line.name + '.', 300)
                   : undefined;
               return {
@@ -779,8 +805,7 @@ export class FollowupService {
               ...line,
               quantity: integer(selected[i], 0, line.quantity),
             }));
-            const amount = lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
-            if (!amount) invalid('Chọn ít nhất một vật tư khách mua.');
+            if (!lines.some((line) => line.quantity)) invalid('Chọn ít nhất một vật tư khách mua.');
             details.lines = lines;
             Object.assign(update, await recordOrder(trx, row.id, lines));
             Object.assign(details, breakdown(lines));
@@ -1059,7 +1084,7 @@ export class FollowupService {
             : row.rated_at)
         )
           throw conflict();
-        const site = publicSite();
+        const site = customerSite(config.sender, parent.email);
         if (!site) problem('Cần cấu hình địa chỉ website HTTPS công khai để khách mở được liên kết.');
         let snapshot: ReturnType<typeof customerQuote> | undefined;
         if (quote) {
@@ -1079,6 +1104,15 @@ export class FollowupService {
           snapshot,
         );
       } else throw unavailable();
+      if (kind !== 'return' && !publicSite()) {
+        const note = 'Bản thử trên máy này. Phản hồi không tạo đơn hàng.';
+        letter.subject = '[Chạy thử] ' + letter.subject;
+        letter.text = note + '\n\n' + letter.text;
+        letter.html = letter.html.replace(
+          '<h1 ',
+          '<p style="margin:0 0 12px;color:#875000;font:13px/1.5 Arial,sans-serif">' + note + '</p><h1 ',
+        );
+      }
       const digest = hash(JSON.stringify([config.version, parent.email, letter.html]));
       const previous = await trx('customer_mail_delivery').where({ delivery_key: key }).first('sent_at');
       if (!send)
@@ -1091,9 +1125,11 @@ export class FollowupService {
         };
       if (digest !== input.digest) throw conflict();
       if (previous) problem('Thư này đã được gửi.', 409);
-      await trx('customer_mail_delivery').insert({ delivery_key: key, sent_by: user });
+      const [delivery] = await trx('customer_mail_delivery')
+        .insert({ delivery_key: key, sent_by: user })
+        .returning('sent_at');
       await deliver(trx, config, parent.email, letter, '<' + key + '@customer.songthanh>');
-      return { sent: true };
+      return { sent: true, sentAt: delivery.sent_at };
     });
   }
 

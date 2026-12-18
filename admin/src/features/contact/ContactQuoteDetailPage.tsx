@@ -377,7 +377,7 @@ export function ContactQuoteDetailPage({
 
         <div className="flex flex-wrap gap-3 text-sm font-semibold text-blue-800">
           {entity.phone ? <a className="underline" href={'tel:'+String(entity.phone).replace(/[^+0-9]/g,'')}>Gọi {String(entity.phone)}</a> : null}
-          {entity.email ? <a className="underline" href={'mailto:'+encodeURIComponent(String(entity.email)).replace('%40','@')}>Gửi email</a> : null}
+          {entity.email ? <a className="underline" href={'mailto:'+encodeURIComponent(String(entity.email)).replace('%40','@')}>Mở ứng dụng email</a> : null}
           {!assigneeId&&canAssign&&!isArchived&&['new','in_progress'].includes(currentStatus)&&<a className="rounded-md bg-amber-100 px-3 py-1 text-amber-950" href="#assign-request">Phân công ngay</a>}
         </div>
       </div>

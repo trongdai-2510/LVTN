@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { lineAmounts } from '../../../../shared/quotePricing.cjs';
 import { PriceInput } from './PriceInput';
 type Tax = { id: number; rate: number; name: string; groups: string[] };
 export function TaxPrice({
@@ -12,7 +13,7 @@ export function TaxPrice({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const [taxes, set] = useState<Tax[]>([]),
+  const [taxes, set] = useState<Tax[]>(),
     [selected, select] = useState('');
   useEffect(() => {
     let active = true;
@@ -28,10 +29,13 @@ export function TaxPrice({
       active = false;
     };
   }, []);
+  if (!taxes) return null;
   const fixed = taxes.find((t) => t.groups?.includes(group));
   const options = fixed ? [fixed] : taxes.filter((t) => !t.groups?.length);
-  const tax = fixed ?? options.find((t) => t.id === Number(selected));
-  const net = tax && value ? Math.round((Number(value) * 100) / (100 + tax.rate)) : 0;
+  if (!options.length)
+    return <p className="mt-2 text-sm text-amber-800">Chưa có nhóm thuế phù hợp để quy đổi giá.</p>;
+  const tax = options.length === 1 ? options[0] : options.find((t) => t.id === Number(selected));
+  const net = tax && value ? lineAmounts({ price: Number(value), quantity: 1, rate: tax.rate }).net : 0;
   return (
     <div className="mt-3 grid gap-2 text-sm">
       <label>
@@ -40,9 +44,9 @@ export function TaxPrice({
           className="block w-full rounded border p-2"
           value={tax?.id ?? ''}
           onChange={(e) => select(e.target.value)}
-          disabled={!!fixed}
+          disabled={options.length === 1}
         >
-          <option value="">{options.length ? 'Chọn nhóm thuế' : 'Chưa có nhóm thuế hiệu lực'}</option>
+          <option value="">Chọn nhóm thuế</option>
           {options.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name} · {t.rate}%
@@ -56,7 +60,12 @@ export function TaxPrice({
           <PriceInput
             value={net ? String(net) : ''}
             onChange={(v) => {
-              const gross = Math.round((Number(v) * (100 + tax.rate)) / 100);
+              const gross = lineAmounts({
+                price: Number(v),
+                quantity: 1,
+                rate: tax.rate,
+                price_basis: 'net',
+              }).gross;
               if (gross <= 2147483647) onChange(v ? String(gross) : '');
             }}
           />

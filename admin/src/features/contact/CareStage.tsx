@@ -6,7 +6,7 @@ export const stageLabels: Record<string, string> = {
   aftercare: 'Đang hỗ trợ sau bán',
   consulting: 'Đang tư vấn',
   open: 'Đang tiếp nhận',
-  quoted: 'Đã báo giá',
+  quoted: 'Đã lập báo giá',
   ordered: 'Chờ minh chứng',
   review: 'Chờ đối soát',
   won: 'Đã duyệt hoa hồng',

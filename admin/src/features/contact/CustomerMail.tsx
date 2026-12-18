@@ -6,16 +6,19 @@ import { Mail } from '@/components/icons';
 type Preview = { html: string; recipient: string; subject: string; digest: string; sentAt?: string };
 export function CustomerMail({
   path,
-  url,
+  prepareLink,
+  onSent,
   returnId,
   disabled,
 }: {
   path: string;
-  url?: string;
+  prepareLink?: () => Promise<string | undefined>;
+  onSent?: (sentAt: string) => void;
   returnId?: number;
   disabled: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [url, setUrl] = useState<string>();
   const [preview, setPreview] = useState<Preview>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -24,16 +27,23 @@ export function CustomerMail({
     if (busy) return;
     setBusy(true);
     setError('');
-    const body = url
-      ? { kind: url.includes('/bg#') ? 'quote' : 'rating', token: url.split('#')[1] }
-      : { kind: 'return', returnId };
     try {
+      const link = !send && prepareLink ? await prepareLink() : url;
+      if (prepareLink && !link) return;
+      const body = link
+        ? { kind: link.includes('/bg#') ? 'quote' : 'rating', token: link.split('#')[1] }
+        : { kind: 'return', returnId };
       if (send) {
-        await apiClient.post(path + '/email/send', { ...body, digest: preview?.digest });
+        const result = await apiClient.post<{ sentAt: string }>(path + '/email/send', {
+          ...body,
+          digest: preview?.digest,
+        });
         setSent(true);
         dialog.current?.close();
+        onSent?.(result.sentAt);
       } else {
         const data = await apiClient.post<Preview>(path + '/email/preview', body);
+        setUrl(link);
         setPreview(data);
         dialog.current?.showModal();
       }
@@ -51,9 +61,9 @@ export function CustomerMail({
     );
   return (
     <div>
-      <Button type="button" variant="secondary" disabled={busy || disabled} onClick={() => void run(false)}>
+      <Button type="button" disabled={busy || disabled} onClick={() => void run(false)}>
         <Mail size={16} />
-        Xem và gửi email
+        {busy && !preview ? 'Đang mở…' : 'Xem và gửi email'}
       </Button>
       {error && !preview && (
         <p role="alert" className="text-red-700">
@@ -64,7 +74,7 @@ export function CustomerMail({
         createPortal(
           <dialog
             aria-label="Xác nhận email gửi khách"
-            className="m-auto w-[min(94vw,620px)] rounded-xl bg-white p-0 shadow-xl backdrop:bg-slate-950/50"
+            className="m-auto w-[min(94vw,680px)] max-h-[94dvh] rounded-xl bg-white p-0 shadow-xl backdrop:bg-slate-950/50"
             ref={dialog}
             onCancel={(e) => {
               if (busy) e.preventDefault();
@@ -74,13 +84,15 @@ export function CustomerMail({
               setPreview(undefined);
             }}
           >
-            <div className="space-y-1 p-4">
+            <div className="sticky top-0 space-y-1 border-b bg-white px-5 py-4">
               <h2 className="font-semibold">{preview?.subject}</h2>
-              <p className="break-all text-sm">Người nhận · {preview?.recipient}</p>
+              <p className="break-all text-sm text-slate-600">
+                Gửi đến <strong className="text-blue-900">{preview?.recipient}</strong>
+              </p>
             </div>
             <iframe
               title="Nội dung thư gửi khách"
-              className="h-[min(65vh,610px)] w-full"
+              className="block h-[min(64dvh,690px)] w-full"
               sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
               srcDoc={url ? preview?.html.replace(url, url.replace('#', '?preview=1#')) : preview?.html}
             />
@@ -89,7 +101,7 @@ export function CustomerMail({
                 {error}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-end gap-3 p-4">
+            <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 border-t bg-white px-5 py-3">
               <Button
                 type="button"
                 variant="secondary"

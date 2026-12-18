@@ -2,9 +2,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CustomerMail } from './CustomerMail';
 import { ReturnPanel, returnLabels, type Ledger } from './ReturnPanel';
-import type { Tax } from './SalesSettings';
+import { lineAmounts, type PriceBasis } from '../../../../shared/quotePricing.cjs';
+import { SalesSettings, type Tax } from './SalesSettings';
 import { PriceInput } from '@/components/form/PriceInput';
 import { MaterialField } from './MaterialField';
+import { adminPath } from '@/lib/admin-navigation';
 import { Clock } from '@/components/icons';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { RequestWriteGate } from './requestWriteGate';
@@ -73,6 +75,7 @@ const localTime = (stamp: string) => {
   return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 type Line = {
+  price_basis?: PriceBasis;
   tax_id?: number;
   rate?: number;
   group?: string;
@@ -133,6 +136,8 @@ type State = {
   version: number;
   manager: boolean;
   customerMail: boolean;
+  recipient?: string;
+  mail_sent_at?: string;
   assigned: boolean;
   entries: Entry[];
   amount?: string;
@@ -148,11 +153,28 @@ const money = (amount: number | string) => Number(amount).toLocaleString('vi-VN'
 const date = (value: string) =>
   new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
 function difference(line: Line) {
-  if (!line.reference || !line.price || line.price === line.reference) return '';
-  const delta = line.price - line.reference;
-  return (delta > 0 ? '+' : '−') + money(Math.abs(delta)) + ' / đơn vị';
+  if (!line.reference || !line.price || !line.quantity || line.rate == null) return '';
+  const delta = lineAmounts(line).gross - line.reference * line.quantity;
+  if (!delta) return '';
+  return (delta > 0 ? '+' : '−') + money(Math.abs(delta)) + ' / dòng';
 }
-const emptyLine = (): Line => ({ name: '', quantity: 1, price: 0 });
+// Keep the website total when its VAT-inclusive unit price converts exactly to whole đồng.
+function switchBasis(line: Line, price_basis: PriceBasis): Partial<Line> {
+  if (
+    !line.reference ||
+    !line.quantity ||
+    !line.price ||
+    lineAmounts(line).gross !== line.reference * line.quantity
+  )
+    return { price_basis };
+  if (price_basis === 'gross') return { price_basis, price: line.reference };
+  const price = lineAmounts({ ...line, quantity: 1 }).net;
+  const exact =
+    line.rate != null &&
+    lineAmounts({ ...line, price, price_basis }).gross === line.reference * line.quantity;
+  return { price_basis, price: exact ? price : 0 };
+}
+const emptyLine = (): Line => ({ name: '', quantity: 1, price: 0, price_basis: 'net' });
 export function FollowupPanel({
   source,
   id,
@@ -203,7 +225,6 @@ export function FollowupPanel({
   const [retry, setRetry] = useState(0);
   const [rate, setRate] = useState('');
   const [notice, setNotice] = useState(''),
-    [url, setUrl] = useState(''),
     [image, setImage] = useState('');
   const refreshParent = useRef(refresh);
   useEffect(() => {
@@ -217,7 +238,6 @@ export function FollowupPanel({
     setStale(false);
     setQuantities([]);
     setData(null);
-    setUrl('');
     setImage('');
     setAction('');
     setError('');
@@ -261,18 +281,28 @@ export function FollowupPanel({
     const check = async () => {
       try {
         const next = await load();
-        if (!active || stale || next.version === data.version) return;
+        if (!active || stale) return;
+        if (next.version === data.version) {
+          if (
+            next.mail_sent_at !== data.mail_sent_at ||
+            next.customerMail !== data.customerMail ||
+            next.recipient !== data.recipient ||
+            next.publicSite !== data.publicSite ||
+            next.policyReady !== data.policyReady ||
+            JSON.stringify(next.taxes) !== JSON.stringify(data.taxes)
+          )
+            setData(next);
+          return;
+        }
         if (dirty.current) return setStale(true);
         setData(next);
         setAction('');
-        setUrl('');
         setNotice(next.response && !data.response ? 'Đã nhận phản hồi mới của khách.' : '');
         await refreshParent.current();
       } catch (e) {
         if (active && e instanceof ApiClientError && [403, 404].includes(e.status)) {
           setHidden(true);
           setData(null);
-          setUrl('');
           setImage('');
           await refreshParent.current();
         }
@@ -282,11 +312,13 @@ export function FollowupPanel({
       if (!document.hidden) void check();
     }, 20000);
     window.addEventListener('focus', check);
+    window.addEventListener('sales-settings-changed', check);
     window.addEventListener('operations-inbox-changed', check);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', check);
+      window.removeEventListener('sales-settings-changed', check);
       window.removeEventListener('operations-inbox-changed', check);
     };
   }, [action, archived, busy, data, load, stale]);
@@ -309,8 +341,30 @@ export function FollowupPanel({
     const fixed = data?.taxes.find((t) => l.group && t.groups.includes(l.group));
     return fixed ? [fixed] : (data?.taxes.filter((t) => !t.groups.length) ?? []);
   };
+  const draft = lines.map((line) => {
+    const available = taxOptions(line);
+    const selected =
+      line.tax_id == null && available.length === 1
+        ? available[0]
+        : available.find((t) => t.id === line.tax_id);
+    return { ...line, tax_id: selected?.id, rate: selected?.rate };
+  });
+  const ready = !!data?.policyReady && !!data.taxes.length;
+  const complete = draft.every(
+    (l) => l.rate != null && l.price > 0 && l.quantity > 0 && Number.isInteger(l.quantity),
+  );
+  const subtotal = draft.reduce((s, l) => s + lineAmounts(l).net, 0);
+  const total = draft.reduce((s, l) => s + lineAmounts(l).gross, 0);
+  const exceeds =
+    total > 1_000_000_000_000 ||
+    draft.some((l) => l.reference && l.rate != null && lineAmounts(l).gross > l.reference * l.quantity);
+  const outdatedTax =
+    data?.stage === 'quoted' &&
+    latest.some((l) => !taxOptions(l).some((t) => t.id === l.tax_id && t.rate === l.rate));
+  const missingGroup = (action === 'quote' ? draft : latest).some((l) => !taxOptions(l).length);
   const options = (commands[data?.stage ?? ''] ?? []).filter(
     (a) =>
+      (!outdatedTax || !['price_accept', 'order', 'share_quote'].includes(a)) &&
       (!a.startsWith('price_') || !!(data?.price_review && data.manager)) &&
       (!data?.price_review || !['order', 'share_quote'].includes(a)) &&
       (a !== 'consult' || (source === 'contact' && !data?.appointment)) &&
@@ -354,7 +408,12 @@ export function FollowupPanel({
   const sharing = choice === 'share_quote' || choice === 'invite';
   const linkExpiry = choice === 'invite' ? data?.expires_at : data?.share_until;
   const activeLink = sharing && linkExpiry && +new Date(linkExpiry) > Date.now();
-  const localOnly = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url);
+  const site = (
+    data?.publicSite ||
+    process.env.NEXT_PUBLIC_PUBLIC_SITE_URL ||
+    'http://localhost:3000'
+  ).replace(/\/$/, '');
+  const localOnly = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(site);
   const consultationOnly = data?.stage === 'resolved' || (data?.stage === 'callback' && !data.order_ref);
   const resolution = consultationOnly ? data?.entries.find((e) => e.action === 'resolved') : undefined;
   const sale =
@@ -400,18 +459,65 @@ export function FollowupPanel({
     setAction(key);
     setNotice('');
     setError('');
-    setUrl('');
     setQuantities([]);
     if (key === 'quote')
       setLines(
         (latest.length ? latest : defaults.length ? defaults : [emptyLine()]).map((l) => ({
           ...l,
-          tax_id: data?.taxes.find((t) => l.group && t.groups.includes(l.group))?.id ?? l.tax_id,
+          price_basis: l.price_basis ?? (latest.length || l.reference ? 'gross' : 'net'),
+          tax_id: taxOptions(l).find((t) => t.id === l.tax_id)?.id,
         })),
       );
   }
   function changeLine(index: number, patch: Partial<Line>) {
     setLines((list) => list.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  }
+  async function prepareLink() {
+    if (!data || !sharing || busy || stale || !writeGate.begin()) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const issue = (replaceLink = false) =>
+        apiClient.post<{ token: string; site?: string }>(path, {
+          version: data.version,
+          action: choice,
+          replaceLink,
+        });
+      const link = await issue().catch((e) => {
+        if (!(e instanceof ApiClientError) || e.code !== 'LEGACY_LINK') throw e;
+        if (window.confirm(e.serverMessage + ' Tiếp tục?')) return issue(true);
+      });
+      if (!link) return;
+      const next = await load();
+      setData(next);
+      if (
+        (next.response && choice === 'share_quote') ||
+        (next.score && choice === 'invite') ||
+        next.quote_number !== data.quote_number
+      ) {
+        setNotice('Phiếu đã thay đổi. Kiểm tra phản hồi mới.');
+        return;
+      }
+      return (link.site || site) + (choice === 'share_quote' ? '/bg#' : '/dg#') + link.token;
+    } catch (e) {
+      setError(e instanceof ApiClientError ? e.serverMessage : 'Không mở được liên kết.');
+      if (e instanceof ApiClientError && [403, 404, 409].includes(e.status))
+        setData(await load().catch(() => null));
+    } finally {
+      setBusy(false);
+      writeGate.end();
+    }
+  }
+  async function copyLink() {
+    const url = await prepareLink();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice('Đã sao chép liên kết.');
+    } catch {
+      window.prompt('Sao chép liên kết', url);
+    }
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -424,7 +530,10 @@ export function FollowupPanel({
       if (!Number.isFinite(appointment.getTime())) return setError('Ngày giờ hẹn chưa hợp lệ.');
       body.appointment = appointment.toISOString();
     }
-    if (choice === 'quote') body.lines = lines;
+    if (choice === 'quote') {
+      if (!ready || !complete || exceeds) return;
+      body.lines = draft;
+    }
     if (choice === 'order') body.quantities = latest.map((_, i) => Number(form.get('qty' + i)));
     if (choice === 'approve') body.confirmed = form.has('checked');
     if (choice === 'approve' && !data.ledger) body.rate_bp = Math.round(Number(form.get('rate')) * 100);
@@ -439,65 +548,41 @@ export function FollowupPanel({
         latest.forEach((_, i) => form.delete('qty' + i));
         form.set('quantities', JSON.stringify(body.quantities));
       }
-      type Result = { token?: string; site?: string | null };
-      const submit = async () => {
-        try {
-          return await apiClient.post<Result>(path, body);
-        } catch (e) {
-          if (!(e instanceof ApiClientError) || e.code !== 'LEGACY_LINK') throw e;
-          if (!window.confirm(e.serverMessage + ' Tiếp tục?')) return null;
-          return apiClient.post<Result>(path, { ...body, replaceLink: true });
-        }
-      };
-      const result =
+      if (
         choice === 'submit' ||
         (['order', 'lost', 'resolved', 'finish_aftercare'].includes(choice) &&
           Boolean((form.get('proof') as File)?.size))
-          ? await apiClient.postForm<Result>(path, form)
-          : await submit();
-      if (!result) return;
+      )
+        await apiClient.postForm(path, form);
+      else await apiClient.post(path, body);
       dirty.current = false;
-      if (result.token)
-        setUrl(
-          (result.site || process.env.NEXT_PUBLIC_PUBLIC_SITE_URL || 'http://localhost:3000').replace(
-            /\/$/,
-            '',
-          ) +
-            (choice === 'share_quote' ? '/bg#' : '/dg#') +
-            result.token,
-        );
-      if (!result.token) {
-        setUrl('');
-        await refresh();
-      }
+      await refresh();
       setData(await load());
       if (panelRef.current && panelRef.current.getBoundingClientRect().top < 80) {
         panelRef.current.scrollIntoView({ block: 'start' });
       }
       setNotice(
-        result.token
-          ? ''
-          : choice === 'resolved'
-            ? 'Đã lưu minh chứng tư vấn. Không tính doanh số.'
-            : choice === 'consult'
-              ? 'Đã ghi nhận nội dung tư vấn.'
-              : choice === 'quote'
-                ? 'Đã lưu báo giá.'
-                : choice === 'submit'
-                  ? 'Đã chuyển minh chứng cho quản lý.'
-                  : choice === 'approve'
-                    ? 'Đã ghi nhận doanh số và hoa hồng.'
-                    : choice === 'order'
-                      ? 'Đã chốt đơn. Chờ chứng từ giao hàng và thu tiền.'
-                      : choice === 'start_aftercare'
-                        ? 'Đã lên lịch chăm sóc sau bán.'
-                        : choice === 'finish_aftercare'
-                          ? 'Đã hoàn tất hỗ trợ sau bán.'
-                          : 'Đã lưu thay đổi.',
+        choice === 'resolved'
+          ? 'Đã lưu minh chứng tư vấn. Không tính doanh số.'
+          : choice === 'consult'
+            ? 'Đã ghi nhận nội dung tư vấn.'
+            : choice === 'quote'
+              ? 'Đã lưu báo giá.'
+              : choice === 'submit'
+                ? 'Đã chuyển minh chứng cho quản lý.'
+                : choice === 'approve'
+                  ? 'Đã ghi nhận doanh số và hoa hồng.'
+                  : choice === 'order'
+                    ? 'Đã chốt đơn. Chờ chứng từ giao hàng và thu tiền.'
+                    : choice === 'start_aftercare'
+                      ? 'Đã lên lịch chăm sóc sau bán.'
+                      : choice === 'finish_aftercare'
+                        ? 'Đã hoàn tất hỗ trợ sau bán.'
+                        : 'Đã lưu thay đổi.',
       );
       setQuantities([]);
       setRate('');
-      setAction(result.token ? choice : '');
+      setAction('');
     } catch (e) {
       setError(e instanceof ApiClientError ? e.serverMessage : 'Không thể lưu thao tác.');
       if (e instanceof ApiClientError && [403, 404, 409].includes(e.status)) {
@@ -620,18 +705,36 @@ export function FollowupPanel({
             {data.stage === 'won' && data.serviced_at && (
               <p className={styles.success}>Đã hỗ trợ sau bán · {date(data.serviced_at)}</p>
             )}
-            {(!data.policyReady || !data.taxes.length) &&
+            {(!ready || missingGroup) &&
               !data.order_ref &&
               ['open', 'consulting', 'quoted'].includes(data.stage) && (
                 <div className={styles.guide}>
+                  <strong>
+                    {!data.taxes.length
+                      ? 'Chưa có nhóm thuế còn hiệu lực'
+                      : missingGroup
+                        ? 'Có vật tư chưa được gán nhóm thuế'
+                        : 'Chưa có chính sách hoa hồng'}
+                    {(!data.taxes.length || missingGroup) &&
+                      !data.policyReady &&
+                      ' và chưa có chính sách hoa hồng'}
+                  </strong>
                   {data.manager ? (
-                    <a href="/admin/work?performance=month">Thiết lập thuế và hoa hồng trước khi báo giá →</a>
+                    <SalesSettings
+                      setup={data.taxes.length && !missingGroup ? 'commission' : 'tax'}
+                      onClose={() => window.dispatchEvent(new Event('sales-settings-changed'))}
+                    />
                   ) : (
-                    'Chờ Super Admin thiết lập thuế và hoa hồng.'
+                    <p>Chờ Super Admin thiết lập để lưu báo giá.</p>
                   )}
                 </div>
               )}
-            {data.price_review && (
+            {outdatedTax && (
+              <p className={styles.guide}>
+                Thuế của báo giá cũ không còn áp dụng. Cập nhật báo giá và gửi lại cho khách trước khi chốt.
+              </p>
+            )}
+            {data.price_review && !outdatedTax && (
               <strong className={styles.guide}>Chờ Super Admin duyệt giá trước khi gửi khách</strong>
             )}
 
@@ -639,12 +742,13 @@ export function FollowupPanel({
               <details>
                 <summary>
                   Báo giá BG-{data.quote_number} · {latest.length} dòng ·{' '}
-                  {money(latest.reduce((n, l) => n + l.quantity * l.price, 0))}
+                  {money(latest.reduce((n, l) => n + lineAmounts(l).gross, 0))}
                 </summary>
                 {latest.map((l, i) => (
                   <p key={i}>
                     {l.name} · {l.quantity} × {money(l.price)}
-                    {l.rate != null && ' · GTGT ' + l.rate + '%'}
+                    {l.price_basis === 'net' ? ' trước thuế' : l.rate != null ? ' gồm thuế' : ''}
+                    {l.rate != null && ' · GTGT ' + l.rate + '% · ' + money(lineAmounts(l).gross)}
                   </p>
                 ))}
               </details>
@@ -656,7 +760,8 @@ export function FollowupPanel({
                   <b>{line.name}</b>
                   <span>
                     {line.origin === 'request' ? 'Lúc gửi yêu cầu' : 'Tham khảo'} {money(line.reference!)} →
-                    Báo giá {money(line.price)}
+                    Báo giá {line.quantity} × {money(line.price)}{' '}
+                    {line.price_basis === 'net' ? 'trước thuế' : 'gồm thuế'}
                   </span>
                   <strong>{difference(line)}</strong>
                   <p>{line.reason}</p>
@@ -772,23 +877,29 @@ export function FollowupPanel({
               !archived &&
               (options.length > 1 || (options.length === 1 && (!choice || !options.includes(choice)))) && (
                 <div className={styles.actions} role="group" aria-label="Thao tác">
-                  {options.map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      disabled={writeGate.busy}
-                      data-action={key}
-                      data-main={!choice && key === options[0] && key !== 'lost'}
-                      aria-pressed={choice === key}
-                      onClick={() => selectAction(key)}
-                    >
-                      {key === 'quote' && latest.length ? 'Sửa báo giá' : actions[key]}
-                    </button>
-                  ))}
+                  {options
+                    .filter((key) => !sharing || key !== choice)
+                    .map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={writeGate.busy}
+                        data-action={key}
+                        data-main={!choice && key === options[0] && key !== 'lost'}
+                        aria-pressed={choice === key}
+                        onClick={() => selectAction(key)}
+                      >
+                        {key === 'quote' && !ready
+                          ? 'Nhập giá nháp'
+                          : key === 'quote' && latest.length
+                            ? 'Sửa báo giá'
+                            : actions[key]}
+                      </button>
+                    ))}
                 </div>
               )
             )}
-            {!archived && choice && !(url && (choice === 'share_quote' || choice === 'invite')) && (
+            {!archived && choice && !sharing && (
               <form
                 ref={activeForm}
                 className="scroll-mt-24"
@@ -913,37 +1024,30 @@ export function FollowupPanel({
                 )}
                 {choice === 'quote' && (
                   <>
-                    {lines.map((l, i) => (
+                    {draft.map((l, i) => (
                       <div className={styles.row} key={i}>
                         <MaterialField
                           path={path}
                           value={l.name}
-                          selected={Boolean(l.variant_id)}
+                          selected={Boolean(l.variant_id || (l.group && l.origin === 'request'))}
                           index={i}
                           change={(name, material) => {
                             dirty.current = true;
                             const original = defaults.find(
                               (row) =>
                                 row.name.trim().toLowerCase() === name.trim().toLowerCase() &&
-                                (!material || !row.variant_id || row.variant_id === material.id),
+                                (!material || row.variant_id === material.id),
                             );
                             const reference = original ? original.reference : material?.reference;
                             changeLine(i, {
                               name,
-                              group: material?.group,
-                              tax_id: data.taxes.find(
-                                (t) => material?.group && t.groups.includes(material.group),
-                              )?.id,
+                              group: original?.group || material?.group,
+                              tax_id: undefined,
                               variant_id: original?.variant_id ?? material?.id,
                               origin: original ? 'request' : material ? 'catalog' : 'manual',
                               reference,
-                              price:
-                                material &&
-                                !l.variant_id &&
-                                l.price &&
-                                l.name.trim().toLowerCase() === name.toLowerCase()
-                                  ? l.price
-                                  : (reference ?? (l.variant_id ? 0 : l.price)),
+                              price_basis: reference ? 'gross' : l.variant_id ? 'net' : l.price_basis,
+                              price: reference ?? (l.variant_id ? 0 : l.price),
                               reason: undefined,
                             });
                           }}
@@ -954,13 +1058,15 @@ export function FollowupPanel({
                             required
                             type="number"
                             min="1"
+                            max="100000"
                             value={l.quantity || ''}
                             onChange={(e) => changeLine(i, { quantity: Number(e.target.value) })}
                           />
                         </label>
                         <label>
-                          Đơn giá gồm thuế
+                          {l.price_basis === 'net' ? 'Đơn giá trước thuế' : 'Đơn giá gồm thuế'}
                           <PriceInput
+                            formatOnBlur
                             required
                             value={l.price ? String(l.price) : ''}
                             onChange={(v) => changeLine(i, { price: Number(v) })}
@@ -968,41 +1074,71 @@ export function FollowupPanel({
                         </label>
                         <label>
                           Thuế GTGT
-                          <select
-                            required
-                            value={l.tax_id ?? ''}
-                            onChange={(e) => changeLine(i, { tax_id: Number(e.target.value) || undefined })}
-                          >
-                            <option value="">Chọn nhóm thuế</option>
-                            {taxOptions(l).map((t) => (
-                              <option value={t.id} key={t.id}>
-                                {t.rate}% · {t.name}
-                              </option>
-                            ))}
-                          </select>
+                          {taxOptions(l).length === 0 ? (
+                            <span className={styles.taxMissing}>Chưa có nhóm phù hợp</span>
+                          ) : taxOptions(l).length === 1 && l.tax_id ? (
+                            <span className={styles.taxValue}>
+                              {l.rate}% · {taxOptions(l)[0].name}
+                            </span>
+                          ) : (
+                            <select
+                              required
+                              value={l.tax_id ?? ''}
+                              onChange={(e) => changeLine(i, { tax_id: Number(e.target.value) || undefined })}
+                            >
+                              <option value="">Chọn thuế suất</option>
+                              {taxOptions(l).map((t) => (
+                                <option value={t.id} key={t.id}>
+                                  {t.rate}% · {t.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </label>
                         {lines.length > 1 && (
                           <button type="button" onClick={() => setLines(lines.filter((_, n) => n !== i))}>
                             Bỏ dòng {i + 1}
                           </button>
                         )}
+                        <div className={styles.lineTotal}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={l.price_basis === 'gross'}
+                              onChange={(e) =>
+                                changeLine(i, switchBasis(l, e.target.checked ? 'gross' : 'net'))
+                              }
+                            />
+                            Giá nhập đã gồm thuế
+                          </label>
+                          {l.rate != null && l.price > 0 && l.quantity > 0 && (
+                            <span>
+                              GTGT {money(lineAmounts(l).tax)} · Thành tiền{' '}
+                              <b>{money(lineAmounts(l).gross)}</b>
+                            </span>
+                          )}
+                        </div>
                         {l.reference != null && (
                           <div className={styles.priceComparison}>
                             <span>
                               {l.origin === 'request' ? 'Lúc gửi yêu cầu' : 'Giá tham khảo'} ·{' '}
-                              {money(l.reference)}
+                              {money(l.reference)} gồm thuế
                             </span>
                             {difference(l) && <strong>{difference(l)}</strong>}
-                            {difference(l) && (
-                              <label>
-                                Lý do điều chỉnh dòng {i + 1}
-                                <input
-                                  required
-                                  maxLength={300}
-                                  value={l.reason ?? ''}
-                                  onChange={(e) => changeLine(i, { reason: e.target.value })}
-                                />
-                              </label>
+                            {l.rate != null && lineAmounts(l).gross > l.reference * l.quantity ? (
+                              <strong role="alert">Vượt giá tham khảo sau thuế</strong>
+                            ) : (
+                              difference(l) && (
+                                <label>
+                                  Lý do điều chỉnh dòng {i + 1}
+                                  <input
+                                    required
+                                    maxLength={300}
+                                    value={l.reason ?? ''}
+                                    onChange={(e) => changeLine(i, { reason: e.target.value })}
+                                  />
+                                </label>
+                              )
                             )}
                           </div>
                         )}
@@ -1016,24 +1152,29 @@ export function FollowupPanel({
                       Thêm dòng vật tư
                     </button>
 
-                    <b>Khách thanh toán {money(lines.reduce((sum, l) => sum + l.quantity * l.price, 0))}</b>
-                    {lines.every((l) => l.tax_id) && (
-                      <small>
-                        Đã gồm GTGT{' '}
-                        {money(
-                          lines.reduce((s, l) => {
-                            const gross = l.price * l.quantity;
-                            return (
-                              s +
-                              gross -
-                              Math.round(
-                                (gross * 100) /
-                                  (100 + (data.taxes.find((t) => t.id === l.tax_id)?.rate ?? 0)),
-                              )
-                            );
-                          }, 0),
-                        )}
-                      </small>
+                    {total > 1_000_000_000_000 && (
+                      <strong role="alert">Tổng sau thuế vượt một nghìn tỷ đồng.</strong>
+                    )}
+                    {!complete &&
+                      draft.every((l) => l.price_basis === 'net' && l.price > 0 && l.quantity > 0) && (
+                        <div className={styles.bill}>
+                          <span>
+                            Tạm tính trước thuế <b>{money(subtotal)}</b>
+                          </span>
+                        </div>
+                      )}
+                    {complete && (
+                      <div className={styles.bill} aria-live="polite">
+                        <span>
+                          Tiền hàng trước thuế <b>{money(subtotal)}</b>
+                        </span>
+                        <span>
+                          Thuế GTGT <b>{money(total - subtotal)}</b>
+                        </span>
+                        <strong>
+                          Khách thanh toán <b>{money(total)}</b>
+                        </strong>
+                      </div>
                     )}
                   </>
                 )}
@@ -1079,7 +1220,12 @@ export function FollowupPanel({
                     ))}
                     <strong>
                       Giá trị chốt{' '}
-                      {money(latest.reduce((n, l, i) => n + (quantities[i] ?? l.quantity) * l.price, 0))}
+                      {money(
+                        latest.reduce(
+                          (n, l, i) => n + lineAmounts({ ...l, quantity: quantities[i] ?? l.quantity }).gross,
+                          0,
+                        ),
+                      )}
                     </strong>
                     {!data.assigned && <p>Phân công người phụ trách trước khi chốt đơn.</p>}
                   </>
@@ -1133,56 +1279,58 @@ export function FollowupPanel({
                     )}
                   </>
                 )}
-                {sharing && (
-                  <p>
-                    {activeLink
-                      ? 'Dùng lại liên kết đến ' + date(linkExpiry!)
-                      : 'Một liên kết dùng chung cho email và Zalo, tối đa 7 ngày.'}
-                  </p>
-                )}
                 <button
                   type="submit"
                   disabled={
                     stale ||
                     writeGate.busy ||
                     busy ||
-                    (choice === 'quote' && (!data.taxes.length || !data.policyReady)) ||
+                    (choice === 'quote' && (!ready || !complete || exceeds)) ||
                     (choice === 'approve' && !proof) ||
                     (choice === 'order' && !data.assigned)
                   }
                 >
-                  {busy ? 'Đang lưu…' : activeLink ? 'Mở lại liên kết' : label[choice]}
+                  {busy ? 'Đang lưu…' : label[choice]}
                 </button>
               </form>
             )}
-            {url && !stale && (
+            {!archived && sharing && !stale && (
               <div className={styles.customerLink}>
                 <div className={styles.shareSummary}>
-                  <strong>
-                    {url.includes('/bg#') ? 'Báo giá BG-' + data.quote_number : 'Lời mời đánh giá'}
-                  </strong>
-                  {linkExpiry && <span>Đến {date(linkExpiry)}</span>}
+                  <strong>{choice === 'share_quote' ? 'Người nhận báo giá' : 'Mời đánh giá dịch vụ'}</strong>
+                  <span>{data.recipient || 'Chưa có email hợp lệ'}</span>
+                  {activeLink && <span>Hiệu lực đến {date(linkExpiry!)}</span>}
+                  {localOnly && <span>Liên kết chỉ mở trên máy này</span>}
                 </div>
-                {data.customerMail && data.publicSite && !archived && (
-                  <CustomerMail key={url} path={path} url={url} disabled={busy || writeGate.busy} />
-                )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(url);
-                      setNotice('Đã sao chép liên kết.');
-                    } catch {
-                      window.prompt('Sao chép liên kết', url);
-                    }
-                  }}
-                >
-                  Sao chép liên kết
+                {activeLink && data.mail_sent_at ? (
+                  <strong className="text-sm text-teal-800">Đã gửi email · {date(data.mail_sent_at)}</strong>
+                ) : data.customerMail && data.publicSite ? (
+                  <CustomerMail
+                    key={choice + data.quote_number}
+                    path={path}
+                    prepareLink={prepareLink}
+                    disabled={busy || writeGate.busy}
+                    onSent={(sentAt) => setData((current) => current && { ...current, mail_sent_at: sentAt })}
+                  />
+                ) : null}
+                <button type="button" disabled={busy || writeGate.busy} onClick={copyLink}>
+                  Sao chép link Zalo
                 </button>
-                {localOnly && <small>Liên kết chỉ mở được trên máy này.</small>}
-                {data.customerMail && !data.publicSite && (
+                {data.recipient && !data.customerMail ? (
+                  <small>
+                    Gửi email đang tắt.
+                    {data.manager && (
+                      <>
+                        {' '}
+                        <a className="underline" href={adminPath('/website-settings?tab=mail')}>
+                          Cài đặt email
+                        </a>
+                      </>
+                    )}
+                  </small>
+                ) : data.customerMail && !data.publicSite ? (
                   <small>Chưa có địa chỉ website công khai để gửi email.</small>
-                )}
+                ) : null}
               </div>
             )}
             {data.entries.length > 0 && (
@@ -1231,7 +1379,8 @@ export function FollowupPanel({
                       {e.details.lines?.map((l, i) => (
                         <p key={i}>
                           {l.name} · {l.quantity} × {money(l.price)}
-                          {l.rate != null && ' · GTGT ' + l.rate + '%'}
+                          {l.price_basis === 'net' ? ' trước thuế' : l.rate != null ? ' gồm thuế' : ''}
+                          {l.rate != null && ' · GTGT ' + l.rate + '% · ' + money(lineAmounts(l).gross)}
                           {l.reason && (
                             <small>
                               {' '}

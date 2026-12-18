@@ -820,7 +820,17 @@
   padding-block: 12px;
   border-block: 1px solid var(--border);
 }
+.panel .customerLink > div > button {
+  background: #004ab4;
+  color: #fff;
+  border-color: #004ab4;
+}
+.panel .customerLink > div > button:hover:not(:disabled) {
+  background: #003d94;
+}
 .shareSummary {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   flex: 1 1 185px;
   gap: 3px;
@@ -847,3 +857,72 @@
 .panel form[data-action='quote'] .row > label:nth-child(4){flex:2 1 125px}
 .panel form[data-action='quote'] .row > button{align-self:flex-end;min-height:42px;padding-inline:7px;font-size:13px}
 @media(max-width:620px){.panel form[data-action='quote'] .row .material {flex-basis:100%}}
+
+.taxValue, .taxMissing {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding-inline: 10px;
+  color: #145781;
+  border-radius: 6px;
+  background: #edf5fc;
+  overflow-wrap: anywhere;
+}
+.taxMissing { color: #914212; background: #fff4e0; }
+.lineTotal, .bill > * {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.lineTotal {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: #496079;
+}
+.lineTotal label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.lineTotal input { width: 16px; height: 16px; accent-color: #125b9a; }
+.lineTotal b { margin-left: 3px; color: #163451; font-size: 15px; }
+.bill {
+  width: min(100%, 380px);
+  margin-left: auto;
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+}
+.bill > strong {
+  padding-top: 10px;
+  border-top: 1px solid #cbdbe8;
+  color: #114f87;
+  font-size: 17px;
+}
+.guide > button { display: block; margin-top: 8px; }
+.guide dialog { font-weight: 400; color: #183048; }
+
+.panel form[data-action='quote'] .row > button.chosenMaterial,
+.panel form[data-action='quote'] .row .material[data-long='true'] {
+  flex-basis: 100%;
+}
+.panel form[data-action='quote'] .row > button.chosenMaterial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+}
+.chosenMaterial span:first-child { color: #183048; overflow-wrap: anywhere; }
+.chosenMaterial span:last-child { flex-shrink: 0; font-size: 13px; }
+.chosenMaterial span small { display: block; color: #52687f; font-size: 12px; }
+.chosenMaterial:hover span:last-child { text-decoration: underline; }

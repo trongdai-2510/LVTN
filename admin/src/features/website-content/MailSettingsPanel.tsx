@@ -24,7 +24,7 @@ type Settings = Config & {
 };
 const channels = [
   ['enabled', 'Tự gửi thông báo cho nhân viên'],
-  ['customer_enabled', 'Cho phép gửi thư từ phiếu khách hàng'],
+  ['customer_enabled', 'Gửi email ngay trên phiếu khách hàng'],
 ] as const;
 function message(e: unknown) {
   return e instanceof ApiClientError ? e.serverMessage : 'Không thể kết nối máy chủ.';
@@ -93,7 +93,7 @@ export function MailSettingsPanel() {
       ? 'Nhập và lưu mật khẩu ứng dụng để gửi thử.'
       : dirty || !saved.version
         ? 'Lưu cài đặt trước khi gửi thử.'
-        : 'Gửi thử đến ' + saved.sender;
+        : 'Chỉ gửi thử đến ' + saved.sender;
   async function run(action: 'save' | 'verify' | 'sample') {
     if (busy) return;
     setBusy(action);
@@ -131,7 +131,7 @@ export function MailSettingsPanel() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
               <Mail size={20} />
-              Hộp thư gửi
+              Tài khoản gửi thư
             </h2>
             <span className="text-sm text-slate-600">
               {saved.host === 'smtp.gmail.com' ? 'Gmail' : saved.host || 'Chưa kết nối'}
@@ -297,9 +297,9 @@ export function MailSettingsPanel() {
           )}
         </fieldset>
       </form>
-      <section className="min-w-0">
+      <section className="min-w-0 rounded-xl border border-border bg-panel p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Xem trước email</h2>
+          <h2 className="text-lg font-semibold">Thư mẫu</h2>
           <Button
             type="button"
             size="sm"
@@ -319,7 +319,7 @@ export function MailSettingsPanel() {
               ? 'Đang gửi…'
               : cooldown
                 ? 'Gửi lại sau ' + cooldown + ' giây'
-                : 'Gửi thử ' + templates[kind].toLowerCase()}
+                : 'Gửi thử cho tôi'}
           </Button>
         </div>
         <p
@@ -331,7 +331,7 @@ export function MailSettingsPanel() {
         >
           {sampleStatus?.message || sampleHint}
         </p>
-        <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 border-b border-border">
+        <div className="mb-4 mt-4 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 sm:grid-cols-4">
           {(Object.keys(templates) as Kind[]).map((k) => (
             <button
               key={k}
@@ -343,8 +343,8 @@ export function MailSettingsPanel() {
                 setSampleStatus(undefined);
               }}
               className={
-                'border-b-2 py-2 text-sm font-medium ' +
-                (k === kind ? 'border-primary text-primary' : 'border-transparent text-slate-600')
+                'rounded-md px-1 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-blue-700 ' +
+                (k === kind ? 'bg-white text-primary shadow-sm' : 'text-slate-600 hover:text-primary')
               }
             >
               {templates[k]}
@@ -353,7 +353,7 @@ export function MailSettingsPanel() {
         </div>
 
         {!saved.publicSite && (kind === 'quote' || kind === 'rating') && (
-          <p className="mb-2 text-sm text-amber-800">Nút trong thư thử chỉ mở trên máy này.</p>
+          <p className="mb-2 text-xs text-slate-600">Bản thử trên máy này</p>
         )}
         <iframe
           title="Xem trước email"

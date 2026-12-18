@@ -24,7 +24,7 @@ const endpoint = '/song-thanh/sales-settings';
 const percent = (n: number) => Math.round(n * 100);
 export const money = (n: number | string) => Number(n).toLocaleString('vi-VN') + ' ₫';
 
-export function SalesSettings() {
+export function SalesSettings({ setup, onClose }: { setup?: 'commission' | 'tax'; onClose?: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<Data>(),
     [error, setError] = useState(''),
@@ -74,13 +74,18 @@ export function SalesSettings() {
       <button
         type="button"
         onClick={() => {
+          if (setup) select(setup);
           dialog.current?.showModal();
           void load();
         }}
       >
-        Chính sách kinh doanh
+        {setup === 'tax'
+          ? 'Thiết lập thuế GTGT'
+          : setup === 'commission'
+            ? 'Thiết lập hoa hồng'
+            : 'Chính sách kinh doanh'}
       </button>
-      <dialog ref={dialog} className={css.dialog} aria-label="Chính sách kinh doanh">
+      <dialog onClose={onClose} ref={dialog} className={css.dialog} aria-label="Chính sách kinh doanh">
         <header>
           <h2>Chính sách kinh doanh</h2>
           <button type="button" onClick={() => dialog.current?.close()}>

@@ -9,6 +9,7 @@ export function PriceInput({
   required,
   disabled = false,
   readOnly = false,
+  formatOnBlur = false,
 }: {
   id?: string;
   required?: boolean;
@@ -16,7 +17,10 @@ export function PriceInput({
   onChange: (value: string) => void;
   disabled?: boolean;
   readOnly?: boolean;
+  formatOnBlur?: boolean;
 }) {
+  const [focused, setFocused] = useState(false);
+  const formatted = formatOnBlur && !focused && !!value;
   const ownId = useId(),
     errorId = `${id ?? ownId}-error`,
     [invalid, setInvalid] = useState(false);
@@ -29,14 +33,16 @@ export function PriceInput({
         required={required}
         type="text"
         inputMode="numeric"
-        pattern="[0-9]+"
+        pattern={formatted ? undefined : '[0-9]+'}
         autoComplete="off"
-        value={value}
+        value={formatted ? Number(value).toLocaleString('vi-VN') : value}
+        onFocus={() => formatOnBlur && setFocused(true)}
         disabled={disabled}
         readOnly={readOnly}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? errorId : undefined}
         onBlur={() => {
+          if (formatOnBlur) setFocused(false);
           beforeIme.current = null;
         }}
         onChange={(event) => {

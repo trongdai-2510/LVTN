@@ -8,7 +8,6 @@ let cached: Promise<Buffer> | undefined;
 function logo() {
   return (cached ??= sharp(resolve(process.cwd(), 'assets', 'watermark-logo.png'))
     .resize({ width: 384 })
-    .flatten({ background: '#ffffff' })
     .png()
     .toBuffer());
 }

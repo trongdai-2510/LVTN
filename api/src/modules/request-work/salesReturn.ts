@@ -298,7 +298,14 @@ export async function handleReturn(
   return { details, change };
 }
 
-type OrderItem = { id: number; net: string; price: string; quantity: number; returned: number };
+type OrderItem = {
+  gross?: string | null;
+  id: number;
+  net: string;
+  price: string;
+  quantity: number;
+  returned: number;
+};
 type Part = { item_id: number; accepted: number };
 function impact(row: Row, items: OrderItem[], parts: Part[], same: boolean, prior: number, policy: Policy) {
   let net = 0,
@@ -310,11 +317,14 @@ function impact(row: Row, items: OrderItem[], parts: Part[], same: boolean, prio
       invalid('Vượt số lượng đã bán.');
     if (!part.accepted || same) continue;
     const after = item.returned + part.accepted;
-    // Cumulative rounding makes the final return exactly exhaust the original net.
-    const allocated = (n: number) =>
-      Number((BigInt(item.net) * BigInt(n) * 2n + BigInt(item.quantity)) / (2n * BigInt(item.quantity)));
-    net += allocated(after) - allocated(item.returned);
-    gross += part.accepted * Number(item.price);
+    // Allocate both snapshots cumulatively so split returns exhaust the original amounts.
+    const share = (amount: bigint) => {
+      const allocated = (n: number) =>
+        (amount * BigInt(n) * 2n + BigInt(item.quantity)) / (2n * BigInt(item.quantity));
+      return Number(allocated(after) - allocated(item.returned));
+    };
+    net += share(BigInt(item.net));
+    gross += share(item.gross == null ? BigInt(item.price) * BigInt(item.quantity) : BigInt(item.gross));
   }
   const remaining = Number(row.amount) - prior - net;
   const bp = policy.retier ? rateFor(policy, remaining) : row.rate_bp;
