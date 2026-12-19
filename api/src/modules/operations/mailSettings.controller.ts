@@ -101,6 +101,9 @@ export class MailSettingsController {
     await this.connection.db.transaction(async (trx) => {
       const user = await authorizeEffectiveActor(trx, actor.id, []);
       if (!user.roles.includes('super_admin')) problem('Bạn không còn quyền quản lý email.', 403);
+      if (saved.version === 0) {
+        await trx(settingsTable).insert({ id: 1 }).onConflict('id').ignore();
+      }
       const count = await trx(settingsTable)
         .where({ id: 1, version: saved.version })
         .update({ ...next, updated_at: trx.fn.now(), updated_by: actor.id });

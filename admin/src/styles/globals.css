@@ -241,12 +241,14 @@ a {
   cursor: ew-resize;
 }
 
-#admin-main-content[data-nia-enabled] {
-  padding-bottom: calc(env(safe-area-inset-bottom) + 152px);
-}
+@media (min-width: 1024px) {
+  #admin-main-content[data-nia-enabled] {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 152px);
+  }
 
-#admin-main-content[data-nia-enabled] [data-page-actions] {
-  padding-inline-end: 112px;
+  #admin-main-content[data-nia-enabled] [data-page-actions] {
+    padding-inline-end: 112px;
+  }
 }
 
 @media (max-width: 480px) {

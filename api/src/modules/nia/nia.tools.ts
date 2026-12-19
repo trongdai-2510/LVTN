@@ -220,7 +220,7 @@ export class NiaTools {
       if(Object.keys(args).length)throw aiError('VALIDATION_ERROR','Tổng quan công việc không nhận bộ lọc tự tạo.',400);
       const report=await this.operations.overview(actorId);
       required=['ai.use',...new Set(report.capabilities.flatMap(sourceReadPermissions))];
-      data={counts:report.counts,items:report.attention.map(item=>({id:item.source_record_id,...(item.product_group_id?{product_group_id:item.product_group_id}:{}),title:item.title,path:item.route,source_module:item.source_module,blocker_reason:item.blocker_reason,due_at:item.due_at})),scope:'Danh sách gồm tối đa 3 việc bị chặn hoặc đến hạn trong 24 giờ. Danh sách trống không có nghĩa là không còn việc đang mở. Các góc nhìn đếm có thể giao nhau, không cộng thành tổng.'};
+      data={counts:report.counts,items:report.attention.map(item=>({id:item.source_record_id,...(item.product_group_id?{product_group_id:item.product_group_id}:{}),title:item.title,path:item.route,source_module:item.source_module,blocker_reason:item.blocker_reason,due_at:item.due_at})),scope:'Tối đa 3 việc, ưu tiên việc bị chặn và hạn gần nhất, gồm cả lịch hẹn khách. Có thể có việc đã giao hoặc chờ nhận ngoài 24 giờ. Danh sách trống không có nghĩa là không còn việc đang mở. Các góc nhìn đếm có thể giao nhau, không cộng thành tổng.'};
     } else if(name==='product_metrics'){
       if(Object.keys(args).some(key=>!['from','to','product_group_id'].includes(key)))throw aiError('VALIDATION_ERROR','Chỉ nhập kỳ và nhóm cho công cụ số liệu sản phẩm.',400);
       const input=Object.fromEntries(Object.entries(args).filter(([,value])=>value!=null));productReportFilter(input);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { AssistantMascot } from '@/features/mediaAssistant/AssistantMascot';
@@ -57,8 +58,8 @@ export function NiaLauncher({ permissions }: { permissions: string[] }) {
       <AssistantMascot state={greet ? 'happy' : 'idle'} size={80} paused={open} />
       <span className={styles.launcherLabel}>NIA</span>
     </button>
-    {opened && <div id="nia-quick-panel" hidden={!open} ref={panel} tabIndex={-1} role="dialog" aria-label="NIA hỗ trợ nhanh" className={styles.panel}>
+    {opened && createPortal(<div id="nia-quick-panel" hidden={!open} ref={panel} tabIndex={-1} role="dialog" aria-label="NIA hỗ trợ nhanh" className={styles.panel}>
       <Workspace key={pathname} compact visible={open} onClose={close} request={workRequest} work={work} onRequestHandled={()=>setWorkRequest(undefined)} context={workContext??(match ? { resource: mapping[match[1]], id: match[2] } : mediaBatchId ? { resource: 'media', id: mediaBatchId } : pathname.endsWith('/work')?{resource:'operations'}:pathname.endsWith('/dashboard')?{resource:'dashboard'}:{})} />
-    </div>}
+    </div>, document.body)}
   </>;
 }

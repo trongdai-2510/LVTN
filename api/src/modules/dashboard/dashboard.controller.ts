@@ -15,6 +15,7 @@ export class DashboardController {
   @Get('requests-report')
   requestReport(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.dashboardService.requestReport(actor.id,query);}
   @Get('products-report')
+  @RequirePermissions('product_group.read')
   productReport(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.dashboardService.productReport(actor.id,query);}
 
   @Get('analytics')

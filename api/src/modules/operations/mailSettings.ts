@@ -96,6 +96,7 @@ export function initial(): Config {
 export async function readMail(db: Knex, lock = false): Promise<Config> {
   const query = db(settingsTable).where({ id: 1 });
   const row = await (lock ? query.forShare() : query).first();
+  if (!row) return { ...initial(), enabled: false, customer_enabled: false };
   return row.version ? row : initial();
 }
 export async function websiteMail(db: Knex) {

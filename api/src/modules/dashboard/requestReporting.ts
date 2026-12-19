@@ -25,7 +25,7 @@ export async function requestReport(connection:KnexService,actorId:string,input:
     const owner=actor.roles.includes('super_admin')?undefined:actor.logic_user_id;
     if(owner!==undefined)filter.assigned_to=owner;
     const forbidden=()=>new AppError({code:'AUTH_FORBIDDEN',message:'Bạn không có quyền xem nguồn hoặc bộ lọc báo cáo này.',statusCode:403});
-    if(filter.source&&!capabilities.includes(filter.source))throw forbidden();
+    if (!capabilities.length || (filter.source && !capabilities.includes(filter.source))) throw forbidden();
     if((filter.product_group_id||filter.product_variant_id||filter.brand_id||filter.category_id)&&!actor.permissions.includes('product_group.read'))throw forbidden();
     if(filter.product_variant_id&&!actor.permissions.includes('product_variant.read'))throw forbidden();
     const sources=capabilities.filter(source=>(!filter.source||source===filter.source)&&(!(filter.product_group_id||filter.product_variant_id||filter.brand_id||filter.category_id)||source==='quote'));

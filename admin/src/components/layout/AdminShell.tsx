@@ -1,9 +1,7 @@
 'use client';
 
 import { useAuthState } from '@/features/auth/useAuthState';
-import { NiaLauncher } from '@/features/nia/NiaLauncher';
 import { Breadcrumbs } from './Breadcrumbs';
-import { MobileNav } from './MobileNav';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import {WorkGuide} from '@/features/operations/WorkGuide';
@@ -26,7 +24,6 @@ export function AdminShell({
       </a>
       <Sidebar hydrated={state.hydrated} permissions={state.permissions} />
       <div className="min-h-dvh overflow-x-clip bg-background lg:pl-[var(--sidebar-width)]">
-        <MobileNav hydrated={state.hydrated} permissions={state.permissions} />
         <Topbar user={state.user} permissions={state.permissions} hydrated={state.hydrated} />
         <main
           id="admin-main-content"
@@ -41,7 +38,6 @@ export function AdminShell({
           </div>
         </main>
       </div>
-      <NiaLauncher permissions={state.permissions} />
     </>
   );
 }

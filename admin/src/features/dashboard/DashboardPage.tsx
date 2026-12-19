@@ -190,7 +190,13 @@ export default function DashboardPage() {
           {flags.products && <aside className={styles.websiteSnapshot}>
             <header><span className={styles.eyebrow}>WEBSITE SONG THANH</span><button type="button" onClick={()=>setView('reports')}>Xem báo cáo<ArrowRight size={15}/></button></header>
             <div data-dashboard-analytics="true"><TrafficPanel compact analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey} controls={<Select aria-label="Khoảng thời gian tổng quan" value={mode} onChange={(event)=>setMode(event.target.value as AnalyticsMode)}><option value="days">20 ngày gần nhất</option><option value="month">Tháng {monthValue.slice(5)}/{monthValue.slice(0,4)}</option><option value="year">Năm {year}</option></Select>}/></div>
-            <div className={styles.shortcutRow}><Link href="/product-groups">Sửa sản phẩm<ArrowRight size={15}/></Link>{flags.imports&&<Link href="/import">Nhập Excel<ArrowRight size={15}/></Link>}{['file.read','product_variant.read'].every(code=>permissions.includes(code))&&<Link href="/media">Gán ảnh hàng loạt<ArrowRight size={15}/></Link>}</div>
+            <div className={styles.shortcutRow}>
+              <Link href="/product-groups">Xem sản phẩm<ArrowRight size={15}/></Link>
+              {flags.imports && <Link href="/import">Nhập Excel<ArrowRight size={15}/></Link>}
+              {[PERMISSIONS.fileRead, PERMISSIONS.productVariantRead, PERMISSIONS.productGroupUpdate].every(
+                (code) => permissions.includes(code)
+              ) && <Link href="/media">Gán ảnh hàng loạt<ArrowRight size={15}/></Link>}
+            </div>
           </aside>}
         </div>
         {!hasWorkAccess && <div className={styles.noAccess}>Bạn chưa có quyền xem công việc. Liên hệ quản trị viên để được cấp quyền.</div>}

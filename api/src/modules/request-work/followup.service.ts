@@ -357,7 +357,7 @@ export class FollowupService {
       const counts = await scoped().first(
         ...Object.entries(filters).map(([key, sql]) =>
           trx.raw(
-            'count(*) filter(where ' + (key === 'demo' ? '' : 'not q.is_demo and ') + sql + ')::int as ??',
+            'count(*) filter(where ' + (key === 'demo' ? '' : 'not q.is_demo and ') + '(' + sql + '))::int as ??',
             [key],
           ),
         ),

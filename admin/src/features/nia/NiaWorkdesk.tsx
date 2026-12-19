@@ -7,6 +7,7 @@ import {MEDIA_BATCH_UPDATED_EVENT,type MediaBatchDetail} from '@/features/mediaA
 import {targetFromCandidates} from '@/features/mediaAssistant/mediaTask';
 import {useWorkOverview} from '@/features/operations/useWorkOverview';
 import {workAction,workNextStep} from '@/features/operations/workGuidance';
+import {formatDate} from '@/lib/formatters';
 import {apiClient} from '@/lib/api-client';
 import {endpoints} from '@/lib/api-endpoints';
 import styles from './nia.module.css';
@@ -41,7 +42,7 @@ export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk,onNavig
     </div>
     <section className={styles.deskWork} aria-label="Công việc cần tiếp tục"><header><h3>Cần tiếp tục</h3><Link href="/work?view=mine">Việc của tôi{data?` · ${data.counts.mine}`:''}<ArrowRight size={14}/></Link></header>
       {loading&&!data&&<p role="status">Đang xem công việc…</p>}{Boolean(error)&&<p role="alert">Chưa tải được công việc. <Link href="/work">Mở danh sách công việc</Link></p>}
-      {data?.attention.slice(0,3).map(item=><article key={item.source_module+item.source_record_id}><h4>{item.title}</h4><p>{item.blocker_reason||workNextStep(item.source_module)}</p><Link href={item.route}>{workAction(item.source_module,item.blocker_reason)}<ArrowRight size={15}/></Link></article>)}
+      {data?.attention.slice(0,3).map(item=><article key={item.source_module+item.source_record_id}><h4>{item.title}</h4><p>{item.blocker_reason || (item.is_appointment ? 'Hẹn khách · ' + formatDate(item.due_at) : workNextStep(item.source_module))}</p><Link href={item.route}>{item.is_appointment && !item.blocker_reason ? 'Mở lịch hẹn' : workAction(item.source_module,item.blocker_reason)}<ArrowRight size={15}/></Link></article>)}
       {data&&!data.attention.length&&<p>Không có việc cần chú ý. Bạn có thể bắt đầu từ các thao tác phía trên.</p>}
     </section>
   </div>;

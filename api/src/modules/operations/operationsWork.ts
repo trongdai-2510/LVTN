@@ -9,7 +9,7 @@ import {mediaBlockedSql} from '../mediaIntake/mediaOperations';
 import { workSources } from './operationsRules';
 import type { OperationsActor,WorkSource } from './operationsPolicy';
 import { workState,terminalWorkStatuses } from './operationsPolicy';
-import {operationsReportFilter,readOperationsReport,workStateSql} from './operationsReporting';
+import {operationsReportFilter,readOperationsReport,withWorkDeadlines,workStateSql} from './operationsReporting';
 import { revisionBlockedSql,restrictRevisionRead } from '../product-group/productRevisionSql';
 import { ContactService } from '../contact/contact.service';
 import { ContactRepository } from '../contact/contact.repository';
@@ -20,6 +20,10 @@ import {mediaCounters} from '../mediaIntake/mediaOperations';
 const invalid=()=>new AppError({code:'VALIDATION_ERROR',message:'Bộ lọc công việc chưa hợp lệ.',statusCode:400});
 const terminalStatuses=terminalWorkStatuses;
 export interface WorkFilter { view?:string; source?:string; status?:string; q?:string; page?:string; owner?:string;state?:string;deleted_scope?:string }
+
+function isAppointment(row: {appointment: Date | null; due_at: Date | null}) {
+  return !!row.appointment && row.appointment.getTime() === row.due_at?.getTime();
+}
 
 @Injectable()
 export class OperationsWork {
@@ -62,23 +66,38 @@ export class OperationsWork {
       // Use exactly the same responsibility and product-revision scope as Work
       // Center. Each source appears once, even with several applicable SLAs.
       const union=trx.queryBuilder().unionAll(modules.map(module=>this.sourceQuery(trx,actor,module)),true);
-      const deadline=trx('operations_deadline as d').join('operations_sla_rule as r','r.id','d.rule_id')
-        .where('r.enabled',true).whereRaw('d.rule_version=r.version')
-        .whereRaw('d.source_module=w.source_module and d.source_record_id=w.source_record_id and d.source_version=w.source_version')
-        .whereIn('d.state',['pending','overdue']).where('d.due_at','<=',trx.raw("?::timestamptz+interval '1 day'",[asOf.toISOString()])).min('d.due_at');
-      const open=trx.from(union.as('w')).whereNotIn('w.source_status',terminalStatuses).whereNull('w.deleted_at').select('w.*',{due_at:deadline});
-      const current=()=>trx.from(open.clone().as('w'));
-      const totals=await current().select(trx.raw('count(*) as open, count(*) filter(where w.owned) as mine, count(*) filter(where w.available) as available, count(*) filter(where w.blocked) as blocked, count(*) filter(where not w.blocked and w.due_at is not null) as due')).first();
+      const open=withWorkDeadlines(trx,union).whereNotIn('w.source_status',terminalStatuses).whereNull('w.deleted_at');
+      const current = () => trx.from(open.clone().as('w'));
+      const limit = new Date(asOf.getTime() + 24 * 60 * 60 * 1000);
+      const totals = await current().select(trx.raw(`
+        count(*) as open,
+        count(*) filter(where w.owned) as mine,
+        count(*) filter(where w.available) as available,
+        count(*) filter(where w.blocked) as blocked,
+        count(*) filter(where not w.blocked and w.due_at <= ?) as due
+      `, [limit])).first();
       const counts=Object.fromEntries(Object.keys(empty).map(key=>[key,Number(totals?.[key]??0)])) as typeof empty;
-      const rows=await current().where(scope=>scope.where('w.blocked',true).orWhereNotNull('w.due_at').orWhere('w.owned',true).orWhere('w.available',true)).select('w.*')
-        .orderBy('w.blocked','desc').orderBy('w.due_at','asc','last').orderBy('w.owned','desc','last').orderBy('w.created_at','desc').orderBy('w.source_module').orderBy('w.source_record_id').limit(3);
+      const rows = await current().where(scope => scope.where('w.blocked', true)
+        .orWhere('w.due_at', '<=', limit).orWhere('w.owned', true).orWhere('w.available', true))
+        .select('w.*').orderBy('w.blocked','desc').orderBy('w.due_at','asc','last')
+        .orderBy('w.owned','desc','last').orderBy('w.created_at','desc')
+        .orderBy('w.source_module').orderBy('w.source_record_id').limit(3);
       const attention=[];
       for(const module of modules){
         const ids=rows.filter(row=>row.source_module===module).map(row=>String(row.source_record_id));if(!ids.length)continue;
         const sources=await loadSources(trx,module,ids);
         for(const row of rows.filter(row=>row.source_module===module)){
           const source=sources.get(row.source_record_id);if(!source)continue;
-          attention.push({owned:Boolean(row.owned),available:Boolean(row.available),source_module:source.module,source_record_id:source.id,...(source.product_group_id?{product_group_id:source.product_group_id}:{}),title:source.title,route:source.route,work_state:workState(source),blocker_reason:source.blocker_reason??(row.blocked?'Người đang được giao không còn đủ quyền xử lý.':null),due_at:row.due_at?new Date(row.due_at).toISOString():null});
+          attention.push({
+            owned: Boolean(row.owned), available: Boolean(row.available),
+            source_module: source.module, source_record_id: source.id,
+            ...(source.product_group_id ? {product_group_id: source.product_group_id} : {}),
+            title: source.title, route: source.route, work_state: workState(source),
+            blocker_reason: source.blocker_reason ?? (row.blocked ? 'Người đang được giao không còn đủ quyền xử lý.' : null),
+            due_at: row.due_at?.toISOString() ?? null,
+            urgent: !!row.due_at && row.due_at <= limit,
+            is_appointment: isAppointment(row)
+          });
         }
       }
       attention.sort((left,right)=>rows.findIndex(row=>row.source_module===left.source_module&&row.source_record_id===left.source_record_id)-rows.findIndex(row=>row.source_module===right.source_module&&row.source_record_id===right.source_record_id));
@@ -101,9 +120,12 @@ export class OperationsWork {
     const query=module==='contact'||module==='quote'?trx(`${module}_request as s`):module==='import'?trx('import_batch as s'):module==='media'?trx('media_intake_batch as s'):['page_content','project','service'].includes(module)?trx(`${module} as s`):trx('product_group_revision as s').join('product_group as g','g.id','s.product_group_id');
     const pendingPageChange=module==='page_content'?"exists(select 1 from page_content_change pc where pc.page_content_id=s.id and pc.status='pending_review')":'false';
     const id='s.id',status=['page_content','project','service'].includes(module)?trx.raw(`case when ${pendingPageChange} then 'pending_review' when s.publish_status in ('published','archived') then s.publish_status else s.review_status end`):'s.status';
+    let appointment=trx.raw('null::timestamptz');
     let owner=trx.raw('null::integer'),creator=trx.raw('null::uuid'),title=trx.raw('??',['s.full_name']),version=trx.raw('s.version::text'),created='s.created_at',deleted='s.deleted_at',blocked:Knex.Raw=trx.raw('false');
     let owned:Knex.QueryBuilder|Knex.Raw=trx.raw('false'),available:Knex.QueryBuilder|Knex.Raw=trx.raw('false'),manageable:boolean|Knex.Raw=false;
     if(module==='contact'||module==='quote'){
+      query.leftJoin('request_followup as f', 's.id', 'f.'+module+'_id');
+      appointment=trx.raw('f.appointment');
       owner=trx.raw('s.assigned_to');manageable=!!actor.manages_requests&&actor.permissions.includes(`${module}.assign`);
       if (!manageable) query.where(scope=>{
         scope.where('s.assigned_to',actor.logic_user_id??-1);
@@ -141,7 +163,7 @@ export class OperationsWork {
       blocked=revisionBlockedSql(trx,'s','g');
     }
     query.where(scope=>scope.where(owned).orWhere(available).orWhereRaw('?', [manageable]));
-    return query.select({source_module:trx.raw('?::text',[module]),source_record_id:trx.raw('??',[id]),title,source_status:typeof status==='string'?trx.raw('??',[status]):status,assigned_to:owner,creator_id:creator,source_version:version,created_at:trx.raw('??',[created]),deleted_at:trx.raw('??',[deleted]),blocked,owned,available,manageable:trx.raw('?::boolean',[manageable])});
+    return query.select({appointment,source_module:trx.raw('?::text',[module]),source_record_id:trx.raw('??',[id]),title,source_status:typeof status==='string'?trx.raw('??',[status]):status,assigned_to:owner,creator_id:creator,source_version:version,created_at:trx.raw('??',[created]),deleted_at:trx.raw('??',[deleted]),blocked,owned,available,manageable:trx.raw('?::boolean',[manageable])});
   }
   async list(actorId:string,filter:WorkFilter) {
     if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.values(filter).some(value=>value!==undefined&&typeof value!=='string')||Object.keys(filter).some(key=>!['view','source','status','q','page','owner','state','deleted_scope'].includes(key))||filter.view&&!['all','mine','available','waiting','blocked','due','completed'].includes(filter.view)||filter.source&&!workSources.includes(filter.source as WorkSource)||filter.q&&filter.q.length>200||filter.status&&!/^[a-z_]{1,32}$/.test(filter.status)||filter.page&&!/^[1-9]\d{0,5}$/.test(filter.page)||filter.owner&&filter.owner!=='unassigned'&&(!/^\d{1,10}$/.test(filter.owner)||Number(filter.owner)>2147483647)||filter.state&&!['work_pending','in_progress','blocked'].includes(filter.state)||filter.deleted_scope&&!['active','deleted','all'].includes(filter.deleted_scope))throw invalid();
@@ -151,15 +173,16 @@ export class OperationsWork {
       const modules=workSources.filter(source=>(!filter.source||source===filter.source)&&sourceReadPermissions(source).every(code=>actor.permissions.includes(code)));
       if(!modules.length)return{items:[],pagination:{page,total:0,page_size:20},capabilities:[],notice:'Bạn chưa có quyền nguồn phù hợp.'};
       const union=trx.queryBuilder().unionAll(modules.map(module=>this.sourceQuery(trx,actor,module)),true);
+      const timed=withWorkDeadlines(trx,union);
       const base=()=>{
-        const query=trx.from(union.clone().as('w')).where(builder=>{
+        const query=trx.from(timed.clone().as('w')).where(builder=>{
           if(view==='completed')builder.where(sub=>sub.whereIn('w.source_status',terminalStatuses).orWhereNotNull('w.deleted_at'));
           else{
             builder.whereNotIn('w.source_status',terminalStatuses).whereNull('w.deleted_at');
             if(view==='mine')builder.where('w.owned',true);if(view==='available')builder.where('w.available',true);
             if(view==='waiting')builder.where('w.owned',false).where('w.available',false);
             if(view==='blocked')builder.where('w.blocked',true);
-            if(view==='due')builder.where('w.blocked',false).whereExists(trx('operations_deadline as d').join('operations_sla_rule as r','r.id','d.rule_id').whereRaw('d.source_module=w.source_module and d.source_record_id=w.source_record_id and d.source_version=w.source_version and d.rule_version=r.version').where('r.enabled',true).whereIn('d.state',['pending','overdue']).where('d.due_at','<=',trx.raw("clock_timestamp()+interval '1 day'")));
+            if(view==='due')builder.where('w.blocked',false).where('w.due_at','<=',trx.raw("transaction_timestamp()+interval '24 hours'"));
           }
         });
         if(filter.q)query.whereILike('w.title',`%${filter.q.replace(/[\\%_]/g,'\\$&')}%`);
@@ -170,19 +193,30 @@ export class OperationsWork {
         return query;
       };
       const count=await base().count('* as total').first();
-      const rows=await base().select('w.*').orderBy('w.created_at','desc').orderBy('w.source_module').orderBy('w.source_record_id').offset((page-1)*20).limit(20);
+      const list=base().select('w.*',trx.raw('w.due_at < transaction_timestamp() as overdue'));
+      if(view==='due'||view==='mine')list.orderBy('w.due_at','asc','last');
+      const rows=await list.orderBy('w.created_at','desc').orderBy('w.source_module').orderBy('w.source_record_id').offset((page-1)*20).limit(20);
       const sources=new Map<string,Awaited<ReturnType<typeof loadSources>>>();
       for(const module of modules){const ids=rows.filter(row=>row.source_module===module).map(row=>row.source_record_id);if(ids.length)sources.set(module,await loadSources(trx,module,ids));}
       const items=[];
-      const deadlines=rows.length?await trx('operations_deadline as d').join('operations_sla_rule as r','r.id','d.rule_id').where('r.enabled',true).whereRaw('d.rule_version=r.version').where(scope=>{
-        for(const row of rows)scope.orWhere({'d.source_module':row.source_module,'d.source_record_id':row.source_record_id,'d.source_version':row.source_version});
-      }).distinctOn('d.source_module','d.source_record_id').select('d.source_module','d.source_record_id','d.state','d.due_at','r.name').orderBy('d.source_module').orderBy('d.source_record_id').orderBy('d.due_at','asc'):[];
       for(const row of rows){
         const source=sources.get(row.source_module)?.get(row.source_record_id);if(!source)continue;
-        const deadline=deadlines.find(item=>item.source_module===source.module&&item.source_record_id===source.id);
-        items.push({work_item_id:`${source.module}:${source.id}`,source_module:source.module,source_record_id:source.id,title:source.title,source_status:source.status,work_state:workState(source),blocker_reason:source.blocker_reason??(row.blocked?'Người đang được giao không còn đủ quyền xử lý.':null),assigned_to:source.assigned_to,assignee_name:source.assignee_name,created_at:source.created_at,version:source.version,route:source.route,due_at:deadline?.due_at??null,deadline_state:deadline?.state??'not_configured',sla_name:deadline?.name??null,allowed_actions:['open',...(row.available&&(source.module==='contact'||source.module==='quote')&&actor.permissions.includes(`${source.module}.assign`)?['claim']:[])]});
+        const appointment = isAppointment(row);
+        const canClaim = row.available && (source.module === 'contact' || source.module === 'quote')
+          && actor.permissions.includes(`${source.module}.assign`);
+        items.push({
+          work_item_id: `${source.module}:${source.id}`, source_module: source.module, source_record_id: source.id,
+          title: source.title, source_status: source.status, work_state: workState(source),
+          blocker_reason: source.blocker_reason ?? (row.blocked ? 'Người đang được giao không còn đủ quyền xử lý.' : null),
+          assigned_to: source.assigned_to, assignee_name: source.assignee_name,
+          created_at: source.created_at, version: source.version, route: source.route,
+          due_at: row.due_at, is_appointment: appointment,
+          deadline_state: !row.due_at ? 'not_configured' : row.overdue ? 'overdue' : 'pending',
+          sla_name: appointment ? null : row.sla_name,
+          allowed_actions: canClaim ? ['open', 'claim'] : ['open']
+        });
       }
-      return{items,pagination:{page,total:Number(count?.total??0),page_size:20},capabilities:modules,notice:items.some(item=>item.deadline_state==='not_configured')?'Chỉ hiện thời hạn khi có SLA công ty đã bật và đủ dữ liệu mốc.':null};
+      return{items,pagination:{page,total:Number(count?.total??0),page_size:20},capabilities:modules,notice:null};
     });
   }
 }

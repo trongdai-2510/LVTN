@@ -19,8 +19,10 @@ import { AdminBrand } from './AdminBrand';
 
 export function MobileNav({
   hydrated,
-  permissions
+  permissions,
+  account
 }: {
+  account?: string;
   hydrated: boolean;
   permissions: string[];
 }) {
@@ -52,10 +54,16 @@ export function MobileNav({
         setOpen(false);
       }
     };
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = () => {
+      if (desktop.matches) setOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener('keydown', handleKeyDown);
+      desktop.removeEventListener('change', closeOnDesktop);
       releaseScrollLock();
       previousFocus?.focus();
     };
@@ -88,23 +96,21 @@ export function MobileNav({
 
   return (
     <>
-      <div className="sticky top-0 z-30 border-b border-[#2c2e45] bg-sidebar px-4 py-3 text-white lg:hidden">
-        <div className="flex items-center justify-between gap-3">
-          <AdminBrand compact />
-          <Button
-            ref={triggerRef}
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-white hover:bg-white/10"
-            aria-label={open ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
-            aria-controls="admin-mobile-navigation"
-            aria-expanded={open}
-            onClick={() => setOpen((current) => !current)}
-          >
-            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </Button>
-        </div>
+      <div className="flex min-w-0 items-center gap-2 lg:hidden">
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 shrink-0 text-text hover:bg-surface"
+          aria-label={open ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
+          aria-controls="admin-mobile-navigation"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </Button>
+        <AdminBrand compact colorLogo className="min-w-0 max-w-[38vw] md:hidden" />
       </div>
 
       {open ? (
@@ -126,7 +132,7 @@ export function MobileNav({
             <div className="sticky top-0 z-10 -mx-3 -mt-5 mb-4 flex min-h-16 items-center justify-between gap-3 border-b border-[#244158] bg-sidebar px-4 py-2">
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold text-white">Điều hướng</div>
-                <div className="mt-0.5 truncate text-[11px] text-slate-400">Khu vực quản trị</div>
+                <div className="mt-0.5 truncate text-[11px] text-slate-400">{account || 'Khu vực quản trị'}</div>
               </div>
               <button
                 type="button"

@@ -4,7 +4,7 @@ import {useAuthState} from '@/features/auth/useAuthState';
 import {apiClient} from '@/lib/api-client';
 import {operationsRoot,type WorkSource} from './operations.types';
 
-export interface WorkAttention {owned?:boolean;available?:boolean;source_module:WorkSource;source_record_id:string;title:string;route:string;work_state:string;blocker_reason:string|null;due_at:string|null}
+export interface WorkAttention {owned?:boolean;available?:boolean;source_module:WorkSource;source_record_id:string;title:string;route:string;work_state:string;blocker_reason:string|null;is_appointment?:boolean;urgent?:boolean;due_at:string|null}
 export interface WorkOverview {counts:Record<'mine'|'available'|'blocked'|'due'|'open',number>;capabilities:WorkSource[];as_of:string;attention:WorkAttention[]}
 
 export function useWorkOverview(refreshKey=0){

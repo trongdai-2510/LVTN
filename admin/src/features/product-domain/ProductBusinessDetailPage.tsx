@@ -626,7 +626,7 @@ function ProductBusinessDetailContent({
 
       {!canSave ? (
         <div className="rounded-sm border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          Bạn đang xem ở chế độ chỉ đọc hoặc chưa có quyền chỉnh sửa.
+          Bạn chỉ có quyền xem hồ sơ này.
         </div>
       ) : null}
 
