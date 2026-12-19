@@ -17,7 +17,7 @@ const metrics = [
   { view: 'blocked', label: 'Cần chú ý' },
   { view: 'due', label: 'Trong 24 giờ và quá hạn' },
 ] as const;
-export function DashboardPriority({ refreshKey = 0 }: { refreshKey?: number }) {
+export function DashboardPriority({ refreshKey = 0, requestSummary }: { refreshKey?: number; requestSummary?: string }) {
   const auth = useAuthState();
   const { data, error, loading, reload, allowed } = useWorkOverview(refreshKey);
   if (!allowed) return null;
@@ -26,6 +26,7 @@ export function DashboardPriority({ refreshKey = 0 }: { refreshKey?: number }) {
     <section aria-label="Việc cần ưu tiên" aria-busy={loading} className={styles.priority}>
       <header className={styles.attentionHeader}>
         <h2>Việc cần làm</h2>
+        {requestSummary && <Link className="text-sm text-primary hover:underline" href="/work?view=available">{requestSummary}</Link>}
         <Button
           type="button"
           variant="ghost"

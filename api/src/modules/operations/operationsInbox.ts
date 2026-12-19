@@ -1,3 +1,4 @@
+import { pendingReviews } from '../request-work/pendingReviews';
 import { Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { KnexService } from '../../db/knex.service';
@@ -84,7 +85,8 @@ export class OperationsInbox {
   async list(actorId:string,input:InboxFilter) {
     const filter=filters(input);
     return this.connection.db.transaction(async trx=>{
-      const actor=operationsActor(await authorizeEffectiveActor(trx,actorId,[]));
+      const effective = await authorizeEffectiveActor(trx,actorId,[]);
+      const actor = operationsActor(effective);
       const base=()=>scopedNotifications(trx,actor);
       const badge=await base().whereNull('r.read_at').whereNull('r.archived_at').countDistinct('n.id as total').first();
       const query=base();
@@ -99,10 +101,13 @@ export class OperationsInbox {
       const securityRows=accountIds.length?await trx('operations_notification as n').join('business_event as e','e.id','n.event_id').whereIn('n.id',accountIds).where({'n.source_module':'account','e.source_module':'account'}).whereRaw('e.source_record_id=n.source_record_id').select('n.id',trx.raw("e.payload->'changed_fields' as changed_fields")):[];
       const securityChanges=new Map(securityRows.map(row=>[row.id,Array.isArray(row.changed_fields)?accountSecurityFields.filter(field=>row.changed_fields.includes(field)):[]]));
       for(const module of notificationSources){const ids=page.filter(row=>row.source_module===module).map(row=>row.source_record_id);if(ids.length)sources.set(module,await loadSources(trx,module,ids));}
-      return {items:page.flatMap(row=>{
+      const reviews = await pendingReviews(trx, effective);
+      const includeReviews = filter.state !== 'read' && filter.archived !== 'true' &&
+        !filter.source && !filter.priority && !filter.from && !filter.to;
+      return {pending_reviews: includeReviews ? reviews : [],items:page.flatMap(row=>{
         const source=sources.get(row.source_module)?.get(row.source_record_id);if(!source)return[];
         return[{...row,title:source.title,route:source.route,source_status:source.status,work_state:workState(source),source_archived:!!source.deleted_at,...(row.source_module==='account'?{security_changes:securityChanges.get(row.id)??[]}: {})}];
-      }),unread_count:Number(badge?.total??0),next_cursor:rows.length>20?page.at(-1)!.id:null};
+      }),unread_count:Number(badge?.total??0) + reviews.length,next_cursor:rows.length>20?page.at(-1)!.id:null};
     });
   }
   async update(actorId:string,id:string,input:{read?:boolean;archived?:boolean}) {

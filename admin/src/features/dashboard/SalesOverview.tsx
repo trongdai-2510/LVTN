@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Star } from '@/components/icons';
-import { apiClient } from '@/lib/api-client';
+import { useSalesReport } from '../contact/useSalesReport';
+import { LegacySalesPreview } from '../contact/LegacySalesPreview';
 import {
-  amount, average, closeRate, endpoint, reviewMark, showNet, sumMetrics, val,
+  amount, average, closeRate, reviewMark, showNet, sumMetrics, val,
   type Report, type Staff, type Review,
 } from '../contact/careMetrics';
 import { SalesChart, shiftPeriod, type Series } from '../contact/SalesChart';
@@ -18,18 +19,7 @@ type Overview = Pick<Report, 'manager' | 'trend'> & {
 export function SalesOverview({ today, refresh }: { today: string; refresh: number }) {
   const [metric, choose] = useState<Series>('flow');
   const [month, setMonth] = useState(today);
-  const [data, setData] = useState<Overview>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setError(false);
-    setData(undefined);
-    apiClient.get<Overview>(endpoint + '?view=overview&month=' + month)
-      .then(result => { if (active) setData(result); })
-      .catch(() => { if (active) setError(true); });
-    return () => { active = false; };
-  }, [month, refresh]);
-
+  const { data, error } = useSalesReport<Overview>(month, refresh, 'overview');
   const report = '/work?performance=' + month;
   const reviews = report + '&tab=reviews';
   const totals = sumMetrics(data?.items ?? []);
@@ -56,12 +46,13 @@ export function SalesOverview({ today, refresh }: { today: string; refresh: numb
           <div><dt>Giá trị đơn đã duyệt</dt><dd>{amount(val(totals,'approved_value'))}</dd>
             <small>{won} đơn · Trước đổi trả</small></div>
           <div><dt>Doanh số thuần trước thuế</dt>
-            <dd>{showNet(totals, '—')}</dd>
+            <dd>{showNet(totals, 'Chờ tách thuế')}</dd>
             <small>{val(totals,'legacy') > 0 ? val(totals,'legacy') + ' đơn chưa tách thuế' : 'Đã trừ hàng trả'}</small>
           </div>
           <div><dt>Hoa hồng sau điều chỉnh</dt><dd>{amount(val(totals,'earned'))}</dd>
             <small>Đã chi trong tháng · {amount(val(totals,'paid'))}</small></div>
         </dl>
+        {val(totals,'legacy') === 1 && <LegacySalesPreview key={month} value={val(totals,'legacy_amount')} revenue={val(totals,'revenue')}/>}
         <div className={css.charts}>
           <SalesChart metric={metric} choose={choose} items={data.trend} month={month} setMonth={setMonth}/>
           <section className={css.outcomes} aria-label="Kết quả chốt đơn">
@@ -100,9 +91,9 @@ export function SalesOverview({ today, refresh }: { today: string; refresh: numb
               <div><small>Hẹn đúng giờ</small><span>
                 {completed ? <><progress aria-label="Hẹn đúng giờ" max={completed} value={onTime}/>{onTime}/{completed}</> : 'Chưa có hẹn'}
               </span></div>
-              <div><small>Điểm quản lý</small><span>{latest ? reviewMark(latest) : 'Chưa chấm'}</span></div>
+              <div><small>Điểm quản lý{latest && (latest.acknowledged_at ? ' · Đã đọc' : ' · Chưa xác nhận')}</small><span>{latest ? reviewMark(latest) : 'Chưa chấm'}</span></div>
               <Link href={reviews + (manager ? '&staff=' + person.staff : '')}>
-                {manager && !latest ? 'Viết đánh giá' : latest ? 'Xem đánh giá' : 'Xem kết quả'} <ArrowRight size={16}/>
+                {manager && !latest ? 'Viết đánh giá' : latest ? (!manager && !latest.acknowledged_at ? 'Xem và xác nhận' : 'Xem đánh giá') : 'Xem kết quả'} <ArrowRight size={16}/>
               </Link>
             </div>;
           })}

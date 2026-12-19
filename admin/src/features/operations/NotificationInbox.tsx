@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { ReviewNotices } from './ReviewNotices';
 import { NotificationCard } from './NotificationCard';
 import {
   notificationSourceLabels,
@@ -310,7 +311,7 @@ function NotificationInboxContent() {
               disabled={!!busy || loading}
               onClick={() => void markAll()}
             >
-              {sourceLabel ? `Đánh dấu tất cả trong “${sourceLabel}” là đã đọc` : 'Đánh dấu tất cả là đã đọc'}
+              {sourceLabel ? `Đánh dấu tất cả trong “${sourceLabel}” là đã đọc` : data.pending_reviews?.length ? 'Đánh dấu các thông báo khác là đã đọc' : 'Đánh dấu tất cả là đã đọc'}
             </button>
           )}
         </div>
@@ -332,6 +333,7 @@ function NotificationInboxContent() {
         aria-label="Danh sách thông báo"
         className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-panel"
       >
+        <ReviewNotices items={data.pending_reviews}/>
         {data.items.map((item) => (
           <NotificationCard
             key={item.id}
@@ -340,7 +342,7 @@ function NotificationInboxContent() {
             onChange={(id, body) => void change(id, body)}
           />
         ))}
-        {!data.items.length ? (
+        {!data.items.length && !data.pending_reviews?.length ? (
           <p className="p-8 text-center text-sm text-muted-foreground">
             {loading
               ? 'Đang tải thông báo…'

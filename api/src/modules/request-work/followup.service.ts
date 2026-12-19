@@ -1,3 +1,4 @@
+import { pendingReviews } from './pendingReviews';
 import { customerIds } from '../customer/customerScope';
 import {
   commission,
@@ -365,20 +366,7 @@ export class FollowupService {
       );
       if (summary) {
         const sales = actor.roles.includes('sales_admin');
-        const unread = sales
-          ? await trx('care_staff_review as r')
-              .where('staff_id', user)
-              .whereNull('acknowledged_at')
-              .whereNotExists(
-                trx('care_staff_review as latest')
-                  .select('id')
-                  .whereRaw(
-                    'latest.staff_id=r.staff_id and latest.month=r.month and latest.revision>r.revision',
-                  ),
-              )
-              .orderBy('r.month', 'desc')
-              .first(trx.raw("to_char(r.month,'YYYY-MM') as month"))
-          : null;
+        const [unread] = await pendingReviews(trx, actor);
         return {
           manager,
           counts,

@@ -37,6 +37,9 @@ function WorkCenterContent(){
   const reports=hasCare&&(manager||auth.roles.includes('sales_admin'));
   const reviewing=params.get('tab')==='reviews';
   const reportOpen=reports&&params.has('performance');
+  const [selectedPeriod, setPeriod] = useState('');
+  const period = selectedPeriod || params.get('performance') || 'month';
+  const reportHref = '/work?performance=' + encodeURIComponent(period);
   const showCare=hasCare&&params.has('care');
   const load=useCallback(async()=>{
     if(reportOpen||showCare||!auth.hydrated||!auth.user)return;const current=++generation.current;setLoading(true);setError('');
@@ -54,8 +57,8 @@ function WorkCenterContent(){
         ['/work','Danh sách công việc','Danh sách'],
         ['/work?care=active','Chăm sóc và hoa hồng','Chăm sóc'],
         ...(reports ? [
-          ['/work?performance=month',manager?'Báo cáo kinh doanh':'Kết quả của tôi',manager?'Báo cáo':'Kết quả'],
-          ['/work?performance=month&tab=reviews',manager?'Đánh giá nhân viên':'Đánh giá của tôi','Đánh giá']
+          [reportHref,manager?'Báo cáo kinh doanh':'Kết quả của tôi',manager?'Báo cáo':'Kết quả'],
+          [reportHref+'&tab=reviews',manager?'Đánh giá nhân viên':'Đánh giá của tôi','Đánh giá']
         ] : [])
       ].map(([href,label,short],i)=>
         <Link key={href} href={href} aria-current={i===(reportOpen?(reviewing?3:2):showCare?1:0)?'page':undefined}
@@ -63,8 +66,8 @@ function WorkCenterContent(){
           <span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span>
         </Link>)}
     </nav>}
-    {reportOpen ? <CareReport key={params.toString()} initialMonth={params.get('performance')??''}
-      reviewMode={reviewing} initialStaff={manager ? params.get('staff')??'' : ''} /> : showCare ? <FollowupQueue key={key+params.get('care')+params.get('staff')} initialStaff={manager && /^\d{1,9}$/.test(params.get('staff')??'') ? params.get('staff')! : ''} initial={params.get('care')??'active'}/> : <>
+    {reportOpen ? <CareReport key={key + ':' + auth.roles.join() + ':' + params.toString()} initialMonth={params.get('performance')??''}
+      reviewMode={reviewing} onMonthChange={setPeriod} initialStaff={manager ? params.get('staff')??'' : ''} /> : showCare ? <FollowupQueue key={key+params.get('care')+params.get('staff')} initialStaff={manager && /^\d{1,9}$/.test(params.get('staff')??'') ? params.get('staff')! : ''} initial={params.get('care')??'active'}/> : <>
     <select aria-label="Góc nhìn công việc" className="min-h-11 w-full rounded-lg border border-border bg-panel px-3 font-medium sm:hidden"
       value={view} onChange={event=>selectView(event.target.value)}>
       {views.map(([value,label])=><option key={value} value={value}>{label}</option>)}

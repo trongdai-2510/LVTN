@@ -162,13 +162,18 @@ export default function DashboardPage() {
 
   const loading = analyticsLoading || operationsLoading;
   const error = [analyticsError && 'Không tải được số liệu lượt xem.', operationsError && 'Một số công việc chưa tải được.'].filter(Boolean).join(' ');
-  const overviewMetrics = [
+  const websiteMetrics = [
     { label: 'Lượt xem trang', value: analyticsError ? null : analytics?.traffic.total ?? null, note: analytics?.range.label ?? 'Kỳ đang chọn', visible: flags.products, loading: analyticsLoading && !analytics },
     { label: 'Sản phẩm công khai', value: operations.publishedProducts, note: 'Hiện tại', visible: flags.products, loading: operationsLoading },
-    { label: 'Liên hệ mới', value: newRequestError ? null : operations.contacts, note: 'Chờ tiếp nhận', visible: flags.contacts, loading: operationsLoading },
-    { label: 'Báo giá mới', value: newRequestError ? null : operations.quotes, note: 'Chờ tiếp nhận', visible: flags.quotes, loading: operationsLoading }
+  ].filter((metric) => metric.visible);
+  const requests = [
+    { label: 'Liên hệ mới', value: newRequestError ? null : operations.contacts, visible: flags.contacts, loading: operationsLoading },
+    { label: 'Báo giá mới', value: newRequestError ? null : operations.quotes, visible: flags.quotes, loading: operationsLoading }
   ].filter((metric) => metric.visible);
 
+  const requestSummary = requests.flatMap(({value, loading, label}) =>
+    !loading && value && value > 0 ? [label + ' · ' + formatNumber(value)] : []
+  ).join(' / ');
   const hasWorkAccess = ['contact.read', 'quote.read', 'import.read', 'product_group.read', 'page_content.read', 'project.read', 'service.read'].some((code) => permissions.includes(code));
   return (
     <section className={styles.dashboard}>
@@ -187,13 +192,15 @@ export default function DashboardPage() {
         {canSeeSales(auth.roles, permissions) && (
           <SalesOverview key={auth.user?.id + ':' + auth.roles.join() + ':' + permissions.join()} today={todayKey.slice(0,7)} refresh={priorityRefresh}/>
         )}
-        {overviewMetrics.length > 0 && <section aria-label="Số liệu tổng quan" data-count={overviewMetrics.length} className={`${styles.metricStrip} ${overviewMetrics.length===1?styles.metricSolo:''}`}>
-          {overviewMetrics.map((metric) => <div key={metric.label}><span>{metric.label}</span>{metric.loading ? <div className={styles.metricSkeleton}/> : <strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}
-        </section>}
         <div className={styles.commandLayout}>
-          <DashboardPriority refreshKey={priorityRefresh}/>
+          <DashboardPriority refreshKey={priorityRefresh} requestSummary={requestSummary}/>
           {flags.products && <aside className={styles.websiteSnapshot}>
             <header><span className={styles.eyebrow}>WEBSITE SONG THANH</span><button type="button" onClick={()=>setView('reports')}>Xem báo cáo<ArrowRight size={15}/></button></header>
+            <div className="flex flex-wrap gap-x-5 gap-y-1 px-5 py-2 text-sm text-muted-foreground">
+              {websiteMetrics.map(metric => <span key={metric.label}>{metric.label} <strong className="text-foreground">
+                {metric.loading ? '…' : metric.value === null ? '—' : formatNumber(metric.value)}
+              </strong></span>)}
+            </div>
             <div data-dashboard-analytics="true"><TrafficPanel compact analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey} controls={<Select aria-label="Khoảng thời gian tổng quan" value={mode} onChange={(event)=>setMode(event.target.value as AnalyticsMode)}><option value="days">20 ngày gần nhất</option><option value="month">Tháng {monthValue.slice(5)}/{monthValue.slice(0,4)}</option><option value="year">Năm {year}</option></Select>}/></div>
             <div className={styles.shortcutRow}>
               <Link href="/product-groups">Xem sản phẩm<ArrowRight size={15}/></Link>
@@ -206,7 +213,7 @@ export default function DashboardPage() {
         </div>
         {!hasWorkAccess && <div className={styles.noAccess}>Bạn chưa có quyền xem công việc. Liên hệ quản trị viên để được cấp quyền.</div>}
       </> : <DashboardReports website={<div className={styles.reportingPage}>
-        <section aria-label="Số liệu tổng quan" className={styles.reportMetrics}>{overviewMetrics.filter(metric=>metric.label==='Lượt xem trang'||metric.label==='Sản phẩm công khai').map(metric=><div key={metric.label}><span>{metric.label}</span>{metric.loading?<div className="h-7 w-16 animate-pulse rounded bg-slate-100"/>:<strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}</section>
+        <section aria-label="Số liệu tổng quan" className={styles.reportMetrics}>{websiteMetrics.map(metric=><div key={metric.label}><span>{metric.label}</span>{metric.loading?<div className="h-7 w-16 animate-pulse rounded bg-slate-100"/>:<strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}</section>
         {flags.products&&<section className={styles.websiteReport} aria-labelledby="dashboard-analytics-title" data-dashboard-analytics="true">
           <div className={styles.analyticsHeader}><h2 id="dashboard-analytics-title">Hoạt động website</h2><AnalyticsPeriodControls mode={mode} monthValue={monthValue} year={year} currentYear={currentYear} todayKey={todayKey} onModeChange={setMode} onMonthChange={setMonthValue} onYearChange={setYear}/></div>
           <div className={styles.analyticsGrid}><TrafficPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey}/><TopProductsPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError}/></div>

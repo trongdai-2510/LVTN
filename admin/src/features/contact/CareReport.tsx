@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { downloadExportFile } from '@/lib/exportFile';
 import { SalesChart, type Series } from './SalesChart';
+import { useSalesReport } from './useSalesReport';
+import { LegacySalesPreview } from './LegacySalesPreview';
 import { SalesSettings } from './SalesSettings';
 import { Download, X } from '@/components/icons';
 import css from './careReport.module.css';
@@ -119,6 +121,7 @@ function Appraisal({
           : { action: 'acknowledge' }),
       });
       setEditing(false);
+      window.dispatchEvent(new Event('operations-inbox-refresh'));
       reload();
     } catch (e) {
       setError(message(e));
@@ -131,7 +134,7 @@ function Appraisal({
     <section className={css.box} aria-label={'Đánh giá tháng ' + month}>
       <div className={css.bar}>
         <h3>
-          Nhận xét của quản lý · {person.name}
+          {manager ? 'Nhận xét của quản lý' : 'Đánh giá từ quản lý'}
         </h3>
         {person.can_review && !editing && (
           <button className={css.primary} onClick={() => setEditing(true)}>
@@ -144,7 +147,7 @@ function Appraisal({
       ) : (
         !editing && <p>Chưa có nhận xét của quản lý trong tháng này.</p>
       )}
-      <form onSubmit={submit}>
+      <form onSubmit={submit} data-review-editing={editing || busy || undefined}>
         {editing && (
           <fieldset disabled={busy} className={css.editor}>
             <div className={css.scores}>
@@ -181,7 +184,7 @@ function Appraisal({
               >
                 Hủy
               </button>
-              <button className={css.primary}>Gửi đánh giá cho nhân viên</button>
+              <button className={css.primary}>{busy ? 'Đang gửi…' : 'Gửi đánh giá cho nhân viên'}</button>
             </div>
           </fieldset>
         )}
@@ -362,8 +365,9 @@ function Drilldown({
   );
 }
 
-export function CareReport({ initialMonth, initialStaff = '', reviewMode = false }: {
+export function CareReport({ initialMonth, initialStaff = '', reviewMode = false, onMonthChange }: {
   initialMonth: string;
+  onMonthChange?: (month: string) => void;
   initialStaff?: string;
   reviewMode?: boolean;
 }) {
@@ -375,27 +379,12 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
         : currentMonth(),
     ),
     [staff, select] = useState(initialStaff);
-  const [revision, reload] = useState(0),
-    [data, setData] = useState<Report>();
-  const [error, setError] = useState(''),
-    [metric, open] = useState<Key>(),
-    [exporting, setExporting] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setData(undefined);
-    setError('');
-    apiClient
-      .get<Report>(endpoint + '?month=' + month)
-      .then((r) => {
-        if (active) setData(r);
-      })
-      .catch((e) => {
-        if (active) setError(message(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [month, revision]);
+  const [revision, reload] = useState(0);
+  useEffect(() => { onMonthChange?.(month); }, [month, onMonthChange]);
+  const reportRef = useRef<HTMLElement>(null);
+  const { data, error, setError } = useSalesReport<Report>(month, revision, reviewMode ? 'reviews' : 'report', reportRef);
+  const [metric, open] = useState<Key>();
+  const [exporting, setExporting] = useState(false);
   useEffect(() => {
     const refresh = () => reload((x) => x + 1);
     window.addEventListener('sales-settings-changed', refresh);
@@ -457,6 +446,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
     );
   }
   async function download() {
+    setError('');
     setExporting(true);
     try {
       const title = 'Kết quả chăm sóc ' + month;
@@ -520,7 +510,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
     }
   }
   return (
-    <section className={css.report} aria-label="Kết quả chăm sóc">
+    <section ref={reportRef} className={css.report} aria-label="Kết quả chăm sóc">
       <div className={css.bar}>
         <h2>{reviewMode ? data?.manager === false ? 'Đánh giá của tôi' : 'Đánh giá nhân viên'
           : data?.manager === false ? 'Kết quả của tôi' : 'Báo cáo kinh doanh'}</h2>
@@ -562,12 +552,12 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
               ))}
             </select>
           )}
-          <button onClick={() => reload((x) => x + 1)}>Làm mới</button>
+          {(!reviewMode || !current || !data?.manager) && <button onClick={() => reload((x) => x + 1)}>Làm mới</button>}
           {data?.manager && !reviewMode && <SalesSettings />}
-          <button disabled={exporting || !rows.length} className={css.primary} onClick={download}>
+          {(!reviewMode || !current) && <button disabled={exporting || !rows.length} className={css.primary} onClick={download}>
             <Download className="h-4 w-4" />
             Xuất Excel
-          </button>
+          </button>}
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -595,6 +585,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
           </div>
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
           <div className={css.strip}>{(['goods', 'tax', 'reduction', 'legacy'] as Key[]).map(tile)}</div>
+          {count('legacy') === 1 && <LegacySalesPreview key={month + staff} value={count('legacy_amount')} revenue={count('revenue')}/>}
           {!!(count('refunded') || count('offset_value') || count('extra_paid')) && (
             <div className={css.strip}>
               {tile('refunded')}
@@ -679,11 +670,17 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
               <h3>{current.name} · {month.slice(5)}/{month.slice(0,4)}</h3>
               {data.manager && <button onClick={() => select('')}>Cả nhóm</button>}
             </div>
-            {current.previous_goal && <p className={css.goal}><b>Mục tiêu tháng trước</b> {current.previous_goal}</p>}
-            <div className={css.tiles}>{(['rated','completed','won','serviced'] as Key[]).map(tile)}</div>
-            <div className={css.strip}>{(['low','lost','returned','resolved'] as Key[]).map(tile)}</div>
-            <Appraisal key={month + '-' + current.staff} person={current} month={month}
-              manager={data.manager} reload={() => reload(x => x + 1)}/>
+            <div className={css.reviewLayout} data-employee={!data.manager}>
+              <aside className={css.evidence}>
+                <h3>Kết quả trong tháng</h3>
+                {(['rated','completed','won','serviced','low','lost','returned','resolved'] as Key[])
+                  .filter(k => ['rated','completed','won','serviced'].includes(k) || count(k) > 0)
+                  .map(tile)}
+                {current.previous_goal && <p className={css.goal}><b>Mục tiêu tháng trước</b> {current.previous_goal}</p>}
+              </aside>
+              <Appraisal key={month + '-' + current.staff} person={current} month={month}
+                manager={data.manager} reload={() => reload(x => x + 1)}/>
+            </div>
           </>}
         </>
       )}
