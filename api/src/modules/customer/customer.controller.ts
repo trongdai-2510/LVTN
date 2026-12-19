@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, 
 import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
-import { RequirePermissions } from '../../common/permissions/permission.decorator';
+import { RequirePermissions, SuperAdminOnly } from '../../common/permissions/permission.decorator';
 import { PermissionGuard } from '../../common/permissions/permission.guard';
 import { CreateCustomerDto, CustomerListQueryDto, CustomerVersionDto, UpdateCustomerDto } from './customer.dto';
 import { CustomerService } from './customer.service';
@@ -53,6 +53,7 @@ export class CustomerController {
     return this.customerService.restoreCustomer(id, user,version);
   }
 
+  @SuperAdminOnly()
   @Delete(':id/permanent')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('customer.archive')

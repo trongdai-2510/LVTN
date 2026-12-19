@@ -19,7 +19,7 @@ function view(plan:Plan,page=1,search=''){
 }
 async function audit(trx:Knex.Transaction,actorId:string,plan:Plan,operation:string){await trx('audit_log').insert({entity_type:'import_batch',entity_id:plan.import_batch_id,actor_id:actorId,action:'update',new_value:JSON.stringify({operation,preview_id:plan.id,version:plan.version,selected_field_count:plan.selected_keys.length}),changed_fields:['field_preview']});}
 export async function createImportFieldPreview(trx:Knex.Transaction,batchId:string,actorId:string,requestKey:string){
-  batchId=specId(batchId);requestKey=specId(requestKey);await authorizeEffectiveActor(trx,actorId,permissions);await lockTechnicalRuleCatalog(trx,'read');
+  batchId=specId(batchId);requestKey=specId(requestKey);await authorizeEffectiveActor(trx,actorId,[...permissions,'import.review']);await lockTechnicalRuleCatalog(trx,'read');
   const batch=await batchForUpdate(trx,batchId);await trx.raw('select pg_advisory_xact_lock(hashtextextended(?,0))',[`import-field:${actorId}:${requestKey}`]);
   const prior=await trx('import_field_preview').where({actor_id:actorId,request_key:requestKey}).first()as Plan|undefined;
   if(prior){if(prior.import_batch_id!==batchId)throw revisionError('IMPORT_FIELD_REQUEST_KEY_REUSED','Mã yêu cầu đã dùng cho lô nhập khác.');return view(prior);}

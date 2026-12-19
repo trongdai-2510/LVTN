@@ -1,3 +1,5 @@
+import { SuperAdminOnly } from '../../common/permissions/permission.decorator';
+import { PermissionGuard } from '../../common/permissions/permission.guard';
 import { Body, Controller, Get, Put, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
@@ -20,7 +22,8 @@ import { previewHtml } from './mailBrand';
 import { samples } from './mailTemplates';
 
 @Controller('song-thanh/operations/mail')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, PermissionGuard)
+@SuperAdminOnly()
 export class MailSettingsController {
   constructor(private readonly connection: KnexService) {}
   private async current(actor: Actor) {

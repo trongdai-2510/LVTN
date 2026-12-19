@@ -1,3 +1,4 @@
+import { customerIds } from './customerScope';
 import type {Knex} from 'knex';
 import {randomUUID} from 'node:crypto';
 import {appendRequestEvent} from '../request-work/requestEvents';
@@ -7,7 +8,7 @@ export interface CustomerResolution {customer_id:string|null;review:{reason:Iden
 export interface PublicIdentity {full_name:string;phone:string|null;email:string|null;company_name:string|null}
 function identityPhone(value:string|null){return value?.replace(/[^0-9+]+/g,'').trim()||null;}
 function identityEmail(value:string|null){return value?.trim().toLowerCase()||null;}
-export async function resolveCustomerIdentity(trx:Knex.Transaction,input:PublicIdentity):Promise<CustomerResolution>{
+export async function resolveCustomerIdentity(trx:Knex.Transaction,input:PublicIdentity, actor?:Parameters<typeof customerIds>[1]):Promise<CustomerResolution>{
   const name=input.full_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('vi-VN'),phone=identityPhone(input.phone),email=identityEmail(input.email);
   if(!phone&&!email)return{customer_id:null,review:{reason:'insufficient_identifiers',candidate_ids:[],truncated:false}};
   // All identifier combinations for a name share one lock; email/phone races
@@ -20,6 +21,9 @@ export async function resolveCustomerIdentity(trx:Knex.Transaction,input:PublicI
   if(candidates.length>1)return{customer_id:null,review:{reason:'ambiguous_identifiers',candidate_ids:candidates.slice(0,20).map(row=>row.id),truncated:candidates.length>20}};
   const existing=candidates[0];
   if(existing){
+    if (actor && !actor.roles.includes('super_admin') && !await customerIds(trx, actor).where('cp.id',existing.id).first()) {
+      return {customer_id:null,review:{reason:'insufficient_identifiers',candidate_ids:[existing.id],truncated:false}};
+    }
     const contradicts=phone&&identityPhone(existing.phone)&&phone!==identityPhone(existing.phone)||email&&identityEmail(existing.email)&&email!==identityEmail(existing.email);
     if(contradicts)return{customer_id:null,review:{reason:'conflicting_identifiers',candidate_ids:[existing.id],truncated:false}};
     // Submitted identity is a claim. Linking does not overwrite or enrich an

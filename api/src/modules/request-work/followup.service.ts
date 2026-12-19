@@ -1,3 +1,4 @@
+import { customerIds } from '../customer/customerScope';
 import {
   commission,
   salesSettings,
@@ -427,6 +428,7 @@ export class FollowupService {
           throw unavailable();
         profile = await trx('customer_profile')
           .where({ id: input.customer_id })
+          .whereIn('id', customerIds(trx, actor))
           .whereNull('deleted_at')
           .forShare()
           .first('id', 'full_name', 'phone', 'email', 'company_name');
@@ -455,7 +457,7 @@ export class FollowupService {
       await preventDuplicatePublicSubmission(trx, 'contact_request', fields);
       const customer = profile
         ? { customer_id: profile.id, review: null }
-        : await resolveCustomerIdentity(trx, identity);
+        : await resolveCustomerIdentity(trx, identity, actor);
       const [row] = await trx('contact_request')
         .insert({
           ...fields,

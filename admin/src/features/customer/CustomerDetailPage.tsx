@@ -132,9 +132,12 @@ function CustomerDetailContent({
 
   const permissions = authState.permissions;
   const canCreate = permissions.includes(PERMISSIONS.customerCreate);
-  const canUpdate = permissions.includes(PERMISSIONS.customerUpdate);
-  const canArchive = permissions.includes(PERMISSIONS.customerArchive);
-  const canRestore = permissions.includes(PERMISSIONS.customerRestore);
+  const writeFingerprint = data && typeof data === 'object'
+    ? String((data as { customer_edit_fingerprint?: unknown }).customer_edit_fingerprint ?? '')
+    : '';
+  const canUpdate = !!writeFingerprint && permissions.includes(PERMISSIONS.customerUpdate);
+  const canArchive = !!writeFingerprint && permissions.includes(PERMISSIONS.customerArchive);
+  const canRestore = !!writeFingerprint && permissions.includes(PERMISSIONS.customerRestore);
   const canReadContacts = permissions.includes('contact.read');
   const canReadQuotes = permissions.includes('quote.read');
   const isSuperAdmin = authState.roles.includes('super_admin');
@@ -151,11 +154,11 @@ function CustomerDetailContent({
   const effectiveMode =
     initialMode === 'create'
       ? 'create'
-      : archived
+      : archived || !canUpdate
         ? 'view'
         : mode;
   const readOnly = effectiveMode === 'view';
-  const writeFingerprint=data&&typeof data==='object'?String((data as {customer_edit_fingerprint?:unknown}).customer_edit_fingerprint??''):'';
+
   const mutationBusy=saving||lifecycleLoading;
 
   function mutationFailure(err:unknown,context:'save'|'action'){
@@ -300,6 +303,9 @@ function CustomerDetailContent({
               ? 'Thêm vào danh bạ'
               : formatValue(customer.full_name || customer.company_name || customer.id)}
           </h1>
+          {effectiveMode === 'view' && id && !archived && !writeFingerprint && (
+            <span className="text-sm font-medium text-muted-foreground">Chỉ xem thông tin khách hàng</span>
+          )}
           <p className="mt-1 text-sm text-muted-foreground">
             {effectiveMode === 'create'
               ? 'Chỉ lưu thông tin liên hệ'

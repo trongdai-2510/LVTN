@@ -3,7 +3,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } f
 import { AuthGuard } from '../../common/auth/auth.guard';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import type { CurrentUser as CurrentUserContext } from '../../common/auth/auth.types';
-import { RequirePermissions } from '../../common/permissions/permission.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../common/permissions/permission.decorator';
 import { PermissionGuard } from '../../common/permissions/permission.guard';
 import { AddMediaItemDto, ApplyMediaBatchDto, ConfirmMediaItemDto, CreateMediaBatchDto } from './mediaIntakeDto';
 import { MediaIntakeService } from './mediaIntakeService';
@@ -64,6 +64,7 @@ export class MediaIntakeController {
     return this.service.addItem(id, body, user);
   }
 
+  @RequireAnyPermission('product_group.update', 'technical_document.create')
   @Post(':id/analyze')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
@@ -77,6 +78,7 @@ export class MediaIntakeController {
     return this.service.localAiStatus();
   }
 
+  @RequireAnyPermission('product_group.update', 'technical_document.create')
   @Post(':id/items/:itemId/confirm')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')
@@ -84,6 +86,7 @@ export class MediaIntakeController {
     return this.service.confirmItem(id, itemId, body.decision, user);
   }
 
+  @RequireAnyPermission('product_group.update', 'technical_document.create')
   @Post(':id/apply')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('product_group.read', 'product_variant.read', 'file.read')

@@ -180,7 +180,7 @@ export class ImportWorkspaceController {
   @Post(':id/field-previews')
   @TransactionalAudit()
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions('import.read','product_group.read','product_variant.read')
+  @RequirePermissions('import.read','import.review','product_group.read','product_variant.read')
   createFieldPreview(@Param('id') id:string,@Body() body:CreateImportFieldPreviewDto,@CurrentUser() user:CurrentUserContext|null){return this.importWorkspaceService.createFieldPreview(id,user,body.request_key);}
 
   @Get(':id/field-previews/:previewId')

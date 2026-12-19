@@ -1,3 +1,4 @@
+import { customerIds } from '../customer/customerScope';
 import {Injectable} from '@nestjs/common';
 import type {Knex} from 'knex';
 import {createHash} from 'node:crypto';
@@ -16,7 +17,7 @@ function sourceType(source:string):RequestSource{if(source!=='contact'&&source!=
 @Injectable()
 export class CustomerMatchService{
   constructor(private readonly connection:KnexService){}
-  private profiles(trx:Knex.Transaction,ids:readonly string[]){return trx('customer_profile').whereIn('id',[...ids]).orderBy('id').forShare().select<ProfileRow[]>('id','full_name','phone','email','company_name','deleted_at',trx.raw('updated_at::text as profile_version'));}
+  private profiles(trx:Knex.Transaction,ids:readonly string[], actor:Parameters<typeof customerIds>[1]){return trx('customer_profile').whereIn('id',[...ids]).whereIn('id',customerIds(trx,actor)).orderBy('id').forShare().select<ProfileRow[]>('id','full_name','phone','email','company_name','deleted_at',trx.raw('updated_at::text as profile_version'));}
   async read(source:RequestSource,id:string,actorId:string,selectedCustomer?:string){
     source=sourceType(source);id=requestKey(id);if(selectedCustomer)selectedCustomer=requestKey(selectedCustomer);
     return this.connection.db.transaction(async trx=>{
@@ -25,7 +26,7 @@ export class CustomerMatchService{
       const review=await trx('customer_match_review').where({[`${source}_id`]:id}).first('id','reason','status','created_at','candidates_truncated','resolved_by','resolved_at');
       const candidateIds=review?await trx('customer_match_candidate').where({review_id:review.id}).select('customer_id'):[];
       const ids=[...new Set<string>([...candidateIds.map(row=>row.customer_id).filter(Boolean),...(parent.customer_id?[parent.customer_id]:[]),...(selectedCustomer?[selectedCustomer]:[])])];
-      const profiles=(await this.profiles(trx,ids)).map(view);
+      const profiles=(await this.profiles(trx,ids,actor)).map(view);
       if(selectedCustomer&&!profiles.some(profile=>profile.id===selectedCustomer))throw requestError('NOT_FOUND','Hồ sơ đã chọn không còn tồn tại.',404);
       return{review:review??null,request_version:Number(parent.version),request_archived:!!parent.deleted_at,can_resolve:actor.permissions.includes('customer_match.resolve')&&!parent.deleted_at,linked_customer:profiles.find(row=>row.id===parent.customer_id)??null,selected_customer:profiles.find(row=>row.id===selectedCustomer)??null,candidates:profiles.filter(row=>candidateIds.some(candidate=>candidate.customer_id===row.id)),unavailable_candidates:candidateIds.filter(row=>!row.customer_id).length};
     });
@@ -44,7 +45,7 @@ export class CustomerMatchService{
       if(mutation.replayed){if(review.status!=='resolved'||parent.customer_id!==customerId)throw requestError('CUSTOMER_MATCH_SOURCE_CHANGED','Liên kết hiện tại đã thay đổi; hãy đọc lại.',409);return{review_id:review.id,customer_id:customerId,replayed:true};}
       if(review.status!=='pending'||parent.customer_id!==null)throw requestError('CUSTOMER_MATCH_ALREADY_RESOLVED','Đã có người xác nhận liên kết. Hãy nạp lại yêu cầu.',409);
       assertRequestVersion(parent.version,input.expected_version);
-      const profile=(await this.profiles(trx,[customerId]))[0];if(!profile)throw requestError('NOT_FOUND','Hồ sơ đã chọn không còn tồn tại.',404);
+      const profile=(await this.profiles(trx,[customerId],actor))[0];if(!profile)throw requestError('NOT_FOUND','Hồ sơ đã chọn không còn tồn tại.',404);
       if(view(profile).fingerprint!==input.expected_profile_fingerprint)throw requestError('CUSTOMER_MATCH_PROFILE_CHANGED','Hồ sơ đã thay đổi. Xem lại thông tin trước khi xác nhận.',409);
       await trx(`${source}_request`).where({id}).update({customer_id:customerId,updated_at:trx.fn.now()});
       await trx('customer_match_review').where({id:review.id}).update({status:'resolved',resolved_by:actorId,resolved_at:trx.fn.now(),resolved_customer_id:customerId});

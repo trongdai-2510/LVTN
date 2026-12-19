@@ -1,3 +1,4 @@
+import { customerIds } from '../customer/customerScope';
 import { Injectable } from '@nestjs/common';
 import type { CurrentUser } from '../../common/auth/auth.types';
 import type { Knex } from 'knex';
@@ -21,9 +22,19 @@ export class AuditLogRepository {
 
   private scopeRequests(query:Knex.QueryBuilder,user?:CurrentUser|null) {
     if(user?.roles.includes('super_admin'))return;
+    if (!user) {
+      query.whereRaw('false');
+      return;
+    }
     const db=this.knexService.db;
+    // Other employees' audit activity and account metadata stay with management.
+    query.whereRaw('audit_log_record.actor_id::text = ?', [user.id]);
     query.where(scope=>{
-      scope.whereNotIn('audit_log_record.entity_type',['contact_request','quote_request']);
+      scope.whereNotIn('audit_log_record.entity_type',['contact_request','quote_request','customer_profile']);
+      if (user.permissions.includes('customer.read')) {
+        scope.orWhere(branch => branch.where('audit_log_record.entity_type', 'customer_profile')
+          .whereExists(customerIds(db, user).whereRaw('cp.id::text = audit_log_record.entity_id::text')));
+      }
       for(const type of ['contact','quote']){
         if(!user?.permissions.includes(type+'.read'))continue;
         scope.orWhere(branch=>branch.where('audit_log_record.entity_type',type+'_request')

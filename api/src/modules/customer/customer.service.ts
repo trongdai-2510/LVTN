@@ -136,15 +136,17 @@ export class CustomerService {
             details: outcome.sources
           });
         }
-        return { entity_id: id, value: { id, deleted: true } };
+        return { entity_id: id, value: async () => ({ id, deleted: true }) };
       }
     );
   }
 
-  private async mutationDetail(repository: CustomerRepository, id: string, actorId: string) {
-    const value = await repository.detailForActor(id, actorId);
-    if (!value) throw this.notFound('Customer profile was not found.');
-    return { entity_id: id, value };
+  private mutationDetail(repository: CustomerRepository, id: string, actorId: string) {
+    return { entity_id: id, value: async () => {
+      const value = await repository.detailForActor(id, actorId);
+      if (!value) throw this.notFound('Customer profile was not found.');
+      return value;
+    } };
   }
 
   private requireActor(user: CurrentUser | null): string {

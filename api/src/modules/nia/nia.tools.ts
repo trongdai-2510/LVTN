@@ -78,7 +78,7 @@ const definitions = [
   ['media_apply_matches',['file.read','product_group.read','product_variant.read'],'Khi được giao xử lý đợt ảnh, backend tìm lại toàn bộ danh mục; có quyền Import thì đối chiếu mã hãng, thương hiệu và mã đầy đủ ghi trong tên biến thể với lô đã áp dụng. Lưu tối đa 40 ảnh hoặc PDF chỉ có một đích chắc chắn qua quy trình gán/duyệt gốc. PDF luôn là tài liệu riêng tư; cần quyền thêm tài liệu kỹ thuật. verified_sources ghi căn cứ; missing_examples ghi từng tệp, nguồn nhập và ảnh đã gán để hỏi đúng phần thiếu. Ảnh giống nhau chưa đủ chứng minh cùng model. Kết quả đã lưu, không gọi action_apply cho evidence_id này. Tiếp tục cùng batch_id khi remaining_eligible > 0. request_quote trích đúng câu giao việc.'],
   ['import_pending_groups',['import.read'],'Đọc các nhóm đang chờ duyệt trong lô nhập.'],
   ['import_pending_variants',['import.read'],'Đọc các dòng biến thể và trạng thái trong lô nhập.'],
-  ['import_field_preview',['import.read','product_group.read','product_variant.read'],'Tạo bản đối chiếu từng trường trước/sau theo Import Workspace hiện hữu, chưa duyệt hoặc áp dụng. Chỉ dùng khi lô đã ready_to_apply.'],
+  ['import_field_preview',['import.read','import.review','product_group.read','product_variant.read'],'Tạo bản đối chiếu từng trường trước/sau theo Import Workspace hiện hữu, chưa duyệt hoặc áp dụng. Chỉ dùng khi lô đã ready_to_apply.'],
   ['import_prepare_conflict',['import.read','import.conflict_resolve'],'Chuẩn bị giữ dữ liệu hiện tại hoặc bỏ qua đúng một xung đột, nêu lý do và chờ xác nhận. Không tự ghi đè Excel.'],
   ['import_prepare_apply',['import.read','import.review','import.apply','product_group.read','product_variant.read'],'Chuẩn bị duyệt và áp dụng đúng selected_keys của bản đối chiếu đã đọc. Lô còn nhóm/model cần tạo mới phải mở Import Workspace để duyệt phần tạo mới trước. Cần người dùng xem trước và xác nhận; giữ nguyên blockers và bản sửa chờ duyệt.'],
 
@@ -277,13 +277,18 @@ export class NiaTools {
         case 'quote_search': data = requestSearchResult(await this.quotes.listQuotes(query, actor)); break;
         case 'quote_items': data = await this.quotes.getQuoteDetail(requireId(), actor); break;
         case 'customer_search': {
-          const result = await this.customers.list({ filters: { q: q ?? null, source_kind: 'all', deleted_scope: 'active' }, limit, offset: 0 });
+          const result = await this.customers.listForActor({ filters: { q: q ?? null, source_kind: 'all', deleted_scope: 'active' }, limit, offset: 0 }, actorId);
           data = { items: result.items.map((item) => ({ id: item.id, full_name: item.full_name, company_name: item.company_name, updated_at: item.updated_at })), total: result.total };
           break;
         }
-        case 'customer_profile': data = await this.customers.findById(requireId()); if (!data) throw aiError('NOT_FOUND', 'Không tìm thấy khách hàng.', 404); break;
-        case 'customer_contacts': data = await this.customers.listRelatedContacts(requireId()); break;
-        case 'customer_quotes': data = await this.customers.listRelatedQuotes(requireId()); break;
+        case 'customer_profile':
+        case 'customer_contacts':
+        case 'customer_quotes': {
+          const detail = await this.customers.detailForActor(requireId(), actorId);
+          if (!detail) throw aiError('NOT_FOUND', 'Không tìm thấy khách hàng.', 404);
+          data = name === 'customer_profile' ? detail.customer : name === 'customer_contacts' ? detail.contacts : detail.quotes;
+          break;
+        }
         case 'import_pending_groups': data = await this.imports.listPendingProductGroups(requireId(),query); break;
         case 'import_pending_variants': data = await this.imports.listPendingVariants(requireId(),query); break;
         case 'import_field_preview': data = await this.imports.createFieldPreview(requireId(),actor,idempotencyKey); break;

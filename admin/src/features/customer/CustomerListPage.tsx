@@ -361,7 +361,7 @@ export function CustomerListPage({
                       <LinkButton href={`${detailPath}/${encodeURIComponent(id)}`} variant="secondary" size="sm">
                         Xem
                       </LinkButton>
-                      {canUpdate || (!archived && canArchive) || (archived && canRestore) ? (
+                      {item.customer_edit_fingerprint && ((canUpdate && !archived) || (!archived && canArchive) || (archived && canRestore)) ? (
                         <details className="group/actions relative" data-customer-actions="true">
                           <summary
                             aria-label={`Mở thao tác cho ${formatValue(item.full_name)}`}
@@ -370,7 +370,7 @@ export function CustomerListPage({
                             <MoreHorizontal className="h-4 w-4" />
                           </summary>
                           <div className="absolute right-0 top-full z-20 mt-1 min-w-40 overflow-hidden rounded-md border border-border bg-panel py-1 shadow-lg">
-                            {canUpdate ? (
+                            {canUpdate && !archived ? (
                               <Link
                                 href={`${detailPath}/${encodeURIComponent(id)}?mode=edit`}
                                 className="flex min-h-11 items-center px-3 text-sm text-text hover:bg-muted"

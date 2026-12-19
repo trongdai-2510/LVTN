@@ -1,7 +1,7 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 
 import { AuthGuard } from '../../common/auth/auth.guard';
-import { RequirePermissions } from '../../common/permissions/permission.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../common/permissions/permission.decorator';
 import { PermissionGuard } from '../../common/permissions/permission.guard';
 import { DashboardAnalyticsQueryDto } from './dashboard.dto';
 import { DashboardService } from './dashboard.service';
@@ -13,6 +13,7 @@ import type {CurrentUser as Actor} from '../../common/auth/auth.types';
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
   @Get('requests-report')
+  @RequireAnyPermission('contact.read', 'quote.read')
   requestReport(@CurrentUser() actor:Actor,@Query() query:Record<string,unknown>){return this.dashboardService.requestReport(actor.id,query);}
   @Get('products-report')
   @RequirePermissions('product_group.read')

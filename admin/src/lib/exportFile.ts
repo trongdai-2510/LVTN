@@ -127,7 +127,8 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export async function buildExportWorkbook(input: DownloadExportFileInput) {
-  const ExcelJS = (await import('exceljs')).default;
+  // Keep the Node stream and filesystem adapters out of the Next.js SSR bundle.
+  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Song Thanh Admin';
   workbook.title = input.title;
