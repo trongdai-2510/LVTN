@@ -11,6 +11,8 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { useAuthState } from '@/features/auth/useAuthState';
+import { SalesOverview } from './SalesOverview';
+import { canSeeSales } from '../contact/careMetrics';
 import {DashboardReports} from './DashboardReports';
 import {DashboardPriority} from './DashboardPriority';
 import { extractItems, extractPagination } from '@/features/shared/extract';
@@ -182,6 +184,9 @@ export default function DashboardPage() {
       </header>
       {error && <div role="alert" className={styles.pageError}>{error}</div>}
       {view === 'work' ? <>
+        {canSeeSales(auth.roles, permissions) && (
+          <SalesOverview key={auth.user?.id + ':' + auth.roles.join() + ':' + permissions.join()} today={todayKey.slice(0,7)} refresh={priorityRefresh}/>
+        )}
         {overviewMetrics.length > 0 && <section aria-label="Số liệu tổng quan" data-count={overviewMetrics.length} className={`${styles.metricStrip} ${overviewMetrics.length===1?styles.metricSolo:''}`}>
           {overviewMetrics.map((metric) => <div key={metric.label}><span>{metric.label}</span>{metric.loading ? <div className={styles.metricSkeleton}/> : <strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}
         </section>}

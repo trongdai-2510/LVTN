@@ -171,13 +171,13 @@ export function FollowupQueue({
         {(data.sales || data.manager) && (
           <Link
             className={styles.reportLink}
-            href={'/work?performance=' + (data.unread_month || 'month')}
+            href={'/work?performance=' + (data.unread_month ? data.unread_month + '&tab=reviews' : 'month')}
             data-new={!!data.unread_month}
           >
             {data.unread_month
               ? 'Đánh giá chưa đọc'
               : data.manager
-                ? 'Báo cáo và đánh giá'
+                ? 'Báo cáo kinh doanh'
                 : 'Kết quả của tôi'}
           </Link>
         )}

@@ -67,7 +67,12 @@ function facts(sources: string[]) {
       count(*) filter(where action in ('finish_aftercare','complete_schedule')
         and e.created_at <= (e.details->>'previous')::timestamptz)::int as on_time
     from request_followup_entry e join visible v on v.fid=e.followup_id
-    where e.created_at >= v.since and e.created_at < v.until group by e.followup_id
+    where e.created_at >= v.since and e.created_at < v.until
+      and (e.action <> 'approve' or not exists (
+        select 1 from request_followup_entry earlier where earlier.followup_id = e.followup_id
+          and earlier.action='approve' and earlier.created_at < v.since
+      ))
+    group by e.followup_id
   ), returns as (
    select r.followup_id,
      sum(r.net) filter(where r.approved_at>=v.since and r.approved_at<v.until) as goods,
@@ -128,6 +133,7 @@ const metrics: Record<string, string> = {
 };
 const totals = `select staff,
   ${['received', 'won', 'lost', 'quoted', 'resolved', 'rated', 'low', 'overdue', 'callback', 'active'].map((key) => 'count(*) filter(where ' + metrics[key] + ')::int as ' + key).join(',')},
+  coalesce(sum(amount + coalesce(tax_amount,0)) filter(where won),0)::text as approved_value,
   sum(turnover)::text as revenue,sum(goods)::text as goods,sum(tax)::text as tax,sum(reduction)::text as reduction,
   count(*) filter(where won and tax_amount is null)::int as legacy,
   coalesce(sum(amount) filter(where won and tax_amount is null),0)::text as legacy_amount,
@@ -143,9 +149,11 @@ const totals = `select staff,
 @Injectable()
 export class CareReportService {
   constructor(private readonly connection: KnexService) {}
-  async read(user: string, query: { month?: string; staff?: string; metric?: string; page?: string }) {
+  async read(user: string, query: { month?: string; staff?: string; metric?: string; page?: string; view?: string }) {
     const date = reviewMonth(query.month);
     const { metric, staff, page = '1' } = query;
+    const overview = query.view === 'overview';
+    if (query.view !== undefined && !overview) invalid('Chế độ xem không hợp lệ.');
     if (staff !== undefined && (typeof staff !== 'string' || !/^\d{1,9}$/.test(staff)))
       invalid('Nhân viên không hợp lệ.');
     if (typeof page !== 'string' || !/^\d{1,5}$/.test(page) || Number(page) < 1)
@@ -161,7 +169,8 @@ export class CareReportService {
       const owner = staff === undefined ? null : Number(staff);
       if (!manager && ((owner !== null && owner !== self) || self == null)) throw forbidden();
       const sql = facts(sources);
-      const args = [date, date, self, self, owner, owner];
+      const beneficiary = manager ? owner : self;
+      const args = [date, date, self, self, beneficiary, beneficiary];
       if (metric) {
         const { rows } = await trx.raw(
           sql +
@@ -180,14 +189,20 @@ export class CareReportService {
         select staff,to_char(stamp at time zone 'Asia/Ho_Chi_Minh','YYYY-MM') as period,
           count(*) filter(where kind='received')::int as received,
           count(*) filter(where kind='approve')::int as won,
-          coalesce(sum(amount),0)::text as revenue
+          coalesce(sum(amount),0)::text as revenue,
+          coalesce(sum(approved_value),0)::text as approved_value,
+          coalesce(sum(earned),0)::text as earned
         from (
-          select staff,created_at as stamp,'received' as kind,0 as amount from visible
+          select staff,created_at as stamp,'received' as kind,0 as amount,0 as approved_value,0 as earned from visible
           union all
-          select v.staff,e.created_at,e.action,case when v.tax_amount is not null then v.amount else 0 end from visible v join request_followup_entry e
-            on e.followup_id=v.fid and e.action='approve'
+          select v.staff,e.approved_at,'approve',case when v.tax_amount is not null then v.amount else 0 end,
+            v.amount+coalesce(v.tax_amount,0),v.commission
+          from visible v join (
+            select followup_id,min(created_at) as approved_at from request_followup_entry
+            where action='approve' group by followup_id
+          ) e on e.followup_id=v.fid
           union all
-          select v.staff,r.approved_at,'return',-r.net from visible v join sales_return r on r.followup_id=v.fid and r.approved_at is not null
+          select v.staff,r.approved_at,'return',-r.net,0,-r.adjustment from visible v join sales_return r on r.followup_id=v.fid and r.approved_at is not null
         ) ledger cross join bounds
         where stamp >= ((since at time zone 'Asia/Ho_Chi_Minh')-interval '5 month') at time zone 'Asia/Ho_Chi_Minh' and stamp < until
         group by staff,period`,
@@ -210,7 +225,7 @@ export class CareReportService {
       const reviews = await trx('care_staff_review as a')
         .join('admin_user as u', 'u.id', 'a.staff_id')
         .join('admin_user as m', 'm.id', 'a.manager_id')
-        .where('a.month', date)
+        .whereIn('a.month', overview ? [date] : [date, trx.raw("(?::date - interval '1 month')::date", [date])])
         .whereIn('u.logic_user_id', ids)
         .modify((q) => {
           if (!manager) q.where('a.staff_id', user);
@@ -218,22 +233,30 @@ export class CareReportService {
         .orderBy('a.revision', 'desc')
         .select(
           'a.revision',
-          'a.comment',
-          'a.goal',
+          trx.raw('a.month = ?::date as current_period', [date]),
+          ...(overview ? [] : ['a.comment', 'a.goal', 'a.created_at', 'm.display_name as author']),
           'a.reliability',
           'a.resolution',
           'a.communication',
           'a.acknowledged_at',
-          'a.created_at',
-          'm.display_name as author',
           'u.logic_user_id as staff',
-        );
+        )
+        .modify(q => { if (overview) q.distinctOn('a.staff_id').clearOrder().orderBy('a.staff_id').orderBy('a.revision','desc'); });
+      const grouped = new Map<number, typeof reviews>();
+      const goals = new Map<number, string>();
+      for (const row of reviews) {
+        const { current_period, ...review } = row;
+        if (current_period) {
+          if (!grouped.has(row.staff)) grouped.set(row.staff, []);
+          grouped.get(row.staff)!.push(review);
+        } else if (!goals.has(row.staff)) goals.set(row.staff, row.goal);
+      }
       const byStaff = new Map(rows.map((r: { staff: number }) => [r.staff, r]));
       const names = new Map(people.map((p) => [p.logic_user_id, p.display_name]));
       const eligible = new Set(roster.map((p: { staff: number }) => p.staff));
       return {
         manager,
-        warnings: manager ? await taxWarnings(trx) : [],
+        warnings: manager && !overview ? await taxWarnings(trx) : [],
         trend,
         month: query.month,
         items: ids.map((staff) => ({
@@ -241,7 +264,8 @@ export class CareReportService {
           name: staff === 0 ? 'Chưa giao' : (names.get(staff) ?? 'Tài khoản cũ'),
           can_review: manager && eligible.has(staff) && actor.logic_user_id !== staff,
           metrics: byStaff.get(staff) ?? {},
-          reviews: reviews.filter((r: { staff: number }) => r.staff === staff),
+          reviews: grouped.get(staff) ?? [],
+          previous_goal: goals.get(staff),
         })),
       };
     });

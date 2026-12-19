@@ -1,0 +1,70 @@
+.chart {
+  --intake: #2774ba;
+  --won: #008675;
+  color: #475f76;
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.header,.legend,.legend span { display: flex; align-items: center; gap: 8px; }
+.header { justify-content: space-between; flex-wrap: wrap; }
+.chart .header select {
+  background: transparent;
+  border: 0;
+  padding: 0 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 40px;
+  color: #183755;
+  max-width: 100%;
+  cursor: pointer;
+}
+.legend { gap: 16px; }
+.legend span::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--intake); }
+.legend span + span::before { background: var(--won); }
+.plot {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  height: 130px;
+  margin: 24px 0 34px 34px;
+}
+.plot[data-money=true] { margin-left: 74px; }
+.line { position: absolute; inset-inline: 0; border-top: 1px dashed #d8e3ed; }
+.line[data-zero=true] { border-top: 1px solid #bbcbd9; }
+.line span { position: absolute; right: calc(100% + 12px); transform: translateY(-52%); white-space: nowrap; font-size: 12px; }
+.chart .plot button {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  background: transparent;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  height: 100%;
+  cursor: pointer;
+  color: inherit;
+}
+.chart .plot button:is(:hover,:focus-visible) { background: #2179b70d; }
+.track { position: relative; height: 100%; width: min(28%,24px); }
+.track:only-of-type { width: min(50%,38px); }
+.track i { position: absolute; inset-inline: 0; background: var(--intake); border-radius: 4px 4px 0 0; }
+.track + .track i { background: var(--won); }
+.track i[data-negative=true] { background: #ba4756; border-radius: 0 0 4px 4px; }
+.track b,.plot small { position: absolute; left: 50%; transform: translateX(-50%); font-size: 12px; white-space: nowrap; }
+.track b { bottom: 100%; color: #244462; font-style: normal; font-weight: 600; padding-bottom: 3px; }
+.plot small { top: calc(100% + 9px); font-weight: 400; }
+.plot [aria-pressed=true] small { color: #095699; font-weight: 700; }
+@media(max-width:600px) {
+  .plot { margin-left: 18px; }
+  .plot[data-money=true] { margin-left: 54px; }
+  .line span { right: calc(100% + 4px); }
+  .chart .plot button { gap: 2px; }
+  .plot[data-money=true] .track b { display: none; }
+  .plot small { font-size: 11px; }
+  .chart .header select { min-height: 44px; }
+}
+
+.empty { min-height: 155px; display: grid; place-items: center; text-align: center; }

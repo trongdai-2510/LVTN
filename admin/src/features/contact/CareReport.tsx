@@ -3,63 +3,17 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { downloadExportFile } from '@/lib/exportFile';
+import { SalesChart, type Series } from './SalesChart';
 import { SalesSettings } from './SalesSettings';
 import { Download, X } from '@/components/icons';
 import css from './careReport.module.css';
 import { CareStage, stageKey } from './CareStage';
 
-const endpoint = '/song-thanh/care-report';
-const criteria = {
-  communication: 'Giao tiếp với khách',
-  reliability: 'Giữ đúng cam kết',
-  resolution: 'Giải quyết vấn đề',
-};
-const labels = {
-  received: 'Phiếu tiếp nhận',
-  quoted: 'Phiếu đã báo giá',
-  won: 'Đơn đã duyệt',
-  lost: 'Không chốt',
-  resolved: 'Tư vấn xong',
-  rated: 'Điểm khách chấm',
-  low: 'Từ 1 đến 3 sao',
-  serviced: 'Lượt sau bán đã xong',
-  completed: 'Hẹn đúng giờ',
-  returned: 'Lần trả chứng từ',
-  earned: 'Hoa hồng sau điều chỉnh',
-  paid: 'Đã chi',
-  active: 'Đang xử lý',
-  overdue: 'Quá hẹn',
-  callback: 'Cần gọi lại',
-  pending: 'Hoa hồng chưa chi',
-  refunded: 'Đã hoàn khách',
-  offset_value: 'Đối trừ đơn mới',
-  extra_paid: 'Thu thêm khi đổi',
-  refund_due: 'Chờ hoàn / đối trừ',
-  variance: 'Chênh lệch chờ đối soát',
-  revenue: 'Doanh số thuần trước thuế',
-  goods: 'Hàng trả trước thuế',
-  tax: 'GTGT sau điều chỉnh',
-  reduction: 'Giảm hoa hồng',
-  legacy: 'Đơn cũ chưa tách thuế',
-};
-type Key = keyof typeof labels;
-type Values = Partial<Record<Key | 'on_time' | 'stars' | 'legacy_amount', number | string>>;
-type Review = Record<keyof typeof criteria, number> & {
-  author: string;
-  revision: number;
-  comment: string;
-  goal: string;
-  created_at: string;
-  acknowledged_at: string | null;
-};
-type Staff = { staff: number; name: string; metrics: Values; reviews: Review[]; can_review: boolean };
-type Trend = { period: string; staff: number; received: number; won: number; revenue: string };
-type Report = {
-  warnings?: { days: number; ends: string }[];
-  manager: boolean;
-  trend: Trend[];
-  items: Staff[];
-};
+import {
+  endpoint, criteria, labels, val, currentMonth, amount, average, ratio, reviewMark, closeRate, sumMetrics, showNet,
+  type Key, type Values, type Staff, type Report, type Review,
+} from './careMetrics';
+
 type RecordItem = {
   source: string;
   id: string;
@@ -94,25 +48,12 @@ type RecordItem = {
   completed?: number;
   on_time?: number;
 };
-const currentMonth = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7);
 const displayDate = (v: string) =>
   new Date(v).toLocaleString('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
     dateStyle: 'medium',
     timeStyle: 'short',
   });
-const amount = (v: number) => v.toLocaleString('vi-VN') + ' đ';
-const val = (m: Values, key: keyof Values) => Number(m[key] ?? 0);
-const ratio = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '—');
-const average = (m: Values) =>
-  val(m, 'rated')
-    ? (val(m, 'stars') / val(m, 'rated')).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '/5'
-    : 'Chưa có';
-const closeRate = (m: Values) => ratio(val(m, 'won'), val(m, 'won') + val(m, 'lost'));
-const reviewMark = (r: Review) =>
-  ((r.communication + r.resolution + r.reliability) / 3).toLocaleString('vi-VN', {
-    maximumFractionDigits: 2,
-  }) + '/5';
 const message = (e: unknown) => (e instanceof ApiClientError ? e.serverMessage : 'Không tải được dữ liệu.');
 
 const scoreNames = ['Cần cải thiện nhiều', 'Cần cải thiện', 'Đạt yêu cầu', 'Tốt', 'Xuất sắc'];
@@ -158,7 +99,7 @@ function Appraisal({
   reload: () => void;
 }) {
   const [last, ...history] = person.reviews;
-  const [editing, setEditing] = useState(false),
+  const [editing, setEditing] = useState(person.can_review && person.reviews.length === 0),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -187,10 +128,10 @@ function Appraisal({
   }
   if (manager && !person.can_review && !last) return null;
   return (
-    <section className={css.box} aria-label="Đánh giá tháng">
+    <section className={css.box} aria-label={'Đánh giá tháng ' + month}>
       <div className={css.bar}>
         <h3>
-          Đánh giá {month.slice(5)}/{month.slice(0, 4)} · {person.name}
+          Nhận xét của quản lý · {person.name}
         </h3>
         {person.can_review && !editing && (
           <button className={css.primary} onClick={() => setEditing(true)}>
@@ -206,21 +147,20 @@ function Appraisal({
       <form onSubmit={submit}>
         {editing && (
           <fieldset disabled={busy} className={css.editor}>
-            <div className={css.criteria}>
+            <div className={css.scores}>
               {Object.entries(criteria).map(([key, title]) => (
-                <label key={key}>
-                  {title}
-                  <select name={key} required defaultValue={last?.[key as keyof typeof criteria] ?? ''}>
-                    <option value="" disabled>
-                      Chọn điểm
-                    </option>
+                <fieldset key={key}>
+                  <legend>{title}</legend>
+                  <div>
                     {scoreNames.map((name, i) => (
-                      <option key={name} value={i + 1}>
-                        {i + 1} · {name}
-                      </option>
+                      <label key={name}>
+                        <input type="radio" name={key} value={i + 1} required
+                          defaultChecked={last?.[key as keyof typeof criteria] === i + 1}/>
+                        <b>{i + 1}</b> {name}
+                      </label>
                     ))}
-                  </select>
-                </label>
+                  </div>
+                </fieldset>
               ))}
             </div>
             <label>
@@ -356,7 +296,7 @@ function Drilldown({
               )}
               {['won', 'legacy'].includes(metric) && (
                 <p>
-                  {amount(Number(r.amount))} · {r.tax_amount == null ? 'Chưa tách thuế' : 'Trước thuế'}
+                  {amount(Number(r.amount) + Number(r.tax_amount ?? 0))} · {r.tax_amount == null ? 'Chưa tách thuế' : 'Đã gồm thuế'}
                 </p>
               )}
               {metric === 'revenue' && <p>{amount(Number(r.turnover))}</p>}
@@ -422,83 +362,19 @@ function Drilldown({
   );
 }
 
-function HistoryChart({
-  items,
-  month,
-  setMonth,
-  metric: key,
-  choose,
-}: {
-  items: Trend[];
-  month: string;
-  setMonth: (m: string) => void;
-  metric: TrendMetric;
-  choose: (k: TrendMetric) => void;
+export function CareReport({ initialMonth, initialStaff = '', reviewMode = false }: {
+  initialMonth: string;
+  initialStaff?: string;
+  reviewMode?: boolean;
 }) {
-  const [year, number] = month.split('-').map(Number);
-  const points = Array.from({ length: 6 }, (_, i) => {
-    const period = new Date(Date.UTC(year, number - 6 + i, 1)).toISOString().slice(0, 7);
-    const value = items.filter((row) => row.period === period).reduce((t, r) => t + Number(r[key]), 0);
-    return { value, period };
-  });
-  const max = Math.max(1, ...points.map((p) => Math.abs(p.value)));
-  return (
-    <section className={css.box} aria-label="Xu hướng sáu tháng">
-      <div className={css.bar}>
-        <h3>Xu hướng 6 tháng</h3>
-        <select
-          aria-label="Chỉ số biểu đồ"
-          value={key}
-          onChange={(e) => choose(e.target.value as typeof key)}
-        >
-          <option value="received">Phiếu tiếp nhận</option>
-          <option value="won">Đơn đã duyệt</option>
-          <option value="revenue">{labels.revenue}</option>
-        </select>
-      </div>
-      <div className={css.chart}>
-        {points.map((p) => {
-          const value = key === 'revenue' ? amount(p.value) : String(p.value);
-          return (
-            <button
-              key={p.period}
-              aria-label={p.period + ' · ' + value}
-              title={value}
-              aria-pressed={p.period === month}
-              disabled={p.period < '2000-01'}
-              onClick={() => setMonth(p.period)}
-            >
-              <span>
-                {new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 }).format(
-                  p.value,
-                )}
-              </span>
-              <i
-                style={{
-                  backgroundColor: p.value < 0 ? '#a52528' : undefined,
-                  height: (Math.abs(p.value) / max) * 68 + 'px',
-                }}
-              />
-              <small>
-                {p.period.slice(-2)}/{p.period.slice(2, 4)}
-              </small>
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-type TrendMetric = 'received' | 'revenue' | 'won';
-export function CareReport({ initialMonth }: { initialMonth: string }) {
-  const [trendMetric, chooseMetric] = useState<TrendMetric>('received');
+  const [metricKey, choose] = useState<Series>('flow');
   const today = currentMonth();
   const [month, setMonth] = useState(() =>
       /^20\d{2}-(0[1-9]|1[0-2])$/.test(initialMonth) && initialMonth <= currentMonth()
         ? initialMonth
         : currentMonth(),
     ),
-    [staff, select] = useState('');
+    [staff, select] = useState(initialStaff);
   const [revision, reload] = useState(0),
     [data, setData] = useState<Report>();
   const [error, setError] = useState(''),
@@ -525,12 +401,14 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
     window.addEventListener('sales-settings-changed', refresh);
     return () => window.removeEventListener('sales-settings-changed', refresh);
   }, []);
-  const current = data?.manager ? data.items.find((r) => String(r.staff) === staff) : data?.items[0];
+  const roster = (data?.items ?? []).filter(r => r.can_review || r.reviews.length)
+    .sort((a, b) => Number(!!a.reviews.length) - Number(!!b.reviews.length) || a.name.localeCompare(b.name, 'vi'));
+  const eligible = roster.filter(p => p.can_review);
+  const remaining = eligible.filter(p => !p.reviews.length).length;
+  const options = reviewMode ? roster : data?.items ?? [];
+  const current = data?.manager ? options.find(r => String(r.staff) === staff) : data?.items[0];
   const rows = current ? [current] : (data?.items ?? []);
-  const total: Values = {};
-  for (const r of rows)
-    for (const key of Object.keys(r.metrics) as (keyof Values)[])
-      total[key] = val(total, key) + val(r.metrics, key);
+  const total = sumMetrics(rows);
   const count = (key: keyof Values) => val(total, key);
   function tile(k: Key) {
     let value = String(count(k)),
@@ -562,9 +440,12 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
     }
     if (k === 'won') note = 'Tỷ lệ chốt ' + closeRate(total);
     if (k === 'legacy' && count(k)) value += ' đơn · ' + amount(count('legacy_amount'));
-    if (k === 'revenue' && count('legacy')) note = 'Đã tách riêng ' + count('legacy') + ' đơn cũ';
+    if (k === 'revenue' && count('legacy')) {
+      value = showNet(total);
+      note = count('legacy') + ' đơn chưa tách thuế · ' + amount(count('legacy_amount'));
+    }
     return (
-      <button type="button" key={k} data-metric={k} disabled={!count(k)} onClick={() => open(k)}>
+      <button type="button" key={k} data-metric={k} disabled={!count(k) && !(k === 'revenue' && (count('goods') || count('won') > count('legacy')))} onClick={() => open(k)}>
         <span>
           {labels[k]}
           {(k === 'paid' || k === 'earned') && ' · ' + month.slice(5) + '/' + month.slice(0, 4)}
@@ -597,6 +478,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
                 'Không chốt': val(m, 'lost'),
                 'Tỷ lệ chốt':
                   val(m, 'won') + val(m, 'lost') ? val(m, 'won') / (val(m, 'won') + val(m, 'lost')) : '—',
+                'Giá trị đơn đã duyệt': val(m, 'approved_value'),
                 'Doanh số duyệt trước thuế': val(m, 'revenue') + val(m, 'goods'),
                 'Hàng trả trước thuế': val(m, 'goods'),
                 'Doanh số thuần trước thuế': val(m, 'revenue'),
@@ -620,6 +502,9 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
                 'Hẹn đúng giờ': val(m, 'on_time'),
                 'Hẹn có kết quả': val(m, 'completed'),
                 'Lượt sau bán': val(m, 'serviced'),
+                'Giao tiếp với khách': r.reviews[0]?.communication ?? '',
+                'Giữ đúng cam kết': r.reviews[0]?.reliability ?? '',
+                'Giải quyết vấn đề': r.reviews[0]?.resolution ?? '',
                 'Điểm quản lý': r.reviews[0] ? reviewMark(r.reviews[0]) : 'Chưa đánh giá',
                 'Quá hẹn hiện tại': val(m, 'overdue'),
                 'Chưa chi hiện tại': val(m, 'pending'),
@@ -637,7 +522,8 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
   return (
     <section className={css.report} aria-label="Kết quả chăm sóc">
       <div className={css.bar}>
-        <h2>{data?.manager ? 'Hiệu quả chăm sóc' : 'Kết quả của tôi'}</h2>
+        <h2>{reviewMode ? data?.manager === false ? 'Đánh giá của tôi' : 'Đánh giá nhân viên'
+          : data?.manager === false ? 'Kết quả của tôi' : 'Báo cáo kinh doanh'}</h2>
         <div className={css.tools}>
           <select aria-label="Tháng báo cáo" value={month} onChange={(e) => setMonth(e.target.value)}>
             {Array.from({ length: 12 }, (_, i) => {
@@ -667,9 +553,9 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
             })}
           </select>
           {data?.manager && (
-            <select aria-label="Nhân viên báo cáo" value={staff} onChange={(e) => select(e.target.value)}>
+            <select aria-label="Nhân viên báo cáo" value={current ? staff : ''} onChange={(e) => select(e.target.value)}>
               <option value="">Toàn nhóm</option>
-              {data.items.map((p) => (
+              {options.map((p) => (
                 <option key={p.staff} value={p.staff}>
                   {p.name}
                 </option>
@@ -677,7 +563,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
             </select>
           )}
           <button onClick={() => reload((x) => x + 1)}>Làm mới</button>
-          {data?.manager && <SalesSettings />}
+          {data?.manager && !reviewMode && <SalesSettings />}
           <button disabled={exporting || !rows.length} className={css.primary} onClick={download}>
             <Download className="h-4 w-4" />
             Xuất Excel
@@ -685,7 +571,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      {!!data?.warnings?.length && (
+      {!reviewMode && !!data?.warnings?.length && (
         <div className={css.expiring}>
           <SalesSettings
             setup="period"
@@ -696,8 +582,17 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
         </div>
       )}
       {!data && !error && <p>Đang tổng hợp…</p>}
-      {data && (
+      {data && !reviewMode && (
         <>
+          <div className={css.salesValue}>
+            <button disabled={!count('won')} onClick={() => open('won')}>
+              Giá trị đơn đã duyệt · Trước đổi trả <b>{amount(count('approved_value'))}</b>
+            </button>
+            {(!data.manager || !current || current.can_review || current.reviews.length > 0) &&
+              <Link href={'/work?performance=' + month + '&tab=reviews' + (current && data.manager ? '&staff=' + current.staff : '')}>
+                {data.manager ? 'Đánh giá nhân viên' : 'Đánh giá của tôi'} →
+              </Link>}
+          </div>
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
           <div className={css.strip}>{(['goods', 'tax', 'reduction', 'legacy'] as Key[]).map(tile)}</div>
           {!!(count('refunded') || count('offset_value') || count('extra_paid')) && (
@@ -733,53 +628,7 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
               {tile('variance')}
             </div>
           )}
-          {current && (
-            <Appraisal
-              key={month + '-' + current.staff}
-              person={current}
-              month={month}
-              manager={data.manager}
-              reload={() => reload((x) => x + 1)}
-            />
-          )}
-          {data.manager && !current && data.items.some((r) => r.can_review || r.reviews.length > 0) && (
-            <section className={css.box}>
-              <h3>Nhân viên và đánh giá tháng</h3>
-              <div className={css.columns} aria-hidden="true">
-                <span>Nhân viên</span>
-                <span>Đơn và doanh số thuần</span>
-                <span>Điểm khách</span>
-                <span>Quản lý</span>
-              </div>
-              {data.items
-                .filter((r) => r.can_review || r.reviews.length > 0)
-                .map((r) => (
-                  <button className={css.staff} key={r.staff} onClick={() => select(String(r.staff))}>
-                    <b>{r.name}</b>
-                    <span>
-                      {val(r.metrics, 'won')} đơn · {amount(val(r.metrics, 'revenue'))}
-                    </span>
-                    <span>
-                      {val(r.metrics, 'rated')
-                        ? 'Khách · ' + average(r.metrics) + ' (' + val(r.metrics, 'rated') + ')'
-                        : 'Chưa có đánh giá'}
-                    </span>
-                    <strong>
-                      {r.reviews[0]
-                        ? reviewMark(r.reviews[0]) +
-                          (r.reviews[0].acknowledged_at ? ' · Đã đọc' : ' · Chưa đọc')
-                        : r.can_review
-                          ? 'Viết đánh giá'
-                          : 'Xem chi tiết'}{' '}
-                      →
-                    </strong>
-                  </button>
-                ))}
-            </section>
-          )}
-          <HistoryChart
-            metric={trendMetric}
-            choose={chooseMetric}
+          <SalesChart metric={metricKey} choose={choose}
             month={month}
             setMonth={setMonth}
             items={data.trend.filter((row) => !current || row.staff === current.staff)}
@@ -802,6 +651,40 @@ export function CareReport({ initialMonth }: { initialMonth: string }) {
               </p>
             </details>
           </section>
+        </>
+      )}
+      {data && reviewMode && (
+        <>
+          {data.manager && !current && (
+            <section className={css.box}>
+              <div className={css.bar}>
+                <h3>{remaining ? remaining + ' nhân viên cần đánh giá' : eligible.length ? 'Đã đánh giá cả nhóm' : 'Không có nhân viên cần đánh giá'}</h3>
+                <span>{eligible.length - remaining}/{eligible.length} đã gửi · {eligible.filter(p => p.reviews[0]?.acknowledged_at).length} đã đọc</span>
+              </div>
+              <div className={css.columns} aria-hidden="true">
+                <span>Nhân viên</span><span>Kết quả chốt đơn</span><span>Khách đánh giá</span><span>Quản lý</span>
+              </div>
+              {roster.map(r => (
+                <button className={css.staff} key={r.staff} onClick={() => select(String(r.staff))}>
+                  <b>{r.name}</b>
+                  <span>{val(r.metrics,'won')} đơn · {amount(val(r.metrics,'approved_value'))}</span>
+                  <span>{val(r.metrics,'rated') ? average(r.metrics) + ' · ' + val(r.metrics,'rated') + ' lượt' : 'Chưa có phản hồi'}</span>
+                  <strong>{r.reviews[0] ? reviewMark(r.reviews[0]) + (r.reviews[0].acknowledged_at ? ' · Đã đọc' : ' · Chưa đọc') : 'Viết đánh giá'} →</strong>
+                </button>
+              ))}
+            </section>
+          )}
+          {current && <>
+            <div className={css.bar}>
+              <h3>{current.name} · {month.slice(5)}/{month.slice(0,4)}</h3>
+              {data.manager && <button onClick={() => select('')}>Cả nhóm</button>}
+            </div>
+            {current.previous_goal && <p className={css.goal}><b>Mục tiêu tháng trước</b> {current.previous_goal}</p>}
+            <div className={css.tiles}>{(['rated','completed','won','serviced'] as Key[]).map(tile)}</div>
+            <div className={css.strip}>{(['low','lost','returned','resolved'] as Key[]).map(tile)}</div>
+            <Appraisal key={month + '-' + current.staff} person={current} month={month}
+              manager={data.manager} reload={() => reload(x => x + 1)}/>
+          </>}
         </>
       )}
       {metric && <Drilldown metric={metric} person={current} month={month} close={() => open(undefined)} />}

@@ -35,6 +35,7 @@ function WorkCenterContent(){
   const filtered=!!(source||search||state||owner||deletedScope!=='all');
   const manager=auth.roles.includes('super_admin');
   const reports=hasCare&&(manager||auth.roles.includes('sales_admin'));
+  const reviewing=params.get('tab')==='reviews';
   const reportOpen=reports&&params.has('performance');
   const showCare=hasCare&&params.has('care');
   const load=useCallback(async()=>{
@@ -48,18 +49,22 @@ function WorkCenterContent(){
   async function claim(item:WorkItem){setBusy(item.work_item_id);setError('');try{await apiClient.post(`${operationsRoot}/work/${item.source_module}/${item.source_record_id}/claim`,{expected_version:Number(item.version)});await load();window.dispatchEvent(new Event('operations-inbox-refresh'));}catch(error){setError(error instanceof ApiClientError?error.serverMessage:'Chưa nhận được công việc. Hãy nạp lại danh sách.');}finally{setBusy('');}}
   return <section className="mx-auto max-w-7xl space-y-3 sm:space-y-5 sm:px-6 sm:py-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold">Công việc</h1></div><Link href="/notifications" className="text-sm text-primary underline">Thông báo</Link></div>
-    {hasCare && <nav aria-label="Loại công việc" className="flex items-stretch justify-between gap-1 border-b border-border text-sm font-semibold sm:justify-start sm:gap-5">
+    {hasCare && <nav aria-label="Loại công việc" className="flex flex-wrap items-stretch justify-between gap-1 border-b border-border text-sm font-semibold sm:justify-start sm:gap-5">
       {[
         ['/work','Danh sách công việc','Danh sách'],
         ['/work?care=active','Chăm sóc và hoa hồng','Chăm sóc'],
-        ...(reports ? [['/work?performance=month',manager?'Báo cáo và đánh giá':'Kết quả của tôi',manager?'Báo cáo':'Kết quả']] : [])
+        ...(reports ? [
+          ['/work?performance=month',manager?'Báo cáo kinh doanh':'Kết quả của tôi',manager?'Báo cáo':'Kết quả'],
+          ['/work?performance=month&tab=reviews',manager?'Đánh giá nhân viên':'Đánh giá của tôi','Đánh giá']
+        ] : [])
       ].map(([href,label,short],i)=>
-        <Link key={href} href={href} aria-current={i===(reportOpen?2:showCare?1:0)?'page':undefined}
+        <Link key={href} href={href} aria-current={i===(reportOpen?(reviewing?3:2):showCare?1:0)?'page':undefined}
           className="flex min-h-11 items-center border-b-2 border-transparent px-1 text-muted-foreground aria-[current=page]:border-primary aria-[current=page]:text-primary">
           <span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span>
         </Link>)}
     </nav>}
-    {reportOpen ? <CareReport initialMonth={params.get('performance')??''}/> : showCare ? <FollowupQueue key={key+params.get('care')+params.get('staff')} initialStaff={manager && /^\d{1,9}$/.test(params.get('staff')??'') ? params.get('staff')! : ''} initial={params.get('care')??'active'}/> : <>
+    {reportOpen ? <CareReport key={params.toString()} initialMonth={params.get('performance')??''}
+      reviewMode={reviewing} initialStaff={manager ? params.get('staff')??'' : ''} /> : showCare ? <FollowupQueue key={key+params.get('care')+params.get('staff')} initialStaff={manager && /^\d{1,9}$/.test(params.get('staff')??'') ? params.get('staff')! : ''} initial={params.get('care')??'active'}/> : <>
     <select aria-label="Góc nhìn công việc" className="min-h-11 w-full rounded-lg border border-border bg-panel px-3 font-medium sm:hidden"
       value={view} onChange={event=>selectView(event.target.value)}>
       {views.map(([value,label])=><option key={value} value={value}>{label}</option>)}
