@@ -1,0 +1,58 @@
+.picker { min-width: 0; }
+.picker > label { display: block; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+.searchField { display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid #b8cada; border-radius: 8px; background: var(--panel); }
+.searchField input { min-width: 0; width: 100%; min-height: 46px; background: transparent; outline: none; font-size: 14px; }
+.searchField:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.searchField > div { color: var(--muted-foreground); flex: none; }
+.pickerHint { margin: 7px 0; font-size: 12px; color: var(--muted-foreground); line-height: 1.6; }
+.productResults { max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; margin-top: 10px; }
+.productResults button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 12px; text-align: left; min-height: 64px; }
+.productResults button + button { border-top: 1px solid var(--border); }
+.productResults button:hover { background: #edf4fa; }
+.productResults button > span { min-width: 0; flex: 1; }
+.productResults strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.productResults small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted-foreground); }
+.productResults > p { padding: 14px; font-size: 13px; line-height: 1.7; color: var(--muted-foreground); }
+.pickerError { margin-top: 10px; font-size: 13px; color: var(--danger); line-height: 1.7; }
+.pickerError button { display: block; min-height: 44px; color: var(--primary); text-decoration: underline; }
+.recent { display: grid; gap: 4px; margin-top: 16px; }
+.recent > span { color: var(--muted-foreground); font-size: 12px; }
+.recent button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 6px 0; text-align: left; color: var(--primary); font-size: 13px; }
+.bulk { min-width: 0; }
+.bulkHeading > span { color: var(--primary); font-size: 12px; font-weight: 600; }
+.bulkHeading h2 { margin-top: 5px; font-size: 20px; font-weight: 600; line-height: 1.5; letter-spacing: -.025em; }
+.bulkHeading p { max-width: 65ch; margin-top: 7px; color: var(--muted-foreground); font-size: 13px; line-height: 1.7; }
+.selectedTitle { margin-top: 20px; font-size: 13px; font-weight: 600; }
+.selectedGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; max-height: 200px; overflow-y: auto; margin: 10px 0 20px; padding: 2px; }
+.selectedGrid li { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; }
+.selectedPreview { display: block; width: 100%; padding: 8px; text-align: left; }
+.selectedPreview > span { width: 100%; }
+.selectedPreview strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 6px; font-size: 12px; font-weight: 500; }
+.selectedGrid small { display: block; padding: 4px 8px; font-size: 12px; color: var(--primary); }
+.removeFile { width: 100%; min-height: 36px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; }
+.removeFile:hover, .selectedPreview:hover { background: var(--muted); }
+.bulkDestination { padding: 20px; margin-top: 20px; background: #f6f9fc; border: 1px solid var(--border); border-radius: 10px; }
+.chosenProduct > span { font-size: 12px; color: var(--muted-foreground); }
+.chosenProduct > strong { display: block; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
+.chosenProduct > button, .textButton { min-height: 44px; color: var(--primary); font-size: 13px; font-weight: 500; }
+.chosenProduct > div { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 5px; }
+.documentType { display: grid; gap: 8px; margin-top: 16px; font-size: 13px; }
+.documentType select { min-height: 44px; padding: 0 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+.warning { padding: 10px 12px; margin-top: 12px; background: #fff6e8; color: #7d511e; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.bulkActions { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 20px; padding: 16px 88px 0 0; border-top: 1px solid var(--border); }
+.bulkActions strong { font-size: 14px; font-weight: 600; }
+.bulkActions p { margin-top: 5px; max-width: 55ch; font-size: 12px; color: var(--muted-foreground); line-height: 1.7; }
+.primary, .secondary { min-height: 44px; padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.primary { background: var(--primary); color: var(--primary-foreground); }
+.secondary { border: 1px solid var(--border); color: var(--primary); }
+.bulk button:disabled, .picker button:disabled { opacity: .5; cursor: not-allowed; }
+.bulk :is(button,input,select):focus-visible, .picker button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.itemEditor { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:24px; }
+.itemPreview { min-width:0; display:grid; gap:12px; }
+.itemDestination { min-width:0; display:grid; gap:16px; }
+.assignmentHeading > span { font-size:12px; color:var(--muted-foreground); }.assignmentHeading h3 { font-size:18px; font-weight:600; margin-top:4px; line-height:1.5; }
+.singleActions { display:flex; flex-wrap:wrap; gap:8px; border-top:1px solid var(--border); padding:16px 76px 0 0; }
+.analysisDetails { padding-top:12px; border-top:1px solid var(--border); font-size:12px; color:var(--muted-foreground); }.analysisDetails summary { cursor:pointer; min-height:40px; padding:8px 0; font-weight:500; }.analysisDetails p { margin-top:8px; line-height:1.7; }.analysisDetails button { min-height:44px; color:var(--primary); font-weight:500; }
+@container (min-width: 700px) { .itemEditor { grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); } }
+@media (min-width: 701px) { .selectedGrid { margin-right: 76px; } }
+@media (max-width: 700px) { .bulkHeading h2 { font-size: 18px; }.bulkDestination { padding: 14px; }.selectedGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.bulkActions { padding-right: 76px; }.bulkActions > button { width: 100%; } }

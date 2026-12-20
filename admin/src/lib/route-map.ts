@@ -220,7 +220,7 @@ export const sidebarGroups: SidebarGroup[] = [
         icon: UploadCloud
       },
       {
-        label: 'Gán ảnh & tài liệu hàng loạt',
+        label: 'Gán ảnh & tài liệu',
         href: '/media',
         permission: PERMISSIONS.productGroupRead,
         icon: Sparkles

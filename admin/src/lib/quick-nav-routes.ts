@@ -177,10 +177,10 @@ export const quickNavRoutes: QuickNavRoute[] = [
     permission: PERMISSIONS.importRead
   },
   {
-    label: 'Gán ảnh & tài liệu hàng loạt',
+    label: 'Gán ảnh & tài liệu',
     href: '/media',
     group: 'Nhập dữ liệu',
-    keywords: ['anh san pham', 'pdf', 'ghep anh', 'media', 'tro ly'],
+    keywords: ['anh san pham', 'pdf', 'ghep anh', 'media', 'tro ly', 'hang loat'],
     permission: PERMISSIONS.productGroupRead
   },
   {

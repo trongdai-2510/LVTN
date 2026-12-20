@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import { MediaFilePreview } from './MediaFilePreview';
 import { MediaTargetModel } from './MediaTargetModel';
-import { apiClient } from '@/lib/api-client';
-import { endpoints } from '@/lib/api-endpoints';
+import { MediaProductPicker } from './MediaProductPicker';
 import type { MediaAttachment, MediaCandidate, MediaItem, ProductChoice } from './mediaAssistantTypes';
+import styles from './mediaSelection.module.css';
 
 const documentTypes = [
   ['datasheet', 'Datasheet'], ['manual', 'Hướng dẫn'], ['catalogue', 'Catalogue'],
@@ -42,7 +42,7 @@ function documentTypeHint(path: string): string {
   return hints.length === 1 ? hints[0][0] as string : 'other';
 }
 
-export function MediaItemCard({ item, embedded = false, readOnly=false, draft, onDraftChange, canConfirm, canPublish, canAnalyzeLocally, busy, onConfirm, onAnalyzeLocally }: {
+export function MediaItemCard({ item, embedded = false, readOnly=false, draft, onDraftChange, canConfirm, canPublish, canAnalyzeLocally, busy, onConfirm, onAnalyzeLocally, recentProducts = [], onProductChosen }: {
   item: MediaItem;
   embedded?: boolean;
   readOnly?:boolean;
@@ -54,17 +54,14 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
   busy: boolean;
   onConfirm: (itemId: string, decision: { mode: 'skip' | 'attach'; attachments?: MediaAttachment[] }) => Promise<void>;
   onAnalyzeLocally: (itemId: string) => Promise<void>;
+  recentProducts?: ProductChoice[];
+  onProductChosen?: (product: ProductChoice) => void;
 }) {
   const isImage = item.mime_type.startsWith('image/');
   const [attachments, setAttachments] = useState<MediaAttachment[]>(() => draft?.attachments ?? item.decision?.attachments ?? []);
-  const [query, setQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
-  const [results, setResults] = useState<ProductChoice[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
   const [addingTarget, setAddingTarget] = useState(false);
   const [targetNames, setTargetNames] = useState<Record<string, string>>(draft?.targetNames??{});
-  const searchVersion = useRef(0);
   const manuallyChosen = useRef(Boolean(draft));
   const locked = item.status === 'applied'||readOnly;
   const hasProductReview=Boolean(item.applied_result?.some(result=>result.revision_id));
@@ -104,34 +101,8 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
     setAddingTarget(false); setShowSearch(false);
   }
 
-  async function searchProducts() {
-    const term = query.trim();
-    if (term.length < 2) return;
-    const version = ++searchVersion.current;
-    setSearching(true);
-    setSearchError('');
-    try {
-      const params = new URLSearchParams({ q: term, page: '1', page_size: '10', deleted_scope: 'active' });
-      const response = await apiClient.get<{ items: ProductChoice[] }>(`${endpoints.songThanh.productGroups}?${params}`);
-      if (version === searchVersion.current) setResults(response.items ?? []);
-    } catch (error) {
-      if (version === searchVersion.current) setSearchError(error instanceof Error ? error.message : 'Không tìm được sản phẩm.');
-    } finally {
-      if (version === searchVersion.current) setSearching(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!showSearch && attachments.length > 0) return;
-    setResults([]);setSearchError('');
-    if (query.trim().length < 2) { setResults([]); setSearching(false); return; }
-    setSearching(true);
-    const timer = window.setTimeout(() => void searchProducts(), 250);
-    return () => { clearTimeout(timer); searchVersion.current += 1; };
-  }, [query, showSearch, attachments.length]);
-
-  return <article className={embedded ? 'grid items-start gap-5' : 'rounded-xl border border-border bg-card p-4 space-y-4'} data-media-item={item.id}>
-    <div className="min-w-0 space-y-3">
+  return <article className={embedded ? styles.itemEditor : 'rounded-xl border border-border bg-card p-4 space-y-4'} data-media-item={item.id}>
+    <div className={styles.itemPreview}>
       <MediaFilePreview item={item} />
       <div className="min-w-0 flex-1">
         {!embedded&&<h3 className="break-words font-semibold text-text">{item.original_filename}</h3>}
@@ -140,7 +111,8 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
       </div>
     </div>
 
-    <div className="min-w-0 space-y-4">
+    <div className={styles.itemDestination}>
+    {!locked&&<header className={styles.assignmentHeading}><span>Sản phẩm nhận tệp</span><h3>{attachments.length?'Kiểm tra sản phẩm trước khi lưu':isImage?'Ảnh này thuộc sản phẩm nào?':'Tài liệu này thuộc sản phẩm nào?'}</h3></header>}
     {locked&&item.status==='skipped'&&<p role="status" className="rounded-lg bg-muted p-3 text-sm">Đã bỏ qua tệp này. Tệp chưa được gán vào sản phẩm.</p>}
     {locked&&item.status!=='skipped' && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-950" role="status">
       <strong className="block">{hasProductReview?'Kết quả xử lý media':'Đã gán file vào sản phẩm'}</strong>
@@ -174,32 +146,15 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
       {!embedded && <p className="mt-2 text-xs text-muted-foreground">Hãy so lại file và sản phẩm trước khi xác nhận.</p>}
     </div>}
 
-    {!locked && item.local_analysis && <details className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-sm space-y-1">
-      <summary className="cursor-pointer font-semibold">AI đọc mã: {item.local_analysis.observed_codes.length ? item.local_analysis.observed_codes.join(', ') : 'chưa thấy mã rõ ràng'}</summary>
-      <p>{item.local_analysis.description || 'Chưa mô tả được nội dung.'}</p>
-      {item.local_analysis.uncertainty && <p className="text-amber-700">Cần kiểm tra: {item.local_analysis.uncertainty}</p>}
-    </details>}
-
-    {!locked && (showSearch || attachments.length === 0) && <div className="space-y-2">
-      <label htmlFor={`search-${item.id}`} className="text-sm font-semibold">{attachments.length?'Tìm sản phẩm khác':'Chọn sản phẩm nhận tệp'}</label>
-      <div className="flex gap-2">
-        <input autoFocus={showSearch} id={`search-${item.id}`} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void searchProducts(); }} className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm" placeholder="Gõ tên hoặc mã sản phẩm…" />
-        <button type="button" onClick={() => void searchProducts()} disabled={searching || busy || query.trim().length < 2} className="min-h-11 rounded-lg border border-border px-3 text-sm disabled:opacity-50">Tìm</button>
-      </div>
-      {searching && <p role="status" className="text-xs text-muted-foreground">Đang tìm sản phẩm…</p>}
-      {searchError && <p role="alert" className="text-sm text-danger">{searchError}</p>}
-      <div className="divide-y divide-border">{results.map(product => <button key={product.id} type="button" disabled={busy||searching} onClick={() => addTarget(product.id, null, product.name)} className="block min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-muted disabled:opacity-50">Chọn {product.name}</button>)}</div>
-      {!searching && query.trim().length >= 2 && !results.length && !searchError && <p className="text-xs text-muted-foreground">Chưa tìm thấy sản phẩm phù hợp.</p>}
-    </div>}
+    {!locked && (showSearch || attachments.length === 0) && <><MediaProductPicker label={attachments.length?'Tìm sản phẩm khác':'Chọn sản phẩm nhận tệp'} autoFocus={showSearch} busy={busy||!canConfirm} recent={recentProducts} onChoose={product=>{addTarget(product.id,null,product.name);onProductChosen?.(product);}}/>{showSearch&&attachments.length>0&&<button type="button" disabled={busy} className={styles.textButton} onClick={()=>{setShowSearch(false);setAddingTarget(false);}}>Giữ sản phẩm đã chọn</button>}</>}
 
     {!locked && attachments.length > 0 && <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Sản phẩm nhận tệp</h4><button type="button" disabled={busy} onClick={() => { setAddingTarget(false); setShowSearch(true); }} className="min-h-11 text-sm font-semibold text-primary disabled:opacity-50">Đổi sản phẩm</button></div>
+      <div className="flex flex-wrap items-center gap-2 pr-20"><h4 className="text-sm font-semibold">Đích đã chọn</h4><button type="button" disabled={busy} onClick={() => { setAddingTarget(false); setShowSearch(true); }} className="min-h-11 text-sm font-semibold text-primary disabled:opacity-50">Đổi sản phẩm</button></div>
       {attachments.map((entry, index) => {
         const candidate = item.candidates.find((candidate) => candidate.groupId === entry.product_group_id && candidate.variantId === entry.product_variant_id);
-        const result = results.find((product) => product.id === entry.product_group_id);
         return <div key={`${entry.product_group_id}-${entry.product_variant_id ?? ''}`} className="space-y-2 border-b border-border pb-3 text-sm [overflow-wrap:anywhere]">
-          <div className="min-w-0"><strong className="block font-medium">{candidate ? labelFor(candidate) : targetNames[`${entry.product_group_id}:${entry.product_variant_id??''}`] ?? result?.name ?? targetNames[entry.product_group_id] ?? item.target_labels?.[`${entry.product_group_id}:${entry.product_variant_id ?? ''}`] ?? 'Sản phẩm đã chọn'}</strong>{candidate && <span className="mt-1 block text-xs text-muted-foreground">{evidenceFor(candidate)}</span>}</div>
-          <MediaTargetModel groupId={entry.product_group_id} variantId={entry.product_variant_id} busy={busy} onChange={(id,label)=>{manuallyChosen.current=true;setAttachments(current=>current.map((value,at)=>at===index?{...value,product_variant_id:id}:value));setTargetNames(current=>({...current,[`${entry.product_group_id}:${id??''}`]:`${candidate?.groupName??result?.name??current[entry.product_group_id]??'Sản phẩm đã chọn'}${label?` · ${label}`:''}`}));}}/>
+          <div className="min-w-0"><strong className="block font-medium">{candidate ? labelFor(candidate) : targetNames[`${entry.product_group_id}:${entry.product_variant_id??''}`] ?? targetNames[entry.product_group_id] ?? item.target_labels?.[`${entry.product_group_id}:${entry.product_variant_id ?? ''}`] ?? 'Sản phẩm đã chọn'}</strong>{candidate && <span className="mt-1 block text-xs text-muted-foreground">{evidenceFor(candidate)}</span>}</div>
+          <MediaTargetModel groupId={entry.product_group_id} variantId={entry.product_variant_id} busy={busy} onChange={(id,label)=>{manuallyChosen.current=true;setAttachments(current=>current.map((value,at)=>at===index?{...value,product_variant_id:id}:value));setTargetNames(current=>({...current,[`${entry.product_group_id}:${id??''}`]:`${candidate?.groupName??current[entry.product_group_id]??'Sản phẩm đã chọn'}${label?` · ${label}`:''}`}));}}/>
           <div>
           {isImage ? <details><summary className="min-h-11 cursor-pointer py-3 text-xs text-muted-foreground">Tùy chọn ảnh</summary><label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={locked || busy} checked={entry.set_thumbnail === true}
             onChange={(event) => setAttachments((current) => current.map((value, at) => at === index ? { ...value, set_thumbnail: event.target.checked } : value))} /> Ảnh đại diện nếu còn trống</label>
@@ -212,15 +167,15 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
     </div>}
 
     {!locked && attachments.length > 0 && <details><summary className="min-h-11 cursor-pointer py-3 text-xs text-muted-foreground">Tệp dùng cho nhiều sản phẩm</summary><button type="button" disabled={busy} onClick={() => { setAddingTarget(true); setShowSearch(true); }} className="min-h-11 text-sm text-primary disabled:opacity-50">Gán thêm sản phẩm khác</button></details>}
-    {!locked&&<p className="text-sm text-muted-foreground">{isImage?canPublish?'Lưu ảnh vào sản phẩm. Nếu sản phẩm đang hiển thị, ảnh trên website sẽ được cập nhật.':'Lưu ảnh vào sản phẩm; thay đổi của sản phẩm đang hiển thị sẽ chờ duyệt.':'Lưu tài liệu vào sản phẩm ở chế độ riêng tư.'}</p>}
-    {!locked && <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-      {canAnalyzeLocally && <button type="button" disabled={busy} onClick={() => void onAnalyzeLocally(item.id)}
-        className="min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-medium text-primary disabled:opacity-50">AI đọc tệp này</button>}
+    {!locked&&<p className="text-sm text-muted-foreground">{!attachments.length?'Chọn sản phẩm ở trên để bật nút lưu.':isImage?canPublish?'Lưu ảnh vào sản phẩm. Nếu sản phẩm đang hiển thị, ảnh trên website sẽ được cập nhật.':'Lưu ảnh vào sản phẩm; thay đổi của sản phẩm đang hiển thị sẽ chờ duyệt.':'Lưu tài liệu vào sản phẩm ở chế độ riêng tư.'}</p>}
+    {!locked && <div className={styles.singleActions}>
       {canConfirm && <button type="button" disabled={busy || attachments.length === 0} onClick={() => void onConfirm(item.id, { mode: 'attach', attachments })}
         className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{isImage?'Lưu ảnh vào sản phẩm':'Lưu tài liệu vào sản phẩm'}</button>}
       <button type="button" disabled={busy} onClick={() => void onConfirm(item.id, { mode: 'skip' })}
         className="min-h-11 rounded-lg border border-border px-4 py-2 text-sm disabled:opacity-50">Bỏ qua tệp</button>
     </div>}
+    {!locked&&canConfirm&&<p className={styles.pickerHint}>Lưu thành công sẽ tự chuyển sang tệp cần xử lý tiếp theo.</p>}
+    {!locked&&(item.local_analysis||canAnalyzeLocally)&&<details className={styles.analysisDetails}><summary>{item.local_analysis?`AI đọc mã: ${item.local_analysis.observed_codes.length?item.local_analysis.observed_codes.join(', '):'chưa thấy mã rõ ràng'}`:'Cần hỗ trợ nhận diện tệp?'}</summary>{item.local_analysis&&<><p>{item.local_analysis.description||'Chưa mô tả được nội dung.'}</p>{item.local_analysis.uncertainty&&<p>Cần kiểm tra: {item.local_analysis.uncertainty}</p>}</>}{canAnalyzeLocally&&<button type="button" disabled={busy} onClick={()=>void onAnalyzeLocally(item.id)}>AI đọc tệp này</button>}</details>}
     {!locked && !isImage && <p className="text-xs text-muted-foreground">PDF được lưu riêng tư, cần duyệt để hiển thị trên website.</p>}
     {!locked && isImage && !canPublish && <p className="text-xs text-muted-foreground">Ảnh của sản phẩm đang công bố sẽ gửi chờ duyệt.</p>}
     </div>

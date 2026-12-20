@@ -158,6 +158,8 @@ Mặt phẳng và viền nhẹ là mặc định. Bóng đổ chỉ giúp phân 
 - Báo cáo chi tiết mở từng loại riêng: Website, Liên hệ & báo giá, Công việc, Sản phẩm. Số chính và kỳ/phạm vi được đọc trước bộ lọc phụ. Giữ lựa chọn khi chuyển báo cáo; mở lại sẽ lấy số mới.
 - Số chưa đo hoặc chưa được cấp quyền không được hiển thị thành số 0. Báo giá tổng được đếm riêng, không cộng các hàng sản phẩm. Các liên kết số liệu phải mở đúng bộ lọc và thể hiện rõ số liệu theo kỳ hay trạng thái hiện tại.
 
+- Trong màn kiểm tra ảnh và tài liệu, có thể đánh dấu nhiều tệp để gán chung sản phẩm/model; chọn tất cả chỉ áp dụng cho danh sách đang lọc. Mở riêng một tệp rồi quay lại phải giữ lựa chọn chung. Tìm sản phẩm tự hiện kết quả và cho dùng lại sản phẩm vừa chọn. Chuyển tệp sau khi lưu phải theo bộ lọc hiện tại; chỉ lưu các tệp đã chọn và kiểm tra lại nguồn trước khi gán.
+
 ## Chọn và so sánh thiết bị ngoài website
 
 - Hỗ trợ lựa chọn đi theo ba bước: loại thiết bị, nhu cầu, model để lựa chọn. Danh mục tìm được bằng tên không dấu và có đường vào các nhóm con. Người dùng chủ động tìm kết quả; quay lại sửa vẫn giữ câu trả lời.

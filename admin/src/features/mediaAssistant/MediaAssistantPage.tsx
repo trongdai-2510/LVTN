@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ErrorMessagePanel } from '@/components/ui/ErrorMessagePanel';
@@ -15,6 +15,9 @@ import { canPublishProductRevisions, publishProductRevision } from '@/features/p
 import { uploadMediaFiles } from './uploadMediaFiles';
 import { taskIsCurrent, type MediaTask } from './mediaTask';
 import { MediaBatchPlan } from './MediaBatchPlan';
+import { MediaBatchHistory } from './MediaBatchHistory';
+import { Check, FileImage, Info, Upload } from '@/components/icons';
+import intakeStyles from './mediaIntake.module.css';
 import { MediaReviewWorkspace } from './MediaReviewWorkspace';
 import { MediaAnalysisQueue, MEDIA_AI_JOB_CREATED_EVENT, type MediaAnalysisJob } from './MediaAnalysisQueue';
 import { mediaBatchLabel } from './mediaBatchLabel';
@@ -25,11 +28,12 @@ const batchEndpoint = endpoints.songThanh.mediaBatches;
 
 export function MediaAssistantPage() {
   const showToast = useAdminToast();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [auth, setAuth] = useState<AuthState>(() => authStore.getState());
   const [batches, setBatches] = useState<MediaBatch[]>([]);
   const [batchListError,setBatchListError]=useState<unknown>(null);
-  const [batchListLoading,setBatchListLoading]=useState(false);
+  const [batchListLoading,setBatchListLoading]=useState(true);
   const [restoringBatch,setRestoringBatch]=useState(false);
   const [detail, setDetail] = useState<MediaBatchDetail | null>(null);
   const [selectedItemId, setSelectedItemId] = useState('');
@@ -44,6 +48,7 @@ export function MediaAssistantPage() {
   const uploadLock = useRef(false);
   const batchRead = useRef(0);
   const activeBatchId=useRef('');
+  const batchHeading = useRef<HTMLHeadingElement>(null);
   const linkedBatchId=searchParams.get('batch_id');
   const previousLinkedBatch=useRef(linkedBatchId);
   const [existingQuery, setExistingQuery] = useState('');
@@ -82,7 +87,8 @@ export function MediaAssistantPage() {
   }, [searchParams]);
 
   useEffect(()=>{
-    if(!linkedBatchId||linkedBatchId===previousLinkedBatch.current||busy)return;
+    if(!linkedBatchId){previousLinkedBatch.current=null;return;}
+    if(linkedBatchId===previousLinkedBatch.current||busy)return;
     previousLinkedBatch.current=linkedBatchId;
     setDetail(null);setJobs([]);activeBatchId.current='';
     setRestoringBatch(true);setError(null);
@@ -143,7 +149,8 @@ export function MediaAssistantPage() {
         window.sessionStorage.setItem(MEDIA_BATCH_SELECTION_KEY, id);
         window.dispatchEvent(new CustomEvent(MEDIA_BATCH_SELECTED_EVENT, { detail: id }));
       }
-    } catch (cause) { if (read === batchRead.current) setError(cause); }
+      return true;
+    } catch (cause) { if (read === batchRead.current) setError(cause); return false; }
   }
 
   async function uploadFiles(files: File[]) {
@@ -168,6 +175,7 @@ export function MediaAssistantPage() {
       setNotice(`Đã tải ${result.added} tệp${result.matched ? ` · ${result.matched} tệp có gợi ý` : ''}.`);
       if (result.failures.length) setError(new Error(result.failures.join('; ')));
       await loadBatches();
+      requestAnimationFrame(() => batchHeading.current?.focus());
     } catch (cause) { setError(cause); }
     finally { uploadLock.current = false; setBusy(false); setProgress(''); }
   }
@@ -179,6 +187,7 @@ export function MediaAssistantPage() {
     setImportBatchId('');
     window.sessionStorage.removeItem(MEDIA_BATCH_SELECTION_KEY);
     window.dispatchEvent(new CustomEvent(MEDIA_BATCH_SELECTED_EVENT, { detail: '' }));
+    if (searchParams.size) router.replace('/media', { scroll: false });
   }
 
   async function searchExisting() {
@@ -284,7 +293,7 @@ export function MediaAssistantPage() {
     return { detail: fresh, success: !messages.length && saved.length === itemIds.length, messages };
   }
 
-  async function confirmItem(itemId: string, decision: { mode: 'skip' | 'attach'; attachments?: MediaAttachment[] }) {
+  async function confirmItem(itemId: string, decision: { mode: 'skip' | 'attach'; attachments?: MediaAttachment[] }, scope?: string[]) {
     if (!detail || busy) return;
     const batchId = detail.batch.id;
     batchRead.current += 1;
@@ -294,8 +303,8 @@ export function MediaAssistantPage() {
       setDetail(confirmed);
       if (decision.mode === 'attach') {
         const result = await applyItems(batchId, [itemId]);
-        if (result.success) selectNext(result.detail, itemId);
-      } else { setNotice('Đã bỏ qua tệp.'); selectNext(confirmed, itemId); }
+        if (result.success) selectNext(result.detail, itemId, scope);
+      } else { setNotice('Đã bỏ qua tệp.'); selectNext(confirmed, itemId, scope); }
     } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
@@ -309,9 +318,10 @@ export function MediaAssistantPage() {
     finally { setBusy(false); }
   }
 
-  function selectNext(current: MediaBatchDetail, after: string) {
-    const start = current.items.findIndex(item => item.id === after) + 1;
-    const ordered = [...current.items.slice(start), ...current.items.slice(0, start)];
+  function selectNext(current: MediaBatchDetail, after: string, scope?: string[]) {
+    const items = scope ? scope.flatMap(id => current.items.find(item => item.id === id) ?? []) : current.items;
+    const start = items.findIndex(item => item.id === after) + 1;
+    const ordered = [...items.slice(start), ...items.slice(0, start)];
     const next = ordered.find(item => !['applied', 'skipped'].includes(item.status));
     if (next) setSelectedItemId(next.id);
   }
@@ -335,11 +345,16 @@ export function MediaAssistantPage() {
         const result = await applyItems(batchId, [task.itemId], false);
         current = result.detail;
         const outcome = current.items.find(item => item.id === task.itemId)?.applied_result ?? [];
-        setReviewResults(previous => ({ ...previous, [task.itemId]: result.success ? outcome.some(entry => entry.review_status === 'published') ? 'Đã gán và công bố' : outcome.some(entry => entry.review_status === 'pending_review') ? 'Đã gửi duyệt' : 'Đã gán ảnh' : result.messages.join('; ') || 'Cần kiểm tra lại ảnh' }));
+        const savedLabel = task.attachment.kind === 'document' ? 'Đã lưu tài liệu riêng tư' : 'Đã gán ảnh';
+        const message = result.success
+          ? outcome.some(entry => entry.review_status === 'published') ? 'Đã gán và công bố'
+            : outcome.some(entry => entry.review_status === 'pending_review') ? 'Đã gửi duyệt' : savedLabel
+          : result.messages.join('; ') || 'Cần kiểm tra lại tệp';
+        setReviewResults(previous => ({ ...previous, [task.itemId]: message }));
         if (!result.success) { setSelectedItemId(task.itemId); break; }
       }
       await loadBatches();
-    } catch (cause) { setReviewError(cause instanceof ApiClientError ? cause.serverMessage : cause instanceof Error ? cause.message : 'Chưa hoàn tất gán ảnh.'); }
+    } catch (cause) { setReviewError(cause instanceof ApiClientError ? cause.serverMessage : cause instanceof Error ? cause.message : 'Chưa hoàn tất gán tệp.'); }
     finally { setReviewProgress(''); setBusy(false); window.dispatchEvent(new CustomEvent(MEDIA_BATCH_UPDATED_EVENT,{detail:batchId})); }
   }
 
@@ -358,32 +373,41 @@ export function MediaAssistantPage() {
   const hasFiles = counts.total > 0;
   const canAdd = canUpload && !busy && !restoringBatch && (!detail || ['open', 'partially_applied'].includes(detail.batch.status));
   const visibleBatches = batches.filter(batch => (batch.item_count ?? 0) > 0);
+  const processedCount = counts.applied + counts.awaitingReview + counts.skipped;
+  const allProcessed = hasFiles && processedCount === counts.total;
   const confirmedIds = detail?.items.filter(item => item.status === 'confirmed' && (item.mime_type.startsWith('image/') ? canAttachImage : canAttachDocument)).map(item => item.id) ?? [];
-  return <section aria-labelledby="media-assistant-title" className="mx-auto max-w-7xl space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <h1 id="media-assistant-title" className="text-xl font-semibold text-text sm:text-2xl">Ảnh &amp; tài liệu</h1>
+  return <section aria-labelledby="media-assistant-title" className={`mx-auto max-w-7xl space-y-5 ${intakeStyles.page}`}>
+    <header className={intakeStyles.heading}>
+      <div><h1 id="media-assistant-title">Ảnh &amp; tài liệu</h1>{!hasFiles&&<p>Tải ảnh, PDF lên và chọn sản phẩm nhận tệp. Bạn có thể dừng và mở lại lượt đang làm.</p>}</div>
       <div className="flex flex-wrap gap-2">
         {detail && <button type="button" disabled={busy} onClick={startNewBatch} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-50">Lượt mới</button>}
       </div>
     </header>
+    <ol className={intakeStyles.steps} data-compact={hasFiles} aria-label="Các bước gán ảnh và tài liệu">
+      <li aria-current={!hasFiles ? 'step' : undefined} data-complete={hasFiles}><span className={intakeStyles.stepNumber}>{hasFiles ? <Check size={16} aria-hidden="true" /> : '1'}</span><span><strong>Tải tệp lên</strong><small>Chọn ảnh hoặc tài liệu PDF</small></span></li>
+      <li aria-current={hasFiles && !allProcessed ? 'step' : undefined} data-complete={allProcessed}><span className={intakeStyles.stepNumber}>{allProcessed ? <Check size={16} aria-hidden="true" /> : '2'}</span><span><strong>Chọn sản phẩm</strong><small>Xem tệp và kiểm tra nơi gán</small></span></li>
+      <li aria-current={allProcessed ? 'step' : undefined}><span className={intakeStyles.stepNumber}>3</span><span><strong>Lưu và kiểm tra</strong><small>Xem kết quả gán và trạng thái duyệt</small></span></li>
+    </ol>
     {Boolean(error)&&!(detail&&hasFiles&&view==='files') && <ErrorMessagePanel error={error} compact revealOnMount={false} />}
     {Boolean(batchListError) && <div role="alert" aria-label="Không tải được danh sách lượt media" className="flex flex-wrap items-center gap-3 text-sm"><span>Chưa tải được lịch sử lượt.</span><button type="button" disabled={batchListLoading} className="min-h-11 font-semibold text-primary underline" onClick={() => void loadBatches()}>Tải lại danh sách lượt</button></div>}
     {restoringBatch && <p role="status" className="text-sm text-muted-foreground">Đang mở lượt đã lưu…</p>}
     {(importBatchId || detail?.batch.import_batch_id) && <p className="text-sm text-primary">Đi cùng <Link className="underline" href={'/import/' + (detail?.batch.import_batch_id || importBatchId)}>lô Excel đã mở</Link></p>}
 
     <details open={!hasFiles}><summary className={hasFiles?"min-h-11 cursor-pointer py-3 text-sm font-medium text-primary":"hidden"}>Thêm tệp vào đợt</summary>
-    <section aria-label="Tải ảnh và tài liệu" data-dragging={dragging}
+    <section aria-label="Tải ảnh và tài liệu" data-dragging={dragging} data-empty={!hasFiles} aria-busy={Boolean(progress)}
       onDragOver={event => { if (canAdd && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); } }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
       onDrop={event => { event.preventDefault(); setDragging(false); if (canAdd) void uploadFiles(Array.from(event.dataTransfer.files)); }}
-      className={'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed transition-colors motion-reduce:transition-none ' + (hasFiles ? 'p-3 ' : 'p-5 ') + (dragging ? 'border-primary bg-blue-50' : 'border-[#c6d6e2] bg-panel')}>
-      <div className={hasFiles ? 'hidden sm:block' : ''}><h2 className="font-semibold text-text">{hasFiles ? 'Thêm ảnh hoặc PDF' : 'Kéo ảnh hoặc PDF vào đây'}</h2>{!hasFiles && <p className="mt-1 text-xs text-muted-foreground">Tối đa 500 tệp · 25 MB/tệp</p>}</div>
-      <div className="flex flex-wrap gap-2">
+      className={intakeStyles.upload}>
+      {!hasFiles && <span className={intakeStyles.uploadIcon}><Upload size={26} aria-hidden="true" /></span>}
+      <div><h2>{dragging ? 'Thả tệp để tải lên' : hasFiles ? 'Thêm ảnh hoặc PDF' : 'Kéo ảnh hoặc PDF vào đây'}</h2>{!hasFiles && <p className={intakeStyles.uploadDescription}>Hoặc chọn tệp từ máy tính. Sau khi tải lên, bạn sẽ xem từng tệp và chọn sản phẩm cần gán.</p>}</div>
+      <div className={intakeStyles.uploadActions}>
         <input id="media-file-picker" aria-label="Chọn ảnh hoặc PDF" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.svg,.pdf" disabled={!canAdd} className="sr-only" onChange={event => { const files = Array.from(event.target.files ?? []); event.currentTarget.value = ''; void uploadFiles(files); }} />
-        <button type="button" disabled={!canAdd} onClick={() => document.getElementById('media-file-picker')?.click()} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{progress ? 'Đang tải…' : 'Chọn tệp'}</button>
+        <button type="button" disabled={!canAdd} onClick={() => document.getElementById('media-file-picker')?.click()} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Upload size={18} aria-hidden="true" />{progress ? 'Đang tải…' : 'Chọn tệp'}</button>
         <input id="media-folder-picker" aria-label="Chọn thư mục ảnh" type="file" multiple disabled={!canAdd} className="sr-only" ref={element => { if (element) element.setAttribute('webkitdirectory', ''); }} onChange={event => { const files = Array.from(event.target.files ?? []); event.currentTarget.value = ''; void uploadFiles(files); }} />
-        <button type="button" disabled={!canAdd} onClick={() => document.getElementById('media-folder-picker')?.click()} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-50">Cả thư mục</button>
+        <button type="button" disabled={!canAdd} onClick={() => document.getElementById('media-folder-picker')?.click()} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-50"><FileImage size={18} aria-hidden="true" />Chọn thư mục</button>
       </div>
+      {!hasFiles && <><p className={intakeStyles.formats}>JPG, PNG, WebP, SVG, PDF · Tối đa 25 MB/tệp · 500 tệp/lượt</p><div className={intakeStyles.tip}><Info size={16} aria-hidden="true" /><p><strong>Mẹo chọn tệp:</strong> Đặt mã model trong tên ảnh hoặc thư mục, ví dụ <strong>S18CC31RJ5E.png</strong>, để tìm sản phẩm dễ hơn.</p></div></>}
       {progress && <p role="status" className="w-full break-words text-sm text-primary">{progress}</p>}
       {!canUpload && <p className="w-full text-sm text-muted-foreground">Bạn không có quyền tải tệp.</p>}
       {detail?.batch.status === 'applied' && <p className="w-full text-sm text-muted-foreground">Lượt đã kết thúc. Chọn “Lượt mới” để thêm tệp.</p>}
@@ -391,8 +415,9 @@ export function MediaAssistantPage() {
 
     </details>
     {detail && hasFiles && <>
+      <div className={intakeStyles.progress}><div className={intakeStyles.progressCopy}><strong>{allProcessed ? counts.awaitingReview ? 'Đã xử lý hết tệp · còn bản sửa cần duyệt' : 'Đã xử lý hết tệp trong lượt' : `Còn ${counts.total - processedCount} tệp cần xử lý`}</strong><span>{counts.applied} đã gán{counts.awaitingReview ? ` · ${counts.awaitingReview} cần duyệt` : ''}{counts.skipped ? ` · ${counts.skipped} bỏ qua` : ''} / {counts.total} tệp</span></div><progress aria-label="Tiến độ xử lý tệp" value={processedCount} max={counts.total} /></div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0"><h2 className="break-words font-semibold text-text">{mediaBatchLabel(detail.batch)}</h2><p className="mt-1 text-xs text-muted-foreground">{counts.total} tệp · {counts.applied} đã gán{counts.awaitingReview ? ` · ${counts.awaitingReview} bản sửa cần xử lý` : ''}</p></div>
+        <div className="min-w-0"><h2 ref={batchHeading} tabIndex={-1} className="scroll-mt-24 break-words font-semibold text-text focus:outline-none">{mediaBatchLabel(detail.batch)}</h2><p className="mt-1 text-xs text-muted-foreground">{counts.total} tệp · {counts.applied} đã gán{counts.awaitingReview ? ` · ${counts.awaitingReview} bản sửa cần xử lý` : ''}</p></div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || !['open', 'partially_applied'].includes(detail.batch.status)} onClick={() => void analyze()} className="min-h-11 rounded-lg border border-border px-3 text-sm disabled:opacity-50">Tìm lại theo tên tệp</button>
           {canUseAi && unreadCount > 0 && <button type="button" disabled={busy || !localAi?.available} onClick={() => void analyzeManyLocally()} className="min-h-11 rounded-lg border border-border px-3 text-sm text-primary disabled:opacity-50">AI đọc {Math.min(unreadCount, 10)} tệp</button>}
@@ -401,7 +426,8 @@ export function MediaAssistantPage() {
       </div>
       <div role="group" aria-label="Cách kiểm tra tệp" className="flex flex-wrap gap-1 border-b border-border"><button type="button" disabled={busy} aria-pressed={view==='files'} onClick={()=>setView('files')} className={'min-h-11 border-b-2 px-4 text-sm font-medium '+(view==='files'?'border-primary text-primary':'border-transparent text-muted-foreground')}>Kiểm tra từng tệp</button><button type="button" disabled={busy} aria-pressed={view==='groups'} onClick={()=>setView('groups')} className={'min-h-11 border-b-2 px-4 text-sm font-medium '+(view==='groups'?'border-primary text-primary':'border-transparent text-muted-foreground')}>Gán theo nhóm</button></div>
       {canUseAi&&<MediaAnalysisQueue key={`jobs:${detail.batch.id}`} batchId={detail.batch.id} items={detail.items} onJobsChange={setJobs}/>}
-      {view==='files'?<MediaReviewWorkspace key={detail.batch.id} detail={detail} selectedId={selectedItemId} onSelect={id=>{setSelectedItemId(id);setError(null);}} busy={busy} jobs={jobs} error={error} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish} canAnalyze={canUseAi&&Boolean(localAi?.available)} onConfirm={confirmItem} onAnalyze={analyzeLocally}/>:<MediaBatchPlan key={`plan:${detail.batch.id}`} detail={detail} jobs={jobs} busy={busy} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish}
+      {view==='files'?<MediaReviewWorkspace key={detail.batch.id} detail={detail} selectedId={selectedItemId} onSelect={id=>{setSelectedItemId(id);setError(null);}} busy={busy} jobs={jobs} error={error} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish} canAnalyze={canUseAi&&Boolean(localAi?.available)} onConfirm={confirmItem} onAnalyze={analyzeLocally}
+        onAssign={tasks=>void assignReviewed(tasks)} onStop={()=>{stopReview.current=true;setReviewProgress('Sẽ dừng sau tệp đang xử lý…');}} progress={reviewProgress} assignmentError={reviewError} results={reviewResults}/>:<MediaBatchPlan key={`plan:${detail.batch.id}`} detail={detail} jobs={jobs} busy={busy} canImage={canAttachImage} canDocument={canAttachDocument} canPublish={canPublish}
         onAssign={tasks=>void assignReviewed(tasks)} onInspect={id=>{setSelectedItemId(id);setView('files');}}
         progress={reviewProgress} error={reviewError} results={reviewResults} onStop={()=>{stopReview.current=true;setReviewProgress('Sẽ dừng sau tệp đang xử lý…');}}/>
       }
@@ -409,6 +435,9 @@ export function MediaAssistantPage() {
       {['open', 'partially_applied'].includes(detail.batch.status) && <details className="border-b border-border py-3 text-sm"><summary className="cursor-pointer font-semibold text-primary">Chọn từ Kho tệp</summary><div className="mt-3 flex gap-2"><input aria-label="Tìm file trong Kho tệp" value={existingQuery} onChange={event => setExistingQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void searchExisting(); }} className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-panel px-3" placeholder="Tên tệp" /><button type="button" disabled={busy || existingQuery.trim().length < 2} onClick={() => void searchExisting()} className="min-h-11 rounded-lg border border-border px-4 disabled:opacity-50">Tìm</button></div>{existingFiles.map(file => <div key={file.id} className="mt-2 flex items-center justify-between gap-2 border-b border-border py-2"><span className="min-w-0 break-all">{file.original_filename}</span><button type="button" disabled={!canAdd} onClick={() => void addExisting(file.id)} className="min-h-11 shrink-0 px-3 font-medium text-primary disabled:opacity-50">Thêm</button></div>)}</details>}
       <OperationsEventHistory source="media" id={detail.batch.id} refreshKey={JSON.stringify([counts, detail.items.map(item => Boolean(item.error_message))])} />
     </>}
-    {visibleBatches.length > 0 && <details className="border-t border-border py-3"><summary className="cursor-pointer text-sm font-semibold text-text">Lượt đã lưu</summary><div className="mt-3 grid gap-2 sm:grid-cols-2">{visibleBatches.map(batch => <button type="button" key={batch.id} disabled={busy} onClick={() => { setJobs([]); void openBatch(batch.id); }} className={'rounded-lg border px-3 py-3 text-left text-sm disabled:opacity-50 ' + (detail?.batch.id === batch.id ? 'border-primary bg-panel' : 'border-border hover:bg-panel')}><span className="block font-medium">{mediaBatchLabel(batch)}</span><span className="text-xs text-muted-foreground">{batch.item_count ?? 0} tệp</span></button>)}</div></details>}
+    <MediaBatchHistory batches={visibleBatches} activeId={detail?.batch.id} busy={busy || restoringBatch} loading={batchListLoading} unavailable={Boolean(batchListError)} onOpen={id => {
+      setJobs([]); setRestoringBatch(true);
+      void openBatch(id).then(opened => { if (opened) requestAnimationFrame(() => batchHeading.current?.focus()); }).finally(() => setRestoringBatch(false));
+    }} />
   </section>;
 }
