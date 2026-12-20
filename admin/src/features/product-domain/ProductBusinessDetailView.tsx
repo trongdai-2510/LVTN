@@ -1,13 +1,14 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { ProductImageGalleryCard } from './ProductImageGalleryCard';
 import { ProductFeatureEditor } from './ProductFeatureEditor';
 import {TaxPrice} from '@/components/form/TaxPrice';
 import {PriceInput} from '@/components/form/PriceInput';
 import {ProductSpecificationsFields} from './ProductSpecificationsFields';
 import { ProductPicker } from './ProductPicker';
-import { type BusinessReferenceData as ReferenceData } from './businessListFilters';
+import { useAuthState } from '@/features/auth/useAuthState';
+import { endpoints } from '@/lib/api-endpoints';
 import { getDisplayPublishBlockers } from './businessForm';
 import { getProductVariantParentPublishIssue, type DisplayStatusAction } from './businessStatus';
 import { BUSINESS_CONFIGS } from './businessConfig';
@@ -29,7 +30,7 @@ import {
   formatVariantOption,
   type RecordMap
 } from './businessPageShared';
-import { formatProductGroupOption } from './businessPageData';
+import { fetchReferenceList } from './businessPageData';
 import { type FieldErrors } from './businessDetailTypes';
 import {
   SectionCard,
@@ -48,8 +49,6 @@ export function renderFormSections(
     rootCategories: RecordMap[];
     filteredLevel2Categories: RecordMap[];
     filteredBrands: RecordMap[];
-    refs: ReferenceData;
-    technicalDocumentVariants: RecordMap[];
     isCreate: boolean;
     canSave: boolean;
     recordId: string;
@@ -128,8 +127,6 @@ function renderCategorySections({
   rootCategories: RecordMap[];
   filteredLevel2Categories: RecordMap[];
   filteredBrands: RecordMap[];
-  refs: ReferenceData;
-  technicalDocumentVariants: RecordMap[];
   isCreate: boolean;
   canSave: boolean;
 }) {
@@ -277,8 +274,6 @@ function renderBrandSections({
   rootCategories: RecordMap[];
   filteredLevel2Categories: RecordMap[];
   filteredBrands: RecordMap[];
-  refs: ReferenceData;
-  technicalDocumentVariants: RecordMap[];
   isCreate: boolean;
   canSave: boolean;
 }) {
@@ -393,8 +388,6 @@ function renderProductGroupSections({
   rootCategories: RecordMap[];
   filteredLevel2Categories: RecordMap[];
   filteredBrands: RecordMap[];
-  refs: ReferenceData;
-  technicalDocumentVariants: RecordMap[];
   isCreate: boolean;
   canSave: boolean;
   recordId: string;
@@ -659,8 +652,6 @@ function renderProductVariantSections({
   rootCategories: RecordMap[];
   filteredLevel2Categories: RecordMap[];
   filteredBrands: RecordMap[];
-  refs: ReferenceData;
-  technicalDocumentVariants: RecordMap[];
   isCreate: boolean;
   canSave: boolean;
 }) {
@@ -1070,12 +1061,57 @@ function displayStatusActionClassName(action: DisplayStatusAction) {
   }
 }
 
+function DocumentVariantPicker({ groupId, value, disabled, onChange }: {
+  groupId: string;
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const canRead = useAuthState().permissions.includes('product_variant.read');
+  const [items, setItems] = useState<RecordMap[]>();
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!groupId || !canRead) return;
+    let active = true;
+    fetchReferenceList(endpoints.songThanh.productVariants, groupId)
+      .then((rows) => { if (active) setItems(rows); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [groupId, canRead, retry]);
+
+  if (!groupId || (!canRead && !value)) return null;
+  const missing = value && !items?.some((item) => item.id === value);
+  return (
+    <Field label="Biến thể" readOnly={disabled} htmlFor="document-variant">
+      <Select
+        id="document-variant"
+        data-technical-document-variant-select="true"
+        value={value}
+        disabled={disabled || !canRead || !items || (!items.length && !value)}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">{!canRead || failed ? 'Chưa có danh sách biến thể' : !items ? 'Đang tải biến thể…' : 'Dùng chung cho sản phẩm'}</option>
+        {missing && <option value={value}>Giữ biến thể hiện tại</option>}
+        {items?.map((variant) => (
+          <option key={String(variant.id)} value={String(variant.id)}>
+            {formatVariantOption(variant)}
+          </option>
+        ))}
+      </Select>
+      {failed && <button type="button" className="min-h-10 text-sm text-primary underline" onClick={() => {
+        setFailed(false);
+        setRetry((n) => n + 1);
+      }}>Tải lại danh sách biến thể</button>}
+    </Field>
+  );
+}
+
 function renderTechnicalDocumentSections({
   form,
   setForm,
   fieldErrors,
-  refs,
-  technicalDocumentVariants,
   isCreate,
   canSave
 }: {
@@ -1085,8 +1121,6 @@ function renderTechnicalDocumentSections({
   rootCategories: RecordMap[];
   filteredLevel2Categories: RecordMap[];
   filteredBrands: RecordMap[];
-  refs: ReferenceData;
-  technicalDocumentVariants: RecordMap[];
   isCreate: boolean;
   canSave: boolean;
 }) {
@@ -1136,56 +1170,25 @@ function renderTechnicalDocumentSections({
             required
             error={fieldErrors.product_group_id}
           >
-            <Select
+            <ProductPicker
               id={productGroupId}
-              data-technical-document-group-select="true"
-              data-field="product_group_id"
-              aria-invalid={Boolean(fieldErrors.product_group_id)}
-              aria-describedby={buildFieldDescribedBy(
-                productGroupId,
-                false,
-                fieldErrors.product_group_id
-              )}
-              aria-required="true"
               value={form.product_group_id}
+              dataField="product_group_id"
               disabled={!canSave}
-              onChange={(event) =>
-                setForm({
-                  ...form,
-                  product_group_id: event.target.value,
-                  product_variant_id: ''
-                })
-              }
-            >
-              <option value="">Chọn sản phẩm</option>
-              {refs.productGroups.map((group) => (
-                <option key={String(group.id)} value={String(group.id)}>
-                  {formatProductGroupOption(group)}
-                </option>
-              ))}
-            </Select>
+              invalid={Boolean(fieldErrors.product_group_id)}
+              describedBy={buildFieldDescribedBy(productGroupId, false, fieldErrors.product_group_id)}
+              onChange={(id) => {
+                if (id !== form.product_group_id) setForm({ ...form, product_group_id: id, product_variant_id: '' });
+              }}
+            />
           </Field>
-          <Field
-            label="Biến thể"
-            hint="Tùy chọn. Chỉ hiển thị các biến thể thuộc sản phẩm đã chọn."
-            readOnly={!canSave}
-          >
-            <Select
-              data-technical-document-variant-select="true"
-              value={form.product_variant_id}
-              disabled={!canSave || !form.product_group_id}
-              onChange={(event) =>
-                setForm({ ...form, product_variant_id: event.target.value })
-              }
-            >
-              <option value="">Chưa chọn biến thể</option>
-              {technicalDocumentVariants.map((variant) => (
-                <option key={String(variant.id)} value={String(variant.id)}>
-                  {formatVariantOption(variant)}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <DocumentVariantPicker
+            key={form.product_group_id}
+            groupId={form.product_group_id}
+            value={form.product_variant_id}
+            disabled={!canSave}
+            onChange={(id) => setForm({ ...form, product_variant_id: id })}
+          />
           <Field
             label="Tệp tài liệu"
             htmlFor={fileId}

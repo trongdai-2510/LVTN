@@ -326,8 +326,7 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  margin-left: 80px;
-  padding-bottom: 12px;
+  margin: 0 0 6px 80px;
   color: var(--tool-blue);
   font-size: 13px;
   text-align: left;

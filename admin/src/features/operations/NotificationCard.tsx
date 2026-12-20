@@ -46,7 +46,10 @@ export function NotificationCard({item,busy,onChange,onOpen}:{item:NotificationI
       <span>{notificationSourceLabels[item.source_module]}</span><span>·</span><span>{care&&item.work_state==='done'?'Đã kết thúc':priorityLabels[item.priority]}</span>{item.mandatory?<span className="rounded border border-border px-1.5 py-0.5 font-medium text-text">Bắt buộc</span>:null}
       <time dateTime={item.created_at} className="ml-auto">{formatDate(item.created_at)}</time>
     </div>
-    <Link href={item.route} onClick={onOpen} className="block min-h-11 break-words text-sm sm:min-h-0 font-semibold text-text hover:text-primary focus-visible:outline-2 focus-visible:outline-primary [overflow-wrap:anywhere]">{eventLabels[item.type]??'Có cập nhật mới'} · {item.title}{action&&<span className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-primary">{action}<ArrowRight size={14}/></span>}</Link>
+    <Link href={item.route} onClick={onOpen} className="group flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm font-semibold text-text hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+      <span className="min-w-0 flex-1 basis-44 [overflow-wrap:anywhere]">{eventLabels[item.type]??'Có cập nhật mới'} · {item.title}</span>
+      {action && <span className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-primary group-hover:underline">{action}<ArrowRight size={14}/></span>}
+    </Link>
     {!action&&<p className="text-xs text-muted-foreground">{workLabels[item.work_state]??item.source_status}{item.source_archived?' · Bản ghi đã lưu trữ':''}</p>}
     {item.source_module==='account'&&item.security_changes?.length?<p className="text-xs leading-5 text-muted-foreground">Đã thay đổi: {item.security_changes.map(field=>securityLabels[field]).filter(Boolean).join(', ')}.</p>:null}
     <div className="flex flex-wrap gap-3 text-xs">

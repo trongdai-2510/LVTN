@@ -165,7 +165,7 @@ export function CompanyAboutPage({ banners, brands, partners, certificates, comp
               <Container className="grid gap-10 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.65fr)] lg:gap-12" size="narrow">
                 <div className="min-w-0">
                   {hasBanner && !hasOverlayBanner ? <h1 className="mb-7 font-display text-[clamp(2.5rem,3.5vw,3.5rem)] font-bold leading-tight tracking-[-0.03em] text-secondary">{heading}</h1> : null}
-                  {featuredImage ? <div className="relative mb-9 aspect-[16/9] overflow-hidden bg-subtle"><Image alt={heading} className="object-cover" fill sizes="(min-width: 1024px) 760px, 100vw" src={featuredImage} /></div> : null}
+                  {featuredImage ? <div className="relative mb-9 aspect-[16/9] overflow-hidden rounded-xl bg-subtle"><Image alt={heading} className="object-contain" fill sizes="(min-width: 1024px) 760px, 100vw" src={featuredImage} /></div> : null}
                   {storyHtml.trim() ?
                     <HtmlContent className={styles.story + (useEditorialColumns ? ' ' + styles.storyColumns : '')} sanitizedHtml={storyHtml} /> :
                     <div className={styles.story}>{FALLBACK_CONTENT.map((item) => <p key={item}>{item}</p>)}</div>}

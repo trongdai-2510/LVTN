@@ -228,16 +228,6 @@ function ProductBusinessDetailContent({
 
   const filteredBrands = useMemo(() => refs.brands, [refs.brands]);
 
-  const technicalDocumentVariants = useMemo(
-    () =>
-      refs.productVariants.filter((variant) =>
-        form.product_group_id
-          ? String(variant.product_group_id ?? '') === form.product_group_id
-          : true
-      ),
-    [form.product_group_id, refs.productVariants]
-  );
-
   const title = isCreate
     ? `Tạo mới ${config.singular}`
     : String(
@@ -674,8 +664,6 @@ function ProductBusinessDetailContent({
                   rootCategories,
                   filteredLevel2Categories,
                   filteredBrands,
-                  refs,
-                  technicalDocumentVariants,
                   isCreate,
                   canSave,
                   recordId: id,

@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowUpRight } from '@/components/icons';
 import Link from 'next/link';
 import {canSeeSales} from '../contact/careMetrics';
 import {useState,type ReactNode} from 'react';
@@ -26,8 +27,8 @@ function Reports({permissions,website}:{permissions:string[];website:ReactNode})
   return <section className={styles.reports} aria-label="Báo cáo chi tiết">
     <nav className={styles.reportTabs} aria-label="Chọn báo cáo">{tabs.map(tab=><button key={tab.id} type="button" aria-pressed={active===tab.id} onClick={()=>{if(tab.id!==active){setActive(tab.id);setOpened(previous=>({...previous,[tab.id]:(previous[tab.id]??0)+1}));}}}>{tab.label}</button>)}
       {canSeeSales(roles,permissions) && <>
-        <Link className="inline-flex min-h-11 shrink-0 items-center text-sm font-semibold text-primary" href="/work?performance=month">Kinh doanh ↗</Link>
-        <Link className="inline-flex min-h-11 shrink-0 items-center text-sm font-semibold text-primary" href="/work?performance=month&tab=reviews">Đánh giá ↗</Link>
+        <Link className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-primary hover:underline" href="/work?performance=month">Kinh doanh <ArrowUpRight size={16} /></Link>
+        <Link className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-primary hover:underline" href="/work?performance=month&tab=reviews">Đánh giá <ArrowUpRight size={16} /></Link>
       </>}
     </nav>
     {!tabs.length&&<p>Bạn chưa có quyền xem báo cáo.</p>}

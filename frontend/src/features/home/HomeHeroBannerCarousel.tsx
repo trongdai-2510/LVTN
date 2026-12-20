@@ -3,6 +3,7 @@
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
 import { useEffect, useState } from 'react';
 
+import { ProductToolIcon } from '@/features/product-tools/ProductToolIcon';
 import Link from 'next/link';
 import { getImageProps } from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -178,25 +179,25 @@ export function HomeHeroBannerCarousel({
         <>
           <button
             aria-label="Banner trước"
-            className="absolute left-6 top-1/2 z-30 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-slate-950/35 text-xl font-semibold text-white shadow-soft backdrop-blur-sm transition-colors hover:bg-slate-950/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:flex"
+            className="absolute left-6 top-1/2 z-30 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-slate-950/35 text-white shadow-soft backdrop-blur-sm transition-colors hover:bg-slate-950/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:flex"
             onClick={(event: MouseEvent<HTMLButtonElement>) => {
               event.stopPropagation();
               showBanner(activeIndex - 1);
             }}
             type="button"
           >
-            ‹
+            <ProductToolIcon name="chevronLeft" size={24} />
           </button>
           <button
             aria-label="Banner tiếp theo"
-            className="absolute right-6 top-1/2 z-30 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-slate-950/35 text-xl font-semibold text-white shadow-soft backdrop-blur-sm transition-colors hover:bg-slate-950/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:flex"
+            className="absolute right-6 top-1/2 z-30 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-slate-950/35 text-white shadow-soft backdrop-blur-sm transition-colors hover:bg-slate-950/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:flex"
             onClick={(event: MouseEvent<HTMLButtonElement>) => {
               event.stopPropagation();
               showBanner(activeIndex + 1);
             }}
             type="button"
           >
-            ›
+            <ProductToolIcon name="chevronRight" size={24} />
           </button>
           <div className={`absolute bottom-1 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 sm:bottom-5 ${useImageOnlyFrame && variant === 'page' ? 'max-sm:hidden' : ''}`}>
             {banners.map((banner, index) => (

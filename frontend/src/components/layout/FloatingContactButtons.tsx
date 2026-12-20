@@ -225,7 +225,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
 
   return (
     <div className={is_quote_modal_open || footerVisible ? 'hidden' : ''} ref={dockRef}>
-      <div style={{bottom:"calc(max(1rem, env(safe-area-inset-bottom)) + var(--comparison-tray-offset, 0px))"}} className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 w-[calc(100vw-2rem)] max-w-[300px]">
+      <div style={{bottom:"calc(max(1rem, env(safe-area-inset-bottom)) + var(--comparison-tray-offset, 0px))"}} className="pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] z-40 w-[calc(100vw-2rem)] max-w-[300px]">
         <div
           ref={panelRef}
           id={panelId}
@@ -260,7 +260,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
           aria-label={isOpen ? 'Đóng liên hệ Song Thanh' : quote_request_count > 0
             ? `Liên hệ Song Thanh, ${quote_request_count} sản phẩm trong danh sách yêu cầu`
             : 'Liên hệ Song Thanh'}
-          className="pointer-events-auto ml-auto flex h-14 w-14 items-center justify-center rounded-full transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none"
+          className="pointer-events-auto ml-auto flex size-12 sm:size-14 items-center justify-center rounded-full transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none"
           onClick={(event) => {
             if (!isOpen) openWithKeyboardRef.current = event.detail === 0;
             setIsOpen((current) => !current);
@@ -272,7 +272,7 @@ export function FloatingContactButtons({ shell }: FloatingContactButtonsProps) {
             }
           }}
         >
-          <span className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary text-surface shadow-[0_10px_28px_rgba(0,74,180,0.28)]">
+          <span className="relative flex size-12 sm:size-14 shrink-0 items-center justify-center rounded-full bg-primary text-surface shadow-[0_10px_28px_rgba(0,74,180,0.28)]">
             {isOpen ? (
               <svg aria-hidden="true" className="h-6 w-6" fill="none" viewBox="0 0 24 24">
                 <path d="m5 5 14 14M19 5 5 19" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />

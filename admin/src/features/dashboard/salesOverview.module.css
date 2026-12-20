@@ -57,9 +57,6 @@
   overflow-wrap: anywhere;
 }
 .people header a { margin-left: 0; }
-@media (min-width: 1151px) {
-  :global([data-nia-enabled]) .person { padding-inline-end: 80px; }
-}
 .person + .person { border-top: var(--rule); }
 .person strong { font-size: 15px; }
 .person span { margin-top: 4px; font-weight: 550; }

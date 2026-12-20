@@ -328,7 +328,7 @@ export function RichTextEditor({
   if (!editorInstance) return null;
   const editor = editorInstance;
 
-  function getPopoverPosition(): { top: number; left: number } {
+  function getPopoverPosition(width: number): { top: number; left: number } {
     const wrapRect = editorWrapRef.current?.getBoundingClientRect();
     const fallback = { top: 40, left: 8 };
 
@@ -368,13 +368,13 @@ export function RichTextEditor({
 
     return {
       top: Math.max(40, rect.bottom - wrapRect.top + 6),
-      left: Math.max(8, Math.min(rect.left - wrapRect.left, wrapRect.width - 340))
+      left: Math.max(8, Math.min(rect.left - wrapRect.left, wrapRect.width - width - 8))
     };
   }
 
   function handleLinkClick() {
     const existingHref = String(editor.getAttributes('link').href ?? '');
-    const position = getPopoverPosition();
+    const position = getPopoverPosition(340);
     setImagePopover(null);
     setLinkPopover({ visible: true, url: existingHref, ...position });
   }
@@ -391,7 +391,7 @@ export function RichTextEditor({
 
   function handleImageClick() {
     insertionAnchorRef.current = editor.state.selection.anchor;
-    const position = getPopoverPosition();
+    const position = getPopoverPosition(380);
     setLinkPopover(null);
     setImagePopover({ visible: true, tab: 'library', url: '', ...position });
   }
@@ -841,10 +841,11 @@ export function RichTextEditor({
               <span>{importWarning}</span>
               <button
                 type="button"
-                className="ml-auto rounded px-1 text-amber-700 hover:bg-amber-100"
+                aria-label="Đóng thông báo"
+                className="ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-amber-700 hover:bg-amber-100"
                 onClick={() => setImportWarning(null)}
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
           )}
@@ -853,10 +854,11 @@ export function RichTextEditor({
               <span>{importSuccess}</span>
               <button
                 type="button"
-                className="ml-auto rounded px-1 text-green-700 hover:bg-green-100"
+                aria-label="Đóng thông báo"
+                className="ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-md text-green-700 hover:bg-green-100"
                 onClick={() => setImportSuccess(null)}
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
           )}
@@ -865,7 +867,7 @@ export function RichTextEditor({
 
       {linkPopover?.visible && (
         <div
-          className="link-popover absolute z-50 flex min-w-[320px] items-center gap-2 rounded-md border border-border bg-panel p-2 shadow-lg"
+          className="link-popover absolute z-50 flex w-[340px] max-w-[calc(100%-16px)] items-center gap-2 rounded-md border border-border bg-panel p-2 shadow-lg"
           style={{ top: linkPopover.top, left: linkPopover.left }}
           onMouseDown={(event) => event.preventDefault()}
         >
@@ -882,7 +884,7 @@ export function RichTextEditor({
               if (event.key === 'Enter') applyLink(linkPopover.url);
               if (event.key === 'Escape') setLinkPopover(null);
             }}
-            className="flex-1 rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-blue-400"
+            className="min-w-0 flex-1 rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-blue-400"
           />
           <button
             type="button"
@@ -898,10 +900,10 @@ export function RichTextEditor({
                 editor.chain().focus().extendMarkRange('link').unsetLink().run();
                 setLinkPopover(null);
               }}
-              className="rounded px-2 py-1 text-sm text-red-500 hover:bg-red-50"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-red-600 hover:bg-red-50"
               title="Xóa liên kết"
             >
-              ✕
+              <X size={16} />
             </button>
           )}
         </div>
@@ -1013,7 +1015,7 @@ function ImagePopover({
 
   return (
     <div
-      className="image-popover absolute z-50 w-[380px] rounded-md border border-border bg-panel p-3 shadow-lg"
+      className="image-popover absolute z-50 w-[380px] max-w-[calc(100%-16px)] rounded-md border border-border bg-panel p-3 shadow-lg"
       style={{ top: state.top, left: state.left }}
       onMouseDown={onMouseDown}
     >
@@ -1141,7 +1143,7 @@ function ImagePopover({
               if (event.key === 'Enter') onInsertUrl();
               if (event.key === 'Escape') onClose();
             }}
-            className="flex-1 rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-blue-400"
+            className="min-w-0 flex-1 rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-blue-400"
           />
           <button
             type="button"

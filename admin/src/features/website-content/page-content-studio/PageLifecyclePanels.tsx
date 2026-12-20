@@ -42,10 +42,10 @@ export function PageEditorHeader({
 }) {
   return (
     <header
-      className="flex flex-col gap-2 border-b border-border pb-3 xl:flex-row xl:items-center xl:justify-between"
+      className="flex flex-col gap-2 border-b border-border pb-3"
       data-page-editor-summary="true"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {onBackToHub ? (
           <button
             type="button"
@@ -68,7 +68,7 @@ export function PageEditorHeader({
           {template.label}
         </Badge>
         {archived ? <Badge tone="archived">Đã lưu trữ</Badge> : null}
-        <h1 className="min-w-0 flex-1 text-balance text-[21px] font-semibold leading-7 tracking-tight text-text">
+        <h1 className="min-w-0 basis-full break-words text-balance text-[21px] sm:flex-1 font-semibold leading-7 tracking-tight text-text">
           {isCreate && template.group === 'system'
             ? `Thiết lập nội dung trang ${template.shortLabel}`
             : isCreate
@@ -77,9 +77,9 @@ export function PageEditorHeader({
         </h1>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted px-2 py-1 font-mono text-xs text-slate-600">
+        <span className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-md bg-muted px-2.5 py-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
           <Globe2 className="h-3.5 w-3.5" />
-          {publicPath || 'Chưa có đường dẫn'}
+          <span>{publicPath || 'Chưa có đường dẫn'}</span>
         </span>
         {publicUrl && publishStatus === 'published' ? (
           <a

@@ -119,7 +119,7 @@ export function MailSettingsPanel() {
     }
   }
   return (
-    <div className="grid items-start gap-6 xl:pr-14 xl:grid-cols-[minmax(380px,0.95fr)_minmax(0,1.05fr)]">
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(380px,0.95fr)_minmax(0,1.05fr)]">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -264,7 +264,7 @@ export function MailSettingsPanel() {
               </label>
             ))}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div data-page-actions className="flex flex-wrap items-center justify-between gap-2">
             <Button
               type="button"
               variant="secondary"

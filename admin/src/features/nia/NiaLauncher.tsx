@@ -54,7 +54,7 @@ export function NiaLauncher({ permissions }: { permissions: string[] }) {
   function restoreFocus(){(opener.current?.isConnected?opener.current:trigger.current)?.focus();}
   function close() { setOpen(false); restoreFocus(); }
   return <>
-    <button ref={trigger} type="button" tabIndex={open?-1:0} className={styles.launcher} aria-label="Mở NIA" aria-expanded={open} aria-controls={opened ? 'nia-quick-panel' : undefined} onPointerEnter={() => setGreet(true)} onPointerLeave={() => setGreet(false)} onFocus={() => setGreet(true)} onBlur={() => setGreet(false)} onClick={() => { opener.current=trigger.current;setOpened(true); setOpen((value) => !value); }}>
+    <button ref={trigger} data-nia-launcher type="button" tabIndex={open?-1:0} className={styles.launcher} aria-label="Mở NIA" aria-expanded={open} aria-controls={opened ? 'nia-quick-panel' : undefined} onPointerEnter={() => setGreet(true)} onPointerLeave={() => setGreet(false)} onFocus={() => setGreet(true)} onBlur={() => setGreet(false)} onClick={() => { opener.current=trigger.current;setOpened(true); setOpen((value) => !value); }}>
       <AssistantMascot state={greet ? 'happy' : 'idle'} size={80} paused={open} />
       <span className={styles.launcherLabel}>NIA</span>
     </button>

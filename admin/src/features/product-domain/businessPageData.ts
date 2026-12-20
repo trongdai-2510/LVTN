@@ -39,7 +39,7 @@ export async function fetchListReferences(kind: BusinessKind,permissions?:readon
   }
 }
 
-export async function fetchReferenceList(endpoint: string) {
+export async function fetchReferenceList(endpoint: string, productGroupId?: string) {
   const items: RecordMap[] = [];
   let page = 1;
   let pageCount = 1;
@@ -50,6 +50,7 @@ export async function fetchReferenceList(endpoint: string) {
       page_size: '100',
       deleted_scope: 'active'
     });
+    if (productGroupId) params.set('product_group_id', productGroupId);
     const result = await apiClient.get<unknown>(`${endpoint}?${params.toString()}`);
     items.push(...extractItems(result));
     const pagination = extractPagination(result, items.length);

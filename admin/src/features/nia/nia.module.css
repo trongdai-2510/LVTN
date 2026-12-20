@@ -123,7 +123,7 @@
 @media(max-width:1199px) { .workspace { grid-template-columns:minmax(0,1fr); }.headerActions .historyTrigger { display:inline-flex; } }
 @media(max-width:1023px) { .workspace:not(.compact) { height:calc(100dvh - 224px); min-height:420px; } }
 @media(max-width:600px) { .header { padding:8px 14px; min-height:60px; gap:8px; }.identity h1 { font-size:17px; }.identityText { gap:8px; }.header .identity > [aria-hidden=true] { display:none; }.headerActions { gap:0; }.headerActions span { display:none; }.timeline { padding:24px 18px; }.composerWrap { padding:8px 12px 12px; }.composer { padding:12px 8px 8px; }.composer textarea,.compact .composer textarea { font-size:16px; }.sendButton { width:44px; height:44px; }.diff { grid-template-columns:1fr; }.proposal { padding:16px; }.taskBody { padding:20px 16px; }.compact .header { padding-inline:12px; }.compact .headerActions :is(button,a) { min-width:44px; width:44px; min-height:44px; }.compact .timeline { padding:18px 16px; }.error,.notice { margin-inline:12px; } }
-@media (max-width: 1023px) {
+@media (max-width: 1279px) {
   .launcher {
     --songbot-size: 52px;
     width: 60px;

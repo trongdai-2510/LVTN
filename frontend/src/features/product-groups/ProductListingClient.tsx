@@ -2,6 +2,7 @@
 import { Notice } from '@/components/ui/Notice';
 
 import Link from 'next/link';
+import { ProductToolIcon } from '@/features/product-tools/ProductToolIcon';
 import { ProductTools } from '@/features/product-comparison/ProductTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -776,7 +777,7 @@ export function ProductListingClient({
                       title={`Bỏ lọc ${filter.label}`}
                       type="button"
                     >
-                      {filter.label} <span aria-hidden="true" className="text-primary">×</span>
+                      {filter.label} <ProductToolIcon name="close" size={16} />
                     </button>
                   ))}
                   <button

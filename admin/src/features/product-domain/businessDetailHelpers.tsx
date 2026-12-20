@@ -18,8 +18,8 @@ export async function fetchDetailReferences(kind: BusinessKind,permissions?:read
       return { categories, brands: [], productGroups: [], productVariants: [] };
     }
     case 'productGroup':
-    case 'technicalDocument':
       return fetchListReferences(kind,permissions);
+    case 'technicalDocument':
     case 'productVariant':
       return EMPTY_REFERENCE_DATA;
   }
@@ -28,6 +28,7 @@ export async function fetchDetailReferences(kind: BusinessKind,permissions?:read
 export function BusinessDetailSkeleton({ withRail }: { withRail: boolean }) {
   return (
     <Card className="min-h-[560px] p-5">
+      <p role="status" className="mb-4 text-sm text-muted-foreground">Đang tải thông tin…</p>
       <div
         className={cn(
           'grid gap-5',
@@ -37,13 +38,13 @@ export function BusinessDetailSkeleton({ withRail }: { withRail: boolean }) {
         <div className="space-y-4">
           {Array.from({ length: 4 }).map((_, sectionIndex) => (
             <div key={sectionIndex} className="rounded-sm border border-border bg-panel p-4">
-              <div className="h-4 w-36 rounded bg-border/60" />
-              <div className="mt-2 h-3 w-64 rounded bg-border/50" />
+              <div className="h-4 w-36 rounded bg-border" />
+              <div className="mt-2 h-3 w-full max-w-64 rounded bg-muted" />
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {Array.from({ length: 4 }).map((__, fieldIndex) => (
                   <div key={fieldIndex} className="space-y-2">
-                    <div className="h-3 w-24 rounded bg-border/50" />
-                    <div className="h-10 w-full rounded bg-border/50" />
+                    <div className="h-3 w-24 rounded bg-muted" />
+                    <div className="h-10 w-full rounded bg-muted" />
                   </div>
                 ))}
               </div>
@@ -52,8 +53,8 @@ export function BusinessDetailSkeleton({ withRail }: { withRail: boolean }) {
         </div>
         {withRail ? (
           <div className="space-y-4">
-            <div className="h-40 rounded bg-border/50" />
-            <div className="h-48 rounded bg-border/50" />
+            <div className="h-40 rounded bg-muted" />
+            <div className="h-48 rounded bg-muted" />
           </div>
         ) : null}
       </div>
