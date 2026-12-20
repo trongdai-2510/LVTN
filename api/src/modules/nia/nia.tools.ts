@@ -39,7 +39,7 @@ const mediaBatchSchema={...readSchema,properties:{...readSchema.properties,page:
 const mediaMatchesSchema={type:'object',additionalProperties:false,properties:{batch_id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['batch_id','request_quote']};
 const pageDraftSchema={type:'object',additionalProperties:false,properties:{title:{type:'string',minLength:1,maxLength:255},slug:{type:'string',maxLength:2048},excerpt:{type:'string',maxLength:2000},content_html:{type:'string',maxLength:12000},request_quote:{type:'string',minLength:3,maxLength:500}},required:['title','slug','excerpt','content_html','request_quote']};
 const pageSaveSchema={type:'object',additionalProperties:false,properties:{id:{type:'string',format:'uuid'},expected_updated_at:{type:'string',format:'date-time'},title:{type:['string','null'],maxLength:255},excerpt:{type:['string','null'],maxLength:2000},content_html:{type:['string','null'],maxLength:24000},seo_title:{type:['string','null'],maxLength:255},seo_description:{type:['string','null'],maxLength:512},featured_image_file_id:{type:['string','null'],format:'uuid'},seo_og_image_file_id:{type:['string','null'],format:'uuid'},publish:{type:'boolean'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['id','expected_updated_at','title','excerpt','content_html','seo_title','seo_description','featured_image_file_id','seo_og_image_file_id','publish','request_quote']};
-const searchTools = new Set(['navigation_find', 'permission_explain', 'product_search', 'contact_search', 'quote_search', 'customer_search', 'import_list', 'file_list', 'media_batches', 'knowledge_search', 'project_search', 'service_search', 'dashboard_metrics', 'audit_search']);
+const searchTools = new Set(['content_menu_items','content_banners','navigation_find', 'permission_explain', 'product_search', 'contact_search', 'quote_search', 'customer_search', 'import_list', 'file_list', 'media_batches', 'knowledge_search', 'project_search', 'service_search', 'dashboard_metrics', 'audit_search']);
 const catalogFields = new Set(['id', 'name', 'product_group_id', 'product_group_name', 'model_code', 'variant_name', 'brand_name', 'category_level_1_name', 'category_level_2_name', 'status', 'review_status', 'publish_status', 'variant_count', 'search_match']);
 export function catalogSearchResult(data: unknown): unknown {
   if (!data || typeof data !== 'object' || !('items' in data) || !Array.isArray(data.items)) return data;
@@ -116,6 +116,8 @@ const definitions = [
   ['media_batches', ['file.read', 'product_group.read', 'product_variant.read'], 'Đọc các đợt media được cấp quyền; không tự phân tích.'],
   ['media_batch', ['file.read', 'product_group.read', 'product_variant.read'], 'Đọc ứng viên, quyết định và kết quả phân tích đã lưu của một đợt.'],
   ['media_prepare_analysis', ['file.read', 'product_group.read', 'product_variant.read'], 'Chuẩn bị đề xuất phân tích đúng một file đã chọn. Chưa tạo job hay gọi AI cho đến khi người dùng xác nhận.'],
+  ['content_menu_items',['menu.read'],'Đọc các mục menu website đang dùng. q là một phần tên mục hoặc null, limit tối đa 20. header là đầu trang, footer là cuối trang. Dùng id của mục, không dùng menu_id.'],
+  ['content_banners',['banner.read'],'Đọc banner đang dùng. q là một phần tiêu đề hoặc null, limit tối đa 20. hero là trang chủ. image_only chỉ hiển thị ảnh.'],
   ['content_get_draft', ['page_content.read'], 'Đọc nội dung trang hiện có để soạn nháp; không publish.'],
   ['knowledge_search', ['page_content.read'], 'Tìm nguồn nội bộ đã được duyệt và công bố trong PostgreSQL; không tự thêm kiến thức do AI sinh.'],
   ['project_search', ['project.read'], 'Tìm dự án có thật.'],
@@ -125,7 +127,7 @@ const definitions = [
   ['dashboard_metrics', ['dashboard.read'], 'Đọc số lượt xem do backend tính; không gọi là khách duy nhất hoặc doanh thu.'],
   ['audit_search', ['audit_log.read'], 'Tìm metadata audit; không đọc payload ngoài quyền nghiệp vụ.'],
   ['audit_detail', ['audit_log.read'], 'Đọc chi tiết audit qua policy dữ liệu nhạy cảm hiện hữu.'],
-  ['prepare_action', [], 'Tạo đề xuất có preview; cần quyền action và người dùng xác nhận riêng. Không tự thực thi.']
+  ['prepare_action', [], 'Tạo đề xuất thay đổi. Với yêu cầu thực hiện rõ ràng, tiếp tục action_apply bằng proposal_id.']
 ] as const;
 
 const navigation = [
@@ -159,8 +161,15 @@ export class NiaTools {
   isPreparation(name: string) { return name === 'import_field_preview'||name==='action_apply'||name==='product_revision_resolve'||name==='media_apply_matches'||name==='content_create_draft'||name==='content_save'; }
 
   catalog(user: CurrentUser): Array<AiTool & { effect:'read'|'prepare';required_permissions: string[]; output_schema: unknown; timeout_ms: number; retry: string }> {
+    const editable = user.roles.includes('super_admin') ? [
+      ...(user.permissions.includes('menu.read') && user.permissions.includes('menu_item.update') ? ['menu_item'] : []),
+      ...(user.permissions.includes('banner.read') && user.permissions.includes('banner.update') ? ['banner'] : [])
+    ] : [];
+    const {resource,operation} = proposalSchema.properties;
+    const actions = !editable.length ? proposalSchema : {...proposalSchema, properties:{...proposalSchema.properties,
+      resource:{...resource,enum:[...resource.enum,...editable]},operation:{...operation,enum:[...operation.enum,'title']}}};
     return definitions.filter(([name, codes]) => (name!=='media_apply_matches'||['product_group.update','technical_document.create'].some(code=>user.permissions.includes(code)))&&codes.every((code) => user.permissions.includes(code))&&(!['product_revision_resolution','product_revision_resolve'].includes(name)||user.roles.includes('super_admin'))&&(!['operations_metrics','operations_overview','operations_work','operations_work_detail'].includes(name)||operationsCapabilities(user).length>0)).map(([name, codes, description]) => ({
-      name, description, parameters: name==='content_save'?pageSaveSchema:name==='content_create_draft'?pageDraftSchema:name==='media_apply_matches'?mediaMatchesSchema:name==='media_batch'?mediaBatchSchema:name==='operations_work_detail'?workDetailSchema:name==='product_revision_resolve'?revisionResolveSchema:name==='operations_work'?{type:'object',additionalProperties:false,properties:{view:{type:'string',enum:['mine','all','blocked','available','waiting']},page:{type:'integer',minimum:1,maximum:1000}},required:['view','page']}:name==='action_apply'?{type:'object',additionalProperties:false,properties:{id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['id','request_quote']}:name==='media_prepare_link'?mediaLinkSchema:name==='import_prepare_conflict'?importConflictSchema:name==='import_prepare_apply'?importApplySchema:name==='operations_overview'?overviewSchema:name==='product_metrics'?productMetricsSchema:name==='operations_metrics'?operationsMetricsSchema:isRequestMetrics(name)?requestMetricsSchema:name === 'prepare_action' ? proposalSchema : name === 'media_prepare_analysis' ? mediaAnalysisSchema : name==='variant_prepare_update'?variantUpdateSchema:searchTools.has(name)?searchSchema:readSchema,
+      name, description, parameters: name==='content_save'?pageSaveSchema:name==='content_create_draft'?pageDraftSchema:name==='media_apply_matches'?mediaMatchesSchema:name==='media_batch'?mediaBatchSchema:name==='operations_work_detail'?workDetailSchema:name==='product_revision_resolve'?revisionResolveSchema:name==='operations_work'?{type:'object',additionalProperties:false,properties:{view:{type:'string',enum:['mine','all','blocked','available','waiting']},page:{type:'integer',minimum:1,maximum:1000}},required:['view','page']}:name==='action_apply'?{type:'object',additionalProperties:false,properties:{id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['id','request_quote']}:name==='media_prepare_link'?mediaLinkSchema:name==='import_prepare_conflict'?importConflictSchema:name==='import_prepare_apply'?importApplySchema:name==='operations_overview'?overviewSchema:name==='product_metrics'?productMetricsSchema:name==='operations_metrics'?operationsMetricsSchema:isRequestMetrics(name)?requestMetricsSchema:name === 'prepare_action' ? actions : name === 'media_prepare_analysis' ? mediaAnalysisSchema : name==='variant_prepare_update'?variantUpdateSchema:searchTools.has(name)?searchSchema:readSchema,
       required_permissions: ['ai.use', ...(['operations_metrics','operations_overview','operations_work','operations_work_detail'].includes(name)?[...new Set(operationsCapabilities(user).flatMap(sourceReadPermissions))]:codes)], timeout_ms: 15_000,
       effect: isProposalTool(name) || this.isPreparation(name) ? 'prepare' : 'read', risk: isProposalTool(name) ? 'requires_confirmation' : 'low', confirmation: isProposalTool(name) ? 'explicit_preview' : 'none', record_scope: 'effective_actor_and_business_policy', max_records: 20, verification: 'permission_and_fingerprint',
       retry: isProposalTool(name) || this.isPreparation(name) ? 'idempotency_key' : 'read_only',
@@ -183,7 +192,7 @@ export class NiaTools {
       const allowedKeys = name==='media_prepare_link'?['item_id','batch_id','product_group_id','product_variant_id','kind']:name === 'import_prepare_conflict'?['conflict_id','decision','note']:name==='import_prepare_apply'?['batch_id','preview_id','expected_version','selected_keys']:name === 'prepare_action' ? ['resource', 'target_id', 'operation', 'value'] : name==='variant_prepare_update'?['variant_id','attribute_name','attribute_value','add_if_missing']:['batch_id', 'item_id'];
       if (!conversationId || Object.keys(args).some((key) => !allowedKeys.includes(key))) throw aiError('VALIDATION_ERROR', 'Thiếu hội thoại hoặc tham số đề xuất không hợp lệ.', 400);
       const spec: ActionSpec = name==='media_prepare_link'?{resource:'media',target_id:uuid(args.item_id),operation:'link',value:{batch_id:uuid(args.batch_id),product_group_id:uuid(args.product_group_id),product_variant_id:args.product_variant_id===null?null:uuid(args.product_variant_id),kind:args.kind as 'image'|'document'}}:name === 'import_prepare_conflict'?{resource:'import',target_id:uuid(args.conflict_id),operation:'conflict',value:{decision:args.decision as string,note:args.note as string}}:name==='import_prepare_apply'?{resource:'import',target_id:uuid(args.batch_id),operation:'apply',value:{preview_id:args.preview_id as string,expected_version:args.expected_version as number,selected_keys:args.selected_keys as string[]}}:name === 'prepare_action' ? args as unknown as ActionSpec : name==='variant_prepare_update'?{resource:'variant',target_id:uuid(args.variant_id),operation:'attribute',value:{attribute_name:args.attribute_name as string,attribute_value:args.attribute_value as string,add_if_missing:args.add_if_missing as boolean}}:{ resource: 'media', target_id: uuid(args.item_id), operation: 'analysis', value: uuid(args.batch_id) };
-      const proposal = await this.actions.prepare(conversationId, actorId, spec, idempotencyKey);
+      const proposal = await this.actions.prepare(conversationId, actorId, spec, idempotencyKey, guard?.workflowId);
       required = proposal.required_permissions;
       data = { proposal_id: proposal.id, spec: proposal.spec, preview: proposal.preview, expires_at: proposal.expires_at, status: proposal.status };
     } else if(name==='content_save'){
@@ -300,7 +309,21 @@ export class NiaTools {
         case 'file_list': data = await this.files.listFiles(query); break;
         case 'file_metadata': data = await this.files.getFileDetail(requireId()); break;
         case 'media_batches': data = await this.media.listBatches(actor); break;
-        case 'media_batch': data = mediaBatchSource(await this.media.getBatch(requireId(), actor),q,args.limit==null?20:limit,Number(args.page??1)); break;
+        case 'media_batch': {
+          const detail = await this.media.getBatch(requireId(), actor);
+          const batch = mediaBatchSource(detail,q,args.limit==null?20:limit,Number(args.page??1));
+          if (detail.batch.import_batch_id) required.push('import.read');
+          const item = batch.matched_items === 1 ? batch.items[0] : undefined;
+          if (item && ['unmatched','pending','suggested'].includes(item.status)) {
+            const imports = actor.permissions.includes('import.read');
+            if (imports && !required.includes('import.read')) required.push('import.read');
+            const match = await this.actions.matchSingleFile(item,imports);
+            data = {...batch,verified_match:match && {...match,item_id:item.id}};
+          } else data = batch;
+          break;
+        }
+        case 'content_menu_items': data = await this.actions.websiteItems('menu_item',q,limit); break;
+        case 'content_banners': data = await this.actions.websiteItems('banner',q,limit); break;
         case 'content_get_draft': data = await this.contents.getPageContentDetail(requireId()); break;
         case 'knowledge_search': data = await this.contents.listPageContents({ ...query, review_status: 'approved', publish_status: 'published', deleted_scope: 'active' }); break;
         case 'project_search': data = await this.projects.listProjects(query); break;

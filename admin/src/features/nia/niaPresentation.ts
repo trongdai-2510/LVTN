@@ -31,6 +31,7 @@ export const toolLabels: Record<string, string> = {
   customer_search: 'Tìm khách hàng', customer_profile: 'Hồ sơ khách hàng', customer_contacts: 'Liên hệ của khách hàng', customer_quotes: 'Báo giá của khách hàng',
   import_list: 'Tìm lô nhập', import_preview: 'Nội dung lô nhập', import_conflicts: 'Xung đột trong lô nhập', import_readiness: 'Điều kiện còn thiếu của lô nhập', import_apply_preview: 'Xem trước kết quả nhập',
   file_list: 'Tìm tệp', file_metadata: 'Thông tin tệp', media_batches: 'Tìm đợt xử lý tài liệu', media_batch: 'Kết quả xử lý tài liệu',
+  content_menu_items:'Mục trong menu website', content_banners:'Banner trên website',
   content_get_draft: 'Nội dung một trang', knowledge_search: 'Tìm trong nội dung đã duyệt', project_search: 'Tìm dự án', service_search: 'Tìm dịch vụ', project_detail:'Nội dung dự án',service_detail:'Nội dung dịch vụ',
   dashboard_metrics: 'Lượt xem website', product_metrics: 'Báo cáo sản phẩm', operations_metrics: 'Báo cáo công việc', operations_overview: 'Việc cần ưu tiên', operations_work:'Công việc đã kiểm tra', operations_work_detail:'Công việc đang hỗ trợ', action_apply:'Kết quả thực hiện',
   contact_request_metrics: 'Báo cáo liên hệ', quote_request_metrics: 'Báo cáo yêu cầu báo giá', audit_search: 'Tìm hoạt động hệ thống', audit_detail: 'Chi tiết một hoạt động'
@@ -88,7 +89,7 @@ const states: Record<string, string> = {
 };
 export function statusLabel(value: unknown) { return typeof value === 'string' ? states[value] ?? 'Chưa cập nhật' : 'Chưa cập nhật'; }
 
-const fields: Record<string, string> = { short_description: 'Mô tả sản phẩm', description: 'Mô tả', note_text: 'Ghi chú', note: 'Ghi chú', internal_note: 'Ghi chú', status: 'Trạng thái', assigned_to: 'Người phụ trách', attribute_name: 'Thuộc tính', attribute_value: 'Giá trị', add_if_missing: 'Thêm khi chưa có', name: 'Tên', display_name: 'Tên', value: 'Giá trị' };
+const fields: Record<string, string> = { title:'Tiêu đề', short_description: 'Mô tả sản phẩm', description: 'Mô tả', note_text: 'Ghi chú', note: 'Ghi chú', internal_note: 'Ghi chú', status: 'Trạng thái', assigned_to: 'Người phụ trách', attribute_name: 'Thuộc tính', attribute_value: 'Giá trị', add_if_missing: 'Thêm khi chưa có', name: 'Tên', display_name: 'Tên', value: 'Giá trị' };
 export function fieldLabel(value: string) { return fields[value] ?? 'Nội dung'; }
 export function readablePlanText(value:string,sources:Array<{data:unknown}>){
   const names=new Map<string,string>();

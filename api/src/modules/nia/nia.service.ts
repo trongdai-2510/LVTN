@@ -211,6 +211,7 @@ export class NiaService implements OnModuleDestroy {
     const evidence = cp.evidence ?? [];
     const wholeWork=isWholeWorkContext(flow.context,flow.question);
     const domains = new Set<ToolDomain>(cp.domains ?? []);
+    if (/\b(menu|banner)\b/i.test(flow.question)) domains.add('content');
     let pending = cp.pending ?? [];
     let calls = cp.calls ?? 0, rounds = cp.rounds ?? 0, apiCalls = cp.api_calls ?? 0;
     const initialRounds=rounds,initialCalls=calls;
@@ -492,15 +493,17 @@ export class NiaService implements OnModuleDestroy {
               }
             } catch(error) {
               const code = this.code(error);
+              const confirmText = call.name==='action_apply' && code==='NIA_CONFIRM_TEXT';
+              const missingTarget = isProposalTool(call.name) && ['NIA_UNVERIFIED_TARGET','VALIDATION_ERROR'].includes(code);
               const safePrepareFailure=isProposalTool(call.name) && ['NIA_ACTION_INVALID','NIA_STALE_PROPOSAL','NIA_IMPORT_CREATION_REVIEW_REQUIRED','IMPORT_NOT_READY'].includes(code);
               const pageCreateFailure=['content_create_draft','content_save'].includes(call.name)&&['PAGE_CONTENT_SLUG_CONFLICT','PAGE_CONTENT_VERSION_CONFLICT','PAGE_CONTENT_CONFLICT','VALIDATION_ERROR','NIA_ACTION_INVALID'].includes(code);
               const unverifiedMedia=call.name==='action_apply'&&code==='NIA_MEDIA_TARGET_UNVERIFIED';
               const unreadProposal=call.name==='action_apply'&&code==='NIA_UNVERIFIED_TARGET';
-              const recoverable = pageCreateFailure||call.name==='product_revision_resolve'&&['PRODUCT_REVISION_STALE','PRODUCT_REVISION_REVIEW_REQUIRED'].includes(code)||unverifiedMedia || unreadProposal || safePrepareFailure || (!isProposalTool(call.name) && !this.tools.isPreparation(call.name) && ['NOT_FOUND','VALIDATION_ERROR','NIA_CONTEXT_LIMIT','NIA_UNVERIFIED_TARGET','NIA_PLAN_INVALID','NIA_UNVERIFIED_SOURCE','NIA_TOOL_TIMEOUT'].includes(code));
+              const recoverable = confirmText || missingTarget || pageCreateFailure||call.name==='product_revision_resolve'&&['PRODUCT_REVISION_STALE','PRODUCT_REVISION_REVIEW_REQUIRED'].includes(code)||unverifiedMedia || unreadProposal || safePrepareFailure || (!isProposalTool(call.name) && !this.tools.isPreparation(call.name) && ['NOT_FOUND','VALIDATION_ERROR','NIA_CONTEXT_LIMIT','NIA_UNVERIFIED_TARGET','NIA_PLAN_INVALID','NIA_UNVERIFIED_SOURCE','NIA_TOOL_TIMEOUT'].includes(code));
               if (!recoverable) throw error;
               if(unverifiedMedia)await this.actions.cancel(String(call.arguments.id),actorId);
               recoverableErrors++;
-              input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify({error_code:code,recoverable:true,instruction:unverifiedMedia?'Chưa gán tệp: mã nguồn không khớp đầy đủ model đích. Không chọn mã gần giống hoặc thử lại cùng đề xuất. Bỏ đề xuất này khỏi phần cần xác nhận và hỏi đúng tệp/model chưa xác minh; tiếp tục phần độc lập có đủ nguồn.':unreadProposal?'Chưa thực hiện thao tác: ID này không phải đề xuất đã đọc. Không tự tạo ID. media_apply_matches đã lưu kết quả ngay, không gọi action_apply cho kết quả đó; tiếp tục media_apply_matches nếu remaining_eligible còn lớn hơn 0.':'Chưa hoàn tất bước này. Đọc nguồn khác, thu hẹp dữ liệu hoặc báo mục cần xác minh. Không đổi quyền hoặc mở rộng phạm vi.'})});
+              input.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify({error_code:code,recoverable:true,instruction:confirmText?'Chưa lưu. Người dùng cần xác nhận nội dung trong đề xuất, không thử thực hiện lại.':missingTarget?'Chưa đủ thông tin. Đọc lại nguồn đúng đối tượng trước khi đề xuất. Với ảnh, dùng media_batch với q là tên tệp và lấy verified_match hoặc tìm model trong nhóm products. Không dùng ID tạm.':unverifiedMedia?'Chưa gán tệp: mã nguồn không khớp đầy đủ model đích. Không chọn mã gần giống hoặc thử lại cùng đề xuất. Bỏ đề xuất này khỏi phần cần xác nhận và hỏi đúng tệp/model chưa xác minh; tiếp tục phần độc lập có đủ nguồn.':unreadProposal?'Chưa thực hiện thao tác: ID này không phải đề xuất đã đọc. Không tự tạo ID. media_apply_matches đã lưu kết quả ngay, không gọi action_apply cho kết quả đó; tiếp tục media_apply_matches nếu remaining_eligible còn lớn hơn 0.':'Chưa hoàn tất bước này. Đọc nguồn khác, thu hẹp dữ liệu hoặc báo mục cần xác minh. Không đổi quyền hoặc mở rộng phạm vi.'})});
               await recordExecution({id:randomUUID(),workflow_id:flow.id,call_id:executionCallId,tool_name:call.name,arguments:minimize(call.arguments),required_permissions:'[]',status:'failed',error_code:code});
             }
           }

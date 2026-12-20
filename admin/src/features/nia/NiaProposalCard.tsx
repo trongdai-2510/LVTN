@@ -18,6 +18,7 @@ export function NiaProposalCard({ proposal, permissions, busy, perform, refresh,
 }) {
   const auth = useAuthState();
   const resource = proposal.spec.resource;
+  const websiteLabel = resource === 'menu_item' ? 'Mục menu website' : resource === 'banner' ? 'Banner website' : '';
   const readable = ['product', 'variant', 'contact', 'quote'].includes(resource);
   const canRead = permissions.includes(resource === 'product' ? 'product_group.read' : resource === 'variant' ? 'product_variant.read' : `${resource}.read`);
   const [target, setTarget] = useState('');
@@ -77,11 +78,11 @@ export function NiaProposalCard({ proposal, permissions, busy, perform, refresh,
   if(resource==='content'&&proposal.status==='completed'&&proposal.result?.page_content_id&&permissions.includes('page_content.read'))return <NiaPageResult proposal={proposal}/>;
   return <article className={styles.proposal} aria-label="Đề xuất thay đổi">
     <div className={styles.proposalHeading}><h2>{proposal.status==='pending'?'Xem trước thay đổi':'Kết quả thay đổi'}</h2><span className={styles.badge}>{published?(resource==='content'?'Đã xuất bản':'Đã công bố'):awaitingReview?'Chờ duyệt':resource==='content'&&proposal.result?.review_status==='rejected'?'Đã từ chối':proposal.status === 'completed' ? 'Đã lưu' : proposal.status === 'cancelled' ? 'Đã hủy' : 'Chờ xác nhận'}</span></div>
-    <p className={styles.proposalTarget}>{target || proposal.preview.model_code || (loading ? 'Đang tải thông tin…' : resources[resource as NiaResource]?.label ?? 'Nội dung đã chọn')}</p>
-    {resource!=='media'&&<p className={styles.proposalField}>{resource === 'variant' ? proposal.preview.field : fieldLabel(proposal.preview.field)}</p>}
+    <p className={styles.proposalTarget}>{websiteLabel || target || proposal.preview.model_code || (loading ? 'Đang tải thông tin…' : resources[resource as NiaResource]?.label ?? 'Nội dung đã chọn')}</p>
+    {resource!=='media'&&resource!=='menu_item'&&<p className={styles.proposalField}>{resource === 'variant' ? proposal.preview.field : fieldLabel(proposal.preview.field)}</p>}
     {resource==='media' && proposal.spec.operation==='link' ? <div className={styles.diff}><div><strong>Tệp cần gán</strong><p>{String(mediaFile.original_filename??'Tệp đã chọn')}</p></div><div><strong>Sản phẩm đích</strong><p>{String(mediaGroup.name??'Sản phẩm đã chọn')}{mediaVariant.model_code?` · ${mediaVariant.model_code}`:''}</p></div></div> : resource==='import' && proposal.spec.operation==='conflict' ? <div className={styles.diff}><div><strong>Dữ liệu hiện tại</strong><p>{displayValue(before.existing_data)}</p></div><div><strong>Quyết định</strong><p>{proposal.preview.after&&typeof proposal.preview.after==='object'&&'decision' in proposal.preview.after&&proposal.preview.after.decision==='skip'?'Bỏ qua dòng xung đột':'Giữ dữ liệu hiện tại'}</p></div></div> : resource==='import' && proposal.spec.operation==='apply' && proposal.preview.before && typeof proposal.preview.before==='object' && 'fields' in proposal.preview.before && Array.isArray(proposal.preview.before.fields)
       ? <NiaImportDiff fields={proposal.preview.before.fields} />
-      : <div className={styles.diff}><div><strong>Hiện tại</strong><p>{value(proposal.preview.before)}</p></div><div><strong>Sau thay đổi</strong><p>{value(proposal.preview.after)}</p></div></div>}
+      : <div className={styles.diff}><div><strong>{proposal.status==='completed'?'Trước khi sửa':'Hiện tại'}</strong><p>{value(proposal.preview.before)}</p></div><div><strong>{proposal.status==='completed'?'Đã lưu':'Sau thay đổi'}</strong><p>{value(proposal.preview.after)}</p></div></div>}
     {proposal.status==='pending' && <p className={styles.warning}>{publishOnConfirm ? 'Xác nhận sẽ lưu và công bố thay đổi lên website.' : resource==='media'&&proposal.spec.operation==='link'?'Gán tệp vào sản phẩm đã chọn. Nếu sản phẩm đang công bố, thay đổi sẽ được lưu thành bản sửa để duyệt.':proposal.preview.warning}</p>}
     {(error || readable && !canRead) && <p role="alert" className={styles.error}>Chưa xác minh được nội dung đang sửa. Hãy mở lại bản ghi trước khi xác nhận.</p>}
     {proposal.status === 'pending' && <><p className={styles.meta}>Có thể xác nhận đến {new Date(proposal.expires_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p><div className={styles.actions}>

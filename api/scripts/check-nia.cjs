@@ -113,6 +113,65 @@ require('./check-nia-coverage.cjs');
                 assert.equal(superLegacyResult.result.state, 'published');
                 assert.equal((await trx('page_content').where({ id: pageId }).first()).publish_status, 'published');
                 console.log('PASS: legacy content proposals also queue ordinary edits and preserve publication for Super Admin; replay does not duplicate changes');
+                const actions = app.get(NiaActions);
+                const { NiaTools } = require(path.join(root, 'api/src/modules/nia/nia.tools'));
+                const tools = app.get(NiaTools);
+                const websitePermissions = await trx('admin_permission').whereIn('code',
+                    ['menu.read','menu_item.update','banner.read','banner.update']).pluck('id');
+                assert.equal(websitePermissions.length, 4);
+                await trx('admin_role_permission').insert(websitePermissions.map(id => ({admin_role_id:role,admin_permission_id:id})));
+                const imageId = randomUUID();
+                await trx('file_metadata').insert({ id:imageId, original_filename:'banner.png', stored_path:imageId, file_size:1, mime_type:'image/png', storage_location:'local', purpose:'banner' });
+                const menu = await trx('menu').where({status:'active'}).whereNull('deleted_at').first('id') ??
+                    (await trx('menu').insert({name:'QA',position:'header',status:'active'}).returning('id'))[0];
+                for (const resource of ['menu_item','banner']) {
+                    const isMenu = resource === 'menu_item';
+                    const id = randomUUID(), title = 'QA ' + resource, value = 'Tên mới ' + resource;
+                    const initial = isMenu ? {menu_id:menu.id,link_type:'internal',link_target:'/tin-tuc'} :
+                        {position:'hero',image_file_id:imageId,link_type:'none'};
+                    await trx(resource).insert({id,title,status:'active',...initial});
+                    const spec = {resource,target_id:id,operation:'title',value};
+                    await assert.rejects(actions.prepare(draftConversation,actor,spec,randomUUID(),draftFlow),{code:'AUTH_FORBIDDEN'});
+                    const flowId = randomUUID(), guard = {workflowId:flowId,leaseId:randomUUID(),signal:new AbortController().signal};
+                    await trx('nia_workflow').insert({id:flowId,conversation_id:conversationId,request_key:randomUUID(),question:'Chỉ kiểm tra',status:'running',lease_id:guard.leaseId});
+                    const prepare = () => actions.prepare(conversationId,admin.id,spec,randomUUID(),flowId);
+                    await assert.rejects(prepare(),{code:'NIA_STALE_PROPOSAL'});
+                    const read = await tools.execute(isMenu?'content_menu_items':'content_banners',{q:title},admin.id,conversationId);
+                    assert.equal(read.data.items[0].id,id);
+                    await trx('nia_tool_execution').insert({workflow_id:flowId,tool_name:read.tool_name,arguments:read.arguments,required_permissions:JSON.stringify(read.required_permissions),output:read,status:'completed'});
+                    const pendingEdit = await prepare();
+                    await assert.rejects(actions.executeRequested(pendingEdit.id,admin.id,conversationId,guard),{code:'NIA_CONFIRM_TEXT'});
+                    assert.equal((await trx(resource).where({id}).first()).title,title);
+                    const staleEdit = await prepare();
+                    const request = (isMenu?'Đổi tên mục menu ':'Đổi tiêu đề banner ') + title + ' thành ' + value;
+                    await trx('nia_workflow').where({id:flowId}).update({question:request + ' có hợp lý không?'});
+                    await assert.rejects(actions.executeRequested(pendingEdit.id,admin.id,conversationId,guard),{code:'NIA_CONFIRM_TEXT'});
+                    await trx('nia_workflow').where({id:flowId}).update({question:request});
+                    const receipt = await actions.executeRequested(pendingEdit.id,admin.id,conversationId,guard);
+                    assert.equal(receipt.state,'applied');
+                    assert.deepEqual(await trx(resource).where({id}).first('title',...Object.keys(initial)),{title:value,...initial});
+                    await assert.rejects(actions.confirm(staleEdit.id,admin.id),{code:'NIA_STALE_PROPOSAL'});
+                    await assert.rejects(prepare(),{code:'NIA_STALE_PROPOSAL'});
+                    await trx('nia_workflow').where({id:flowId}).update({status:'completed'});
+                    console.log('PASS: ' + resource + ' requires a fresh read and explicit edit, preserves links and images and rejects stale changes');
+                }
+                await trx('admin_role_permission').where({admin_role_id:role}).whereIn('admin_permission_id',websitePermissions).delete();
+                const mediaChat = await service.create(admin.id,'QA media recovery');
+                const mediaResponses = [
+                    {name:'tools_discover',arguments:{domains:['media']}},
+                    {name:'media_prepare_link',arguments:{kind:'image',item_id:randomUUID(),batch_id:randomUUID(),product_group_id:'00000000-0000-0000-0000-000000000000',product_variant_id:null}}
+                ];
+                ai.respond = async ({input}) => {
+                    const next = mediaResponses.shift();
+                    const usage = {input_tokens:1,output_tokens:1};
+                    if(next) return {calls:[{...next,call_id:randomUUID()}],result:null,usage};
+                    assert.equal(JSON.parse(input.filter(row=>row.type==='function_call_output').at(-1).output).recoverable,true);
+                    return {calls:[],result:{kind:'insufficient',answer:'Cần xác định model của ảnh.',source_ids:[]},usage};
+                };
+                const mediaAttempt = await service.send(mediaChat.id,admin.id,'Gán ảnh vào sản phẩm',randomUUID(),{},'extended');
+                assert.equal(mediaAttempt.status,'partial');
+                assert.equal((await actions.list(mediaChat.id,admin.id)).length,0);
+                console.log('PASS: missing media identifiers allow a follow-up without creating a proposal');
                 const quickRounds = process.env.NIA_TURN_MAX_ROUNDS;
                 process.env.NIA_TURN_MAX_ROUNDS = '2';
                 let progression = 0;

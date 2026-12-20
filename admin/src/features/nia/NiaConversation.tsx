@@ -25,6 +25,8 @@ function failureMessage(code: string) {
   if(code==='PRODUCT_REVISION_COMMIT_FAILED')return 'Chưa công bố được bản sửa vì kết quả lưu chưa đầy đủ. Bước công bố đã được hủy; bản đang công bố giữ nguyên.';
   if(['NIA_STALE_EVIDENCE','NIA_STALE_PROPOSAL'].includes(code))return 'Dữ liệu đã đổi trong lúc xử lý. Hãy gửi lại yêu cầu để NIA đọc dữ liệu mới.';
   if(code==='AUTH_FORBIDDEN')return 'Tài khoản hiện tại không còn quyền thực hiện bước này. Cần người có quyền xử lý hoặc duyệt thay đổi.';
+  if(code==='VALIDATION_ERROR'||code==='NIA_UNVERIFIED_TARGET')return 'NIA chưa xác định được dữ liệu hợp lệ để tiếp tục. Hãy kiểm tra tên mục, mã sản phẩm hoặc tệp đang chọn rồi thử lại.';
+  if(code==='NIA_COMMIT_UNVERIFIED')return 'Không xác minh được kết quả lưu. Hệ thống đã hủy bước cập nhật này.';
   if(code==='AI_API_ERROR')return 'Chưa kết nối được dịch vụ AI. Tiến độ đã lưu được giữ lại; hãy thử lại sau.';
   if(code==='NIA_TOOL_LIMIT')return 'Công việc còn bước chưa xong. Tiếp tục để NIA xử lý phần còn lại từ tiến độ đã lưu.';
   if(code==='NIA_WORK_REMAINING')return 'NIA chưa kiểm tra hết các công việc đã giao. Chọn Tiếp tục công việc để xử lý phần còn lại; các phần đã làm được giữ lại.';

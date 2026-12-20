@@ -33,15 +33,19 @@ import { PageContentService } from '../page-content/page-content.service';
 import { PageContentRepository } from '../page-content/page-content.repository';
 import type {PageContentRecord} from '../page-content/page-content.types';
 import {ProductRevisionService} from '../product-group/productRevision.service';
+import { MenuService } from '../menu/menu.service';
+import { MenuRepository } from '../menu/menu.repository';
+import { BannerService } from '../banner/banner.service';
+import { BannerRepository } from '../banner/banner.repository';
 import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
 import {pageContentUrl,pageTitleSlug} from '../../../../shared/pageContentUrl.cjs';
 import {websitePagePath} from '../../../../shared/websitePages.cjs';
 export interface MediaLink { batch_id: string; product_group_id: string; product_variant_id: string | null; kind: 'image' | 'document' }
 export interface ImportAction { decision?: string; note?: string; preview_id?: string; expected_version?: number; selected_keys?: string[] }
 export interface ActionSpec {
-  resource: 'contact' | 'quote' | 'product' | 'media' | 'variant' | 'import' | 'content';
+  resource: 'contact' | 'quote' | 'product' | 'media' | 'variant' | 'import' | 'content' | 'menu_item' | 'banner';
   target_id: string;
-  operation: 'status' | 'assignment' | 'note' | 'description' | 'analysis' | 'attribute' | 'conflict' | 'apply' | 'draft' | 'link';
+  operation: 'status' | 'assignment' | 'note' | 'description' | 'analysis' | 'attribute' | 'conflict' | 'apply' | 'draft' | 'link' | 'title';
   value: string | number | null | VariantAttributeAction | ImportAction | MediaLink;
 }
 export interface Proposal {
@@ -51,9 +55,33 @@ export interface Proposal {
 }
 const statuses = ['new', 'in_progress', 'done', 'spam', 'invalid'];
 
+function requestsWebsiteEdit(question: string, proposal: Proposal) {
+  const { resource, operation, value } = proposal.spec;
+  const { subject } = proposal.preview as {subject?: string};
+  const text = question.normalize('NFC');
+  const requested = String(value).normalize('NFC');
+  const at = text.lastIndexOf(requested);
+  if (!subject || at < 0 || !text.slice(0,at).toLocaleLowerCase('vi').includes(subject.normalize('NFC').toLocaleLowerCase('vi'))) return false;
+  if (!/(đổi|sửa|đặt|cập nhật|thay|chỉnh|rename|update)/iu.test(text) ||
+      /[?？]|đừng|không được|chưa cần|chỉ xem|chỉ kiểm tra|nếu đổi|có nên|không (?:đổi|thay|sửa|lưu|cập nhật)/iu.test(text)) return false;
+  if (resource === 'menu_item') return /menu|thanh điều hướng|trình đơn/iu.test(text);
+  return /banner/iu.test(text) && (operation === 'description' ? /mô tả/iu : /tiêu đề|tên/iu).test(text);
+}
+
 export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permissions: string[]; table: string } {
-  if (!raw || Object.keys(raw).some(key=>!['resource','target_id','operation','value'].includes(key)) || !['contact', 'quote', 'product', 'media','variant','import','content'].includes(raw.resource) || !['status', 'assignment', 'note', 'description', 'analysis','attribute','conflict','apply','draft','link'].includes(raw.operation)) throw aiError('NIA_ACTION_INVALID', 'Thao tác không được hỗ trợ.', 400);
+  if (!raw || Object.keys(raw).some(key=>!['resource','target_id','operation','value'].includes(key)) || !['contact', 'quote', 'product', 'media','variant','import','content','menu_item','banner'].includes(raw.resource) || !['status', 'assignment', 'note', 'description', 'analysis','attribute','conflict','apply','draft','link','title'].includes(raw.operation)) throw aiError('NIA_ACTION_INVALID', 'Thao tác không được hỗ trợ.', 400);
   const spec = { resource: raw.resource, target_id: uuid(raw.target_id), operation: raw.operation, value: raw.value };
+  if (raw.resource === 'menu_item' || raw.resource === 'banner') {
+    const menu = raw.resource === 'menu_item';
+    const max = menu ? 160 : raw.operation === 'description' ? 500 : 255;
+    if ((raw.operation !== 'title' && (menu || raw.operation !== 'description')) ||
+        typeof raw.value !== 'string' || !raw.value.trim() || raw.value.length > max || /[<>\u0000-\u001f]/.test(raw.value)) {
+      throw aiError('NIA_ACTION_INVALID', 'Chỉ đổi tên mục menu, tiêu đề hoặc mô tả banner bằng văn bản.', 400);
+    }
+    spec.value = raw.value.trim();
+    return {spec, permissions:['ai.use', menu ? 'menu.read' : 'banner.read', raw.resource + '.update'], table:raw.resource};
+  }
+  if (raw.operation === 'title') throw aiError('NIA_ACTION_INVALID', 'Không hỗ trợ đổi tiêu đề cho dữ liệu này.', 400);
   if (raw.resource === 'import') {
     const v = raw.value as ImportAction;
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw aiError('NIA_ACTION_INVALID','Thiếu dữ liệu xử lý Import.',400);
@@ -100,6 +128,28 @@ export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permission
 @Injectable()
 export class NiaActions {
   constructor(private readonly connection: KnexService, private readonly policy: NiaPolicy) {}
+
+  async matchSingleFile(item: {id:string; original_filename:string; source_path?:string|null}, imports: boolean) {
+    const [checked] = await readMediaSourceModels(this.connection.db, [{
+      id:item.id, original_filename:item.original_filename, source_path:item.source_path ?? undefined
+    }],imports);
+    if (checked.matches.length !== 1 || checked.conflicts.length) return null;
+    const [match] = checked.matches;
+    return {product_group_id:match.groupId, product_variant_id:match.variantId, model_code:match.model_code,
+      variant_name:match.variant_name, source_model:match.source?.model_code};
+  }
+
+  async websiteItems(resource: 'menu_item' | 'banner', q: string | undefined, limit: number) {
+    const db = this.connection.db;
+    const query = resource === 'menu_item'
+      ? db('menu_item as i').join('menu as m','m.id','i.menu_id').whereNull('m.deleted_at').where('m.status','active')
+        .select('i.menu_id','i.parent_id','i.link_target','m.position')
+      : db('banner as i').select('i.position','i.display_mode','i.description');
+    if (q) query.whereRaw('strpos(lower(i.title), lower(?)) > 0', [q]);
+    const rows = await query.whereNull('i.deleted_at').where('i.status','active')
+      .select('i.id','i.title','i.updated_at','i.sort_order').orderBy(['i.sort_order','i.id']).limit(limit + 1);
+    return { items: rows.slice(0,limit), has_more: rows.length > limit };
+  }
 
   async savePageContent(args:Record<string,unknown>,actorId:string,conversationId:string,key:string,guard:{workflowId:string;leaseId:string;signal:AbortSignal}){
     const fields={title:255,excerpt:2000,content_html:24000,seo_title:255,seo_description:512};
@@ -215,12 +265,16 @@ export class NiaActions {
   async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal;batchRunId?:string}) {
     return this.connection.db.transaction(async trx=>{
       guard?.signal.throwIfAborted();
-      const workflow=guard?await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('checkpoint'):null;
+      const workflow=guard?await trx('nia_workflow').where({id:guard.workflowId,conversation_id:conversationId,lease_id:guard.leaseId,status:'running'}).forShare().first('checkpoint','question'):null;
       if(guard&&!workflow)throw aiError('AI_CANCELLED','Công việc đã dừng hoặc được thay thế.',409);
       const connection={db:trx}as unknown as KnexService,actions=new NiaActions(connection,new NiaPolicy(connection));
       await actions.conversation(trx,conversationId,actorId);
       const proposal=await trx<Proposal>('nia_action_proposal').where({id:uuid(id),actor_id:actorId,conversation_id:conversationId}).first();
       if(!proposal)throw aiError('NOT_FOUND','Không tìm thấy thay đổi trong công việc đang xử lý.',404);
+      if (proposal.status==='pending' && ['menu_item','banner'].includes(proposal.spec.resource) &&
+          !requestsWebsiteEdit(workflow?.question ?? '',proposal)) {
+        throw aiError('NIA_CONFIRM_TEXT','Cần xác nhận nội dung mới trước khi lưu.',409);
+      }
       if(proposal.status==='pending'&&proposal.spec.resource==='media'&&proposal.spec.operation==='link'&&!mediaLinkMatchesModel(proposal.preview)&&!mediaReplyConfirmsTarget(workflow?.checkpoint?.media_reply,proposal.preview))throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Mã trên tên tệp hoặc nguồn phân tích chưa khớp đầy đủ model đích. Chưa tự gán; cần người dùng xác định đúng model cho tệp này.',409);
       const confirmed=await actions.confirm(id,actorId,guard?.batchRunId===guard?.workflowId?guard?.batchRunId:undefined);
       const result=confirmed.result as {revision_id?:string;product_group_id?:string;state?:string};
@@ -240,7 +294,7 @@ export class NiaActions {
     });
   }
 
-  async prepare(conversationId: string, actorId: string, raw: ActionSpec, requestKey: string): Promise<Proposal> {
+  async prepare(conversationId: string, actorId: string, raw: ActionSpec, requestKey: string, workflowId?: string): Promise<Proposal> {
     conversationId = uuid(conversationId);
     requestKey = uuid(requestKey);
     const action = normalizeAction(raw);
@@ -258,14 +312,30 @@ export class NiaActions {
       const variant=action.spec.resource==='variant'?await prepareVariantAttribute(trx,actorId,action.spec.target_id,action.spec.value as VariantAttributeAction,requestKey):null;
       const target = variant?variant.target:await this.target(trx, action, user);
       if (!target) throw aiError('NOT_FOUND', 'Không tìm thấy bản ghi đang hoạt động.', 404);
-      const key = action.spec.operation === 'assignment' ? 'assigned_to' : action.spec.operation === 'description' ? 'short_description' : action.spec.operation==='draft'?'content_html':action.spec.operation;
+      const website = action.spec.resource === 'menu_item' || action.spec.resource === 'banner';
+      if (website) {
+        const tool = action.spec.resource === 'menu_item' ? 'content_menu_items' : 'content_banners';
+        const reads = workflowId ? await trx('nia_tool_execution').where({workflow_id:workflowId,tool_name:tool,status:'completed'})
+          .orderBy('created_at','desc').pluck('output') : [];
+        const source = reads.flatMap(read => read.data?.items ?? []).find(row => row.id === target.id);
+        if (!source || source.position !== target.position || source.updated_at !== new Date(target.updated_at).toISOString() || source.title !== target.title)
+          throw aiError('NIA_STALE_PROPOSAL','Cần đọc lại đúng mục trước khi sửa.',409);
+        const sameTitle = trx(action.table).where({status:'active'}).whereNull('deleted_at')
+          .whereRaw('lower(title) = lower(?)',[target.title]).whereNot('id', target.id);
+        if (action.spec.resource === 'menu_item') sameTitle.where('menu_id',target.menu_id);
+        else sameTitle.where('position',target.position);
+        if (await sameTitle.first('id')) throw aiError('NIA_ACTION_INVALID','Có nhiều mục cùng tên trong vị trí này.',409);
+        if (target[action.spec.operation] === action.spec.value) throw aiError('NIA_ACTION_INVALID','Nội dung đã khớp.',400);
+      }
+      const key = website ? action.spec.operation : action.spec.operation === 'assignment' ? 'assigned_to' : action.spec.operation === 'description' ? 'short_description' : action.spec.operation==='draft'?'content_html':action.spec.operation;
       const [proposal] = await trx('nia_action_proposal').insert({
         id: randomUUID(), conversation_id: conversationId, actor_id: actorId, idempotency_key: requestKey,
         ...(variant?{expires_at:trx.raw("least(clock_timestamp()+interval '15 minutes',?::timestamptz)",[variant.expires_at])}:{}),
         spec: action.spec, fingerprint: fingerprint(target), required_permissions: JSON.stringify(action.permissions),
         preview: variant?.preview??(action.spec.operation==='link'?{field:'Gán tệp vào sản phẩm',before:target,after:action.spec.value,warning:'Chỉ gán đúng tệp và sản phẩm được chọn. Không tự công bố ảnh; PDF giữ riêng tư. Dữ liệu đã công bố đi qua bản sửa chờ duyệt.'}:action.spec.resource==='import'?{field:action.spec.operation==='conflict'?'Xử lý xung đột Import':'Áp dụng các trường Import đã chọn',before:target,after:action.spec.value,warning:'Chỉ áp dụng sau xác nhận; giữ blockers, kiểm tra lại nguồn và quyền. Sản phẩm đã công bố đi qua bản sửa chờ duyệt.'}:{ field: action.spec.resource === 'media' ? 'Phân tích nội dung file' : key,
+          ...(website ? {subject:target.title} : {}),
           before: action.spec.operation === 'note' ? null : target[key] ?? null, after: action.spec.resource === 'media' ? 'Xếp đúng file đã chọn vào hàng chờ phân tích' : action.spec.value,
-          warning: action.spec.resource === 'product' && target.publish_status === 'published' ? 'Chỉ lưu bản sửa chờ duyệt; bản đang công bố giữ nguyên. NIA không tự duyệt hoặc công bố bản sửa.' : action.spec.resource === 'media' ? 'Chỉ tạo job sau khi xác nhận. Kết quả phân tích vẫn cần bạn kiểm tra trước khi gán file.' : action.spec.operation === 'note' ? 'Chỉ ghi chú nội bộ; không gửi thông báo cho khách.' : action.spec.operation === 'status' && action.spec.value === 'done' ? 'Đã xử lý yêu cầu; không ghi nhận bán hàng/doanh thu.' : 'Xác nhận sẽ thay đổi bản ghi.' })
+          warning: website ? 'Thay đổi này có hiệu lực ngay trên website.' : action.spec.resource === 'product' && target.publish_status === 'published' ? 'Chỉ lưu bản sửa chờ duyệt; bản đang công bố giữ nguyên. NIA không tự duyệt hoặc công bố bản sửa.' : action.spec.resource === 'media' ? 'Chỉ tạo job sau khi xác nhận. Kết quả phân tích vẫn cần bạn kiểm tra trước khi gán file.' : action.spec.operation === 'note' ? 'Chỉ ghi chú nội bộ; không gửi thông báo cho khách.' : action.spec.operation === 'status' && action.spec.value === 'done' ? 'Đã xử lý yêu cầu; không ghi nhận bán hàng/doanh thu.' : 'Xác nhận sẽ thay đổi bản ghi.' })
       }).returning('*');
       return proposal;
     });
@@ -301,7 +371,20 @@ export class NiaActions {
       let mediaOutcome: Record<string,unknown> = {};
       let contentOutcome: Record<string,unknown> = {};
       let variantOutcome:Awaited<ReturnType<typeof confirmVariantAttribute>>|null=null;
-      if (action.spec.resource === 'import') {
+      if (action.spec.resource === 'menu_item' || action.spec.resource === 'banner') {
+        const {resource, target_id, operation, value} = action.spec;
+        if (resource === 'menu_item') {
+          await new MenuService(new MenuRepository(connection),logicUsers).updateMenuItem(target_id,{title:String(value)},user);
+        } else {
+          await new BannerService(new BannerRepository(connection),logicUsers).updateBanner(target_id,
+            operation === 'title' ? {title:String(value)} : {description:String(value)},user);
+        }
+        result = await trx(action.table).where({id:target_id}).first(operation);
+        if (!result || (result as Record<string,unknown>)[operation] !== value)
+          throw aiError('NIA_COMMIT_UNVERIFIED','Chưa lưu đúng nội dung yêu cầu.',409);
+        contentOutcome = {resource,state:'applied',before:target[operation],after:value,
+          ...(resource === 'menu_item' ? {menu_id:target.menu_id,link_target:target.link_target} : {display_mode:target.display_mode})};
+      } else if (action.spec.resource === 'import') {
         const service = new ImportWorkspaceService(new ImportWorkspaceRepository(connection),logicUsers);
         const value = action.spec.value as ImportAction;
         if (action.spec.operation === 'conflict') result = await service.resolveConflict(action.spec.target_id,{decision:value.decision!,note:value.note},user);
@@ -408,6 +491,16 @@ export class NiaActions {
   }
 
   private async target(trx: Knex.Transaction, action: ReturnType<typeof normalizeAction>, actor: import('../../common/auth/auth.types').CurrentUser) {
+    if (action.spec.resource === 'menu_item' || action.spec.resource === 'banner') {
+      if (!hasPrivilegedWorkflowAuthority(actor)) throw aiError('AUTH_FORBIDDEN','Chỉ Super Admin được sửa trực tiếp menu và banner.',403);
+      const row = await trx(action.table).where({id:action.spec.target_id,status:'active'}).whereNull('deleted_at').forUpdate().first();
+      if (row && action.spec.resource === 'menu_item') {
+        const parent = await trx('menu').where({id:row.menu_id,status:'active'}).whereNull('deleted_at').forShare().first('position');
+        if (!parent) return null;
+        return {...row,position:parent.position};
+      }
+      return row;
+    }
     if (action.spec.resource === 'import' && action.spec.operation==='apply') {
       const batch = await trx('import_batch').where({id:action.spec.target_id}).whereNull('deleted_at').forUpdate().first();
       const value = action.spec.value as ImportAction;
