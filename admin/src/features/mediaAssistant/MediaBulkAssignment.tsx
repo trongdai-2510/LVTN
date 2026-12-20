@@ -1,5 +1,6 @@
 'use client';
 
+import { mediaSaveHint } from './mediaAssistantTypes';
 import { useState } from 'react';
 import { MediaProductPicker } from './MediaProductPicker';
 import { MediaTargetModel } from './MediaTargetModel';
@@ -34,7 +35,7 @@ export function MediaBulkAssignment({ items, detail, jobs, busy, canPublish, rec
   function choose(next: ProductChoice) { setProduct(next); setChanging(false); setModel({ id: null, label: '' }); onProduct(next); }
 
   return <section className={styles.bulk} aria-label="Gán các tệp đã chọn">
-    <header className={styles.bulkHeading}><span>Gán nhiều tệp</span><h2>{remaining.length ? `${remaining.length} tệp sẽ nhận cùng sản phẩm` : items.length ? 'Đã xử lý các tệp đã chọn' : 'Chọn những tệp cùng sản phẩm'}</h2><p>Đánh dấu những tệp cùng sản phẩm, chọn nơi nhận rồi kiểm tra trước khi lưu.</p></header>
+    <header className={styles.bulkHeading}><span>Gán nhiều tệp</span><h2>{remaining.length ? `Gán ${remaining.length} tệp cho cùng một sản phẩm` : items.length ? 'Đã xử lý các tệp đã chọn' : 'Chọn những tệp cùng sản phẩm'}</h2><p>Đánh dấu những tệp cùng sản phẩm, chọn nơi nhận rồi kiểm tra trước khi lưu.</p></header>
     {remaining.length > 0 && <div className={styles.bulkDestination}>
       {(!product || changing) ? <MediaProductPicker label={`Chọn sản phẩm cho ${remaining.length} tệp đã chọn`} busy={busy} recent={recent} onChoose={choose} /> : <div className={styles.chosenProduct}><span>Sản phẩm nhận {remaining.length} tệp</span><strong>{product.name}{model.label ? ` · ${model.label}` : ''}</strong><button type="button" disabled={busy} onClick={() => setChanging(true)}>Đổi sản phẩm</button><MediaTargetModel groupId={product.id} variantId={model.id} busy={busy} onChange={(id, label) => setModel({ id, label })} /></div>}
       {product && changing && <button type="button" className={styles.textButton} disabled={busy} onClick={() => setChanging(false)}>Giữ sản phẩm đã chọn</button>}
@@ -49,8 +50,8 @@ export function MediaBulkAssignment({ items, detail, jobs, busy, canPublish, rec
       <button type="button" className={styles.removeFile} disabled={busy} onClick={() => onRemove(item.id)} aria-label={`Bỏ chọn ${item.original_filename}`}>Bỏ chọn</button>
     </li>)}</ul></>}
     <footer className={styles.bulkActions} data-page-actions>
-      <div><strong>{remaining.length ? `Đang chọn ${remaining.length} tệp` : done ? `Đã xử lý ${done} tệp` : 'Chưa chọn tệp nào'}</strong><p>{[hasImages ? canPublish ? 'Ảnh được lưu và công bố lên website.' : 'Ảnh được lưu và gửi duyệt.' : '', hasPdf ? 'PDF được lưu riêng tư.' : ''].filter(Boolean).join(' ')}</p>{progress && <p role="status">{progress}</p>}{error && <p role="alert" className={styles.warning}>{error}</p>}</div>
-      {busy && progress ? <button type="button" className={styles.secondary} onClick={onStop}>Dừng sau tệp hiện tại</button> : <button type="button" className={styles.primary} disabled={busy || !tasks.length || stale || reading || changing} onClick={() => onAssign(tasks)}>{canPublish && hasImages ? `Lưu ${remaining.length} tệp và công bố ảnh` : `Lưu ${remaining.length} tệp vào sản phẩm`}</button>}
+      <div><strong>{remaining.length ? `Đang chọn ${remaining.length} tệp` : done ? `Đã xử lý ${done} tệp` : 'Chưa chọn tệp nào'}</strong><p>{mediaSaveHint(canPublish, hasImages, hasPdf)}</p>{progress && <p role="status">{progress}</p>}{error && <p role="alert" className={styles.warning}>{error}</p>}</div>
+      {busy && progress ? <button type="button" className={styles.secondary} onClick={onStop}>Dừng sau tệp hiện tại</button> : <button type="button" className={styles.primary} disabled={busy || !tasks.length || stale || reading || changing} onClick={() => onAssign(tasks)}>{remaining.length ? `Gán ${remaining.length} tệp vào sản phẩm` : 'Gán tệp'}</button>}
     </footer>
   </section>;
 }

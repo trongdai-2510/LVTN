@@ -82,9 +82,9 @@ export function mediaMissingReply(sources:(Source&{evidence_id?:string})[]){
   const count=missing.reduce((sum,source)=>sum+Number(object(source.data).needs_information),0);
   const actions=sources.filter(source=>source.tool_name==='media_apply_matches');
   const sum=(key:string)=>actions.reduce((total,source)=>total+(Number(object(source.data)[key])||0),0);
-  const processed=sum('processed_now'),pending=sum('pending_review'),failed=sum('failed_count');
+  const processed=sum('processed_now'),duplicates=sum('duplicates'),pending=sum('pending_review'),failed=sum('failed_count');
   const conflicts=Array.isArray(first.conflicts)?first.conflicts:[],known=Array.isArray(first.sources)?first.sources:[];
   const question=conflicts.length?`Với tệp ${first.filename}, mã và thông số nào đúng trên tem sản phẩm?`:known.length?`Tệp ${first.filename} cần gán vào sản phẩm nào trong danh mục? Nếu chưa có sản phẩm, bạn cho biết để chuẩn bị phần cần tạo.`:`Bạn cho biết mã trên tem hoặc sản phẩm nhận tệp ${first.filename} là gì?`;
-  const answer=[processed?`Đã xử lý ${processed} tệp trong yêu cầu này.`:'Chưa gán thêm tệp.',pending?`${pending} thay đổi đang chờ duyệt.`:'',failed?`${failed} tệp chưa lưu được, cần kiểm tra lỗi.`:'',`Còn ${count} tệp cần xác nhận sản phẩm.`,question].filter(Boolean).join('\n');
+  const answer=[processed?`Đã gán ${processed-duplicates-pending} tệp mới.`:'Chưa gán thêm tệp.',duplicates?`${duplicates} tệp trùng, không thêm lại.`:'',pending?`${pending} thay đổi đang chờ duyệt.`:'',failed?`${failed} tệp chưa lưu được, cần kiểm tra lỗi.`:'',`Còn ${count} tệp cần xác nhận sản phẩm.`,question].filter(Boolean).join('\n');
   return {answer,source_ids:[...new Set(actions.flatMap(source=>source.evidence_id?[source.evidence_id]:[]))].slice(-24)};
 }

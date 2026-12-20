@@ -13,10 +13,10 @@ type Row=Record<string,unknown>;
 const object=(value:unknown):value is Row=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
 const rows=(value:unknown)=>Array.isArray(value)?value.filter(object):[];
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-type MediaState={id:string;batch:Row;counts:Row;items:Map<string,Row>;analysis:Row;live:boolean;processed:number;review:number;failed:number};
+type MediaState={id:string;batch:Row;counts:Row;items:Map<string,Row>;analysis:Row;live:boolean;processed:number;duplicates:number;review:number;failed:number};
 export function mediaQuestionFiles(state:MediaState){
   const pending=[...state.items.values()].filter(item=>!['applied','skipped'].includes(String(item.status))),examples=rows(state.analysis.missing_examples);
-  if(examples.length)return pending.filter(item=>examples.some(row=>row.item_id===item.id||row.filename===item.original_filename));
+  if(examples.length)return pending.filter(item=>examples.some(row=>row.item_id ? row.item_id===item.id : row.filename===item.original_filename));
   return state.analysis.needs_information===0?[]:pending.filter(item=>item.status!=='confirmed'&&!item.error_message);
 }
 
@@ -28,15 +28,15 @@ export function mediaWorkStates(sources:NiaEvidence[]) {
     if(source.tool_name!=='media_batch'||!object(data)||!object(data.batch)||!uuid(data.batch.id))continue;
     const existing=batches.get(data.batch.id),items=existing?.items??new Map<string,Row>();
     for(const item of rows(data.items))if(uuid(item.id)&&typeof item.original_filename==='string')items.set(item.id,item);
-    batches.set(data.batch.id,{id:data.batch.id,batch:data.batch,counts:object(data.counts)?data.counts:{},items,analysis:{},live:true,processed:0,review:0,failed:0});
+    batches.set(data.batch.id,{id:data.batch.id,batch:data.batch,counts:object(data.counts)?data.counts:{},items,analysis:{},live:true,processed:0,duplicates:0,review:0,failed:0});
   }
   for(const source of sources){
     const data=source.data;
     if(source.tool_name!=='media_apply_matches'||!object(data)||!uuid(data.batch_id))continue;
-    const state:MediaState=batches.get(data.batch_id)??{id:data.batch_id,batch:object(data.batch)?data.batch:{},counts:{},items:new Map<string,Row>(),analysis:{},live:false,processed:0,review:0,failed:0};
-    state.analysis=data;state.processed+=Number(data.processed_now)||0;state.review+=Number(data.pending_review)||0;state.failed+=Number(data.failed_count)||0;
+    const state:MediaState=batches.get(data.batch_id)??{id:data.batch_id,batch:object(data.batch)?data.batch:{},counts:{},items:new Map<string,Row>(),analysis:{},live:false,processed:0,duplicates:0,review:0,failed:0};
+    state.analysis=data;state.processed+=Number(data.processed_now)||0;state.duplicates+=Number(data.duplicates)||0;state.review+=Number(data.pending_review)||0;state.failed+=Number(data.failed_count)||0;
     if(!state.live){
-      state.counts={unfinished:(Number(data.needs_information)||0)+(Number(data.remaining_eligible)||0)+(Number(data.blocked_permissions)||0)};state.items.clear();
+      state.counts={unfinished:(Number(data.needs_information)||0)+(Number(data.remaining_eligible)||0)+(Number(data.failed_count??data.blocked_permissions)||0)};state.items.clear();
       for(const item of rows(data.missing_examples))if(uuid(item.item_id))state.items.set(item.item_id,{id:item.item_id,file_id:item.file_id,original_filename:item.filename,status:'unmatched',candidates:[]});
     }
     batches.set(data.batch_id,state);
@@ -54,7 +54,8 @@ function MediaQuestion({state,workflowId,followUp,canReply,busy,onReply,context,
   const item=pending.find(row=>row.id===selected)??pending.find(row=>row.original_filename===preferredFile)??pending[0];
   const remaining=typeof state.counts.unfinished==='number'?state.counts.unfinished:pending.length;
   const label=mediaBatchLabel({id:state.id,batch_name:typeof state.batch.batch_name==='string'?state.batch.batch_name:null,created_at:String(state.batch.created_at??''),status:String(state.batch.status??''),import_batch_id:null});
-  const missing=item?rows(state.analysis.missing_examples).find(row=>row.item_id===item.id||row.filename===item.original_filename):null;
+  const missing=item?rows(state.analysis.missing_examples).find(row=>row.item_id ? row.item_id===item.id : row.filename===item.original_filename):null;
+  const models=Array.isArray(missing?.matching_models)?[...new Set(missing.matching_models.filter((value): value is string=>typeof value==='string'&&!!value))]:[];
   const conflict=rows(missing?.conflicts)[0],source=rows(missing?.sources)[0];
   const waiting=canReply&&item&&remaining>0&&!(Number(state.analysis.remaining_eligible)>0);
   const nativeHref=`/media?batch_id=${state.id}${item?`&item_id=${String(item.id)}`:''}`;
@@ -70,7 +71,7 @@ function MediaQuestion({state,workflowId,followUp,canReply,busy,onReply,context,
       if(sent){setDrafts(previous=>({...previous,[String(item.id)]:''}));setProduct(null);}else setError('Chưa gửi được. Thông tin bạn nhập vẫn được giữ lại.');
     }catch{setError('Chưa gửi được. Thông tin bạn nhập vẫn được giữ lại.');}finally{setSubmitting(false);}
   }
-  const overview=<><strong>{label}</strong><span>{remaining} tệp còn cần xử lý{state.processed?` · ${state.processed} đã xử lý trong yêu cầu này`:''}</span></>;
+  const overview=<><strong>{label}</strong><span>{remaining} tệp còn cần xử lý{state.processed?` · ${state.processed} đã xử lý${state.duplicates ? `, gồm ${state.duplicates} tệp trùng` : ''}`:''}</span></>;
   if(!waiting)return <details className={styles.mediaWorkState}><summary>{overview}</summary><p className={styles.meta}>{remaining?'Mở đợt để xem các tệp và kết quả đã lưu.':'Không còn tệp chưa gán. Kiểm tra bản sửa chờ duyệt tại sản phẩm.'}</p>{onFocus&&pending.length>0&&<button type="button" disabled={busy} className={styles.mediaWorkLink} onClick={onFocus}>Xử lý đợt này</button>}<Link className={styles.mediaWorkLink} href={`/media?batch_id=${state.id}`}>Xem đợt ảnh và tài liệu →</Link></details>;
   return <section data-nia-next-step className={styles.mediaWorkState} aria-label={`Tiếp tục công việc: ${label}`}>
     <header>{overview}</header>
@@ -80,6 +81,7 @@ function MediaQuestion({state,workflowId,followUp,canReply,busy,onReply,context,
       {uuid(item.file_id)&&typeof item.mime_type==='string'&&item.mime_type.startsWith('image/')&&<MediaThumbnail file={{id:item.file_id,original_filename:String(item.original_filename),mime_type:item.mime_type}} className="h-16 w-16"/>}
       <div><span>Cần bạn xác nhận</span><strong>{String(item.original_filename)}</strong><Link href={nativeHref}>Xem tệp</Link></div>
     </div>
+    {models.length>1&&<p className={styles.clarificationFact}>Có nhiều mã khớp. Bạn chọn mã đúng cho tệp này nhé.<br/>{models.map(model=><button key={model} type="button" disabled={busy||submitting} className="mr-2 mt-2 rounded-lg border border-border bg-panel px-3 py-2 font-semibold text-primary" onClick={()=>{setMode('text');setDrafts(previous=>({...previous,[String(item.id)]:model}));}}>{model}</button>)}</p>}
     {conflict?<p className={styles.clarificationFact}>Nguồn ghi <strong>{String(conflict.source_model)}</strong>, sản phẩm hiện có ghi <strong>{String(conflict.current_model)}</strong>.</p>:source&&typeof source.model_code==='string'?<p className={styles.clarificationFact}>{typeof source.name==='string'?source.name:'Mã trong dữ liệu'} · <strong>{source.model_code}</strong>{typeof source.brand==='string'?` · ${source.brand}`:''}.</p>:null}
     <form onSubmit={event=>void reply(event)} className={styles.clarificationForm}>
       {followUp&&followUp.item_id===item.id&&<p className={styles.clarificationFact}>{followUp.question}</p>}

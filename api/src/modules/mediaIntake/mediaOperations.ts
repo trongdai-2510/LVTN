@@ -3,7 +3,8 @@ import type {Knex} from 'knex';
 import {appendBusinessEvent} from '../operations/operationsEvents';
 
 type Database=Knex|Knex.Transaction;
-const issue="(mi.status in ('unmatched','failed') or (mi.status='confirmed' and mi.error_message is not null))";
+const unresolved = "(mi.status='unmatched' or (mi.status='suggested' and jsonb_array_length(mi.candidates)>1))";
+const issue = `(${unresolved} or mi.status='failed' or (mi.status='confirmed' and mi.error_message is not null))`;
 export function mediaBlockedSql(db:Database,alias='s'){return db.raw(`exists(select 1 from media_intake_item mi where mi.batch_id=?? and ${issue})`,[`${alias}.id`]);}
 export async function mediaHasIssues(db:Database,batchId:string){return Boolean(await db('media_intake_item as mi').where('mi.batch_id',batchId).whereRaw(issue).first('mi.id'));}
 export async function mediaCountersMany(db:Database,batchIds:readonly string[]){
@@ -11,7 +12,7 @@ export async function mediaCountersMany(db:Database,batchIds:readonly string[]){
   const rows=await db('media_intake_item as mi').whereIn('mi.batch_id',[...batchIds]).groupBy('mi.batch_id').select('mi.batch_id',db.raw(`count(*) as total_files,
     count(*) filter(where mi.status='applied') as processed_files,
     count(*) filter(where mi.status='skipped') as skipped_files,
-    count(*) filter(where mi.status='unmatched') as unmatched_files,
+    count(*) filter(where ${unresolved}) as unmatched_files,
     count(*) filter(where mi.status='failed' or (mi.status='confirmed' and mi.error_message is not null)) as failed_files,
     count(*) filter(where mi.analyzed_at is not null) as analyzed_files`));
   return new Map(rows.map(row=>[String(row.batch_id),Object.fromEntries(Object.entries(row).filter(([key])=>key!=='batch_id').map(([key,value])=>[key,Number(value)])) as MediaCounts]));

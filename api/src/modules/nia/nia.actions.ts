@@ -129,11 +129,11 @@ export function normalizeAction(raw: ActionSpec): { spec: ActionSpec; permission
 export class NiaActions {
   constructor(private readonly connection: KnexService, private readonly policy: NiaPolicy) {}
 
-  async matchSingleFile(item: {id:string; original_filename:string; source_path?:string|null}, imports: boolean) {
+  async matchSingleFile(item: {id:string; original_filename:string; source_path?:string|null; candidates?:unknown; local_analysis?:unknown}, imports: boolean) {
     const [checked] = await readMediaSourceModels(this.connection.db, [{
-      id:item.id, original_filename:item.original_filename, source_path:item.source_path ?? undefined
+      ...item, source_path:item.source_path ?? undefined
     }],imports);
-    if (checked.matches.length !== 1 || checked.conflicts.length) return null;
+    if (checked.ambiguous || checked.matches.length !== 1 || checked.conflicts.length) return null;
     const [match] = checked.matches;
     return {product_group_id:match.groupId, product_variant_id:match.variantId, model_code:match.model_code,
       variant_name:match.variant_name, source_model:match.source?.model_code};
@@ -232,7 +232,7 @@ export class NiaActions {
     const inspected=await readMediaSourceModels(this.connection.db,items,actor.permissions.includes('import.read'));
     const kindFor=(id:string):'image'|'document'|null=>{const mime=String(items.find(row=>row.id===id)?.mime_type);return mime.startsWith('image/')?'image':mime==='application/pdf'?'document':null;};
     const canLink=(kind:string|null)=>actor.permissions.includes(kind==='image'?'product_group.update':'technical_document.create');
-    const eligible=inspected.flatMap(({item,matches})=>{const kind=kindFor(item.id);return kind&&canLink(kind)&&matches.length===1?[{item,match:matches[0],kind}]:[];});
+    const eligible=inspected.flatMap(({item,matches,conflicts,ambiguous})=>{const kind=kindFor(item.id);return kind&&canLink(kind)&&!ambiguous&&!conflicts.length&&matches.length===1?[{item,match:matches[0],kind}]:[];});
     const restricted=inspected.filter(({item,matches})=>matches.length===1&&kindFor(item.id)&&!canLink(kindFor(item.id)));
 
     const results:Array<{filename:string;state:string;duplicate?:boolean;message?:string}>=[];
@@ -254,12 +254,12 @@ export class NiaActions {
     const eligibleIds=new Set(eligible.map(row=>row.item.id));
     const restrictedIds=new Set(restricted.map(row=>row.item.id));
     const unresolved=inspected.filter(row=>!eligibleIds.has(row.item.id)&&!restrictedIds.has(row.item.id)),library=await readExistingMediaImages(this.connection.db,unresolved.map(row=>row.item));
-    return {source_permissions:[...(actor.permissions.includes('import.read')?['import.read']:[]),...['product_group.update','technical_document.create'].filter(code=>actor.permissions.includes(code))],checked_sources:['Danh mục và tên biến thể đang dùng',...(actor.permissions.includes('import.read')?['Mã và thương hiệu từ các lô đã áp dụng']:[]),'Nội dung ảnh trùng trong thư viện đã công bố'],batch_id:batchId,batch:{id:batchId,batch_name:batch.batch_name,created_at:batch.created_at,status:batch.status},checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-completed),needs_information:unresolved.length,blocked_permissions:restricted.length,
+    return {source_permissions:[...(actor.permissions.includes('import.read')?['import.read']:[]),...['product_group.update','technical_document.create'].filter(code=>actor.permissions.includes(code))],checked_sources:['Danh mục và tên biến thể đang dùng',...(actor.permissions.includes('import.read')?['Mã và thương hiệu từ các lô đã áp dụng']:[]),'Nội dung ảnh trùng trong thư viện đã công bố'],batch_id:batchId,batch:{id:batchId,batch_name:batch.batch_name,created_at:batch.created_at,status:batch.status},checked_files:items.length,processed_now:completed,duplicates:results.filter(row=>row.duplicate).length,pending_review:results.filter(row=>row.state==='pending_review').length,remaining_eligible:Math.max(0,eligible.length-results.length),needs_information:unresolved.length,blocked_permissions:restricted.length,
       results:[...results.filter(row=>row.state==='blocked'),...restricted.map(row=>({filename:row.item.original_filename,state:'blocked',message:kindFor(row.item.id)==='document'?'Tài khoản chưa có quyền thêm tài liệu kỹ thuật. Cần người có quyền xử lý tệp này.':'Tài khoản chưa có quyền cập nhật ảnh sản phẩm. Cần người có quyền xử lý tệp này.'}))].slice(0,5),processed_examples:results.filter(row=>row.state!=='blocked').slice(0,3),failed_count:results.filter(row=>row.state==='blocked').length+restricted.length,
       verified_sources:eligible.filter(row=>row.match.source).slice(0,20).map(({item,match})=>({filename:item.original_filename,current_model:match.model_code,source:match.source})),
       library_check:{complete:library.complete,checked:library.checked,unreadable:library.unreadable},
-      missing_examples:unresolved.slice(0,20).map(({item,sources,matches,conflicts})=>({item_id:item.id,file_id:item.file_id,filename:item.original_filename,sources:sources.slice(0,2),conflicts:conflicts.slice(0,5),existing_image_matches:library.matches.get(item.id)??[],reason:conflicts.length?'Mã ghi trong tên khớp nguồn nhưng trường model có phần số khác; cần xác nhận đúng mã và thông số trước khi gán.':matches.length>1?'Có nhiều đích cùng khớp; cần xác định đúng sản phẩm.':sources.length?'Có mã trong dữ liệu nhập, nhưng chưa tìm được đúng sản phẩm đang dùng theo cả mã và thương hiệu. Cần xác nhận bản ghi đích hoặc bổ sung sản phẩm từ nguồn này.':'Chưa tìm được mã khớp trong danh mục và dữ liệu nhập được phép đọc; cần mã hãng hoặc tài liệu ghi đúng đích.'})),
-      next_step:eligible.length>completed?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':unresolved.length?'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.':restricted.length?'Còn tệp cần người có quyền gán tương ứng xử lý. Không hỏi lại mã của các tệp đã nhận diện được.':'Đã xử lý hết phần đã kiểm tra. Báo số tệp đã xử lý, tệp trùng và thay đổi chờ duyệt theo kết quả; không hỏi thêm sản phẩm nhận.'};
+      missing_examples:unresolved.slice(0,20).map(({item,sources,matches,conflicts,ambiguous})=>({item_id:item.id,file_id:item.file_id,filename:item.original_filename,matching_models:matches.slice(0,5).map(m=>m.model_code),sources:sources.slice(0,2),conflicts:conflicts.slice(0,5),existing_image_matches:library.matches.get(item.id)??[],reason:conflicts.length?'Mã ghi trong tên khớp nguồn nhưng trường model có phần số khác; cần xác nhận đúng mã và thông số trước khi gán.':ambiguous?'Có nhiều mã hoặc gợi ý khác nhau. Cần xác nhận đúng sản phẩm.':sources.length?'Có mã trong dữ liệu nhập, nhưng chưa tìm được đúng sản phẩm đang dùng theo cả mã và thương hiệu. Cần xác nhận bản ghi đích hoặc bổ sung sản phẩm từ nguồn này.':'Chưa tìm được mã khớp trong danh mục và dữ liệu nhập được phép đọc; cần mã hãng hoặc tài liệu ghi đúng đích.'})),
+      next_step:eligible.length>results.length?'Tiếp tục xử lý phần đã khớp; không yêu cầu người dùng gán lại các tệp này.':unresolved.length?'Phần còn lại chưa đủ căn cứ. Hỏi mã đúng cho một tệp cụ thể; không báo cả đợt đã hoàn tất.':restricted.length?'Còn tệp cần người có quyền gán tương ứng xử lý. Không hỏi lại mã của các tệp đã nhận diện được.':'Đã xử lý hết phần đã kiểm tra. Báo số tệp đã xử lý, tệp trùng và thay đổi chờ duyệt theo kết quả; không hỏi thêm sản phẩm nhận.'};
   }
 
   async executeRequested(id:string,actorId:string,conversationId:string,guard?:{workflowId:string;leaseId:string;signal:AbortSignal;batchRunId?:string}) {
@@ -275,7 +275,17 @@ export class NiaActions {
           !requestsWebsiteEdit(workflow?.question ?? '',proposal)) {
         throw aiError('NIA_CONFIRM_TEXT','Cần xác nhận nội dung mới trước khi lưu.',409);
       }
-      if(proposal.status==='pending'&&proposal.spec.resource==='media'&&proposal.spec.operation==='link'&&!mediaLinkMatchesModel(proposal.preview)&&!mediaReplyConfirmsTarget(workflow?.checkpoint?.media_reply,proposal.preview))throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Mã trên tên tệp hoặc nguồn phân tích chưa khớp đầy đủ model đích. Chưa tự gán; cần người dùng xác định đúng model cho tệp này.',409);
+      if (proposal.status==='pending' && proposal.spec.resource==='media' && proposal.spec.operation==='link' &&
+          !mediaReplyConfirmsTarget(workflow?.checkpoint?.media_reply,proposal.preview)) {
+        const {before} = proposal.preview as {before:{item:{id:string};file:{original_filename:string}}};
+        const user=await actions.policy.actor(actorId,trx);
+        const [checked]=await readMediaSourceModels(trx,[{...before.item,original_filename:before.file.original_filename}],user.permissions.includes('import.read'),true);
+        const [match]=checked.matches, link=proposal.spec.value as MediaLink;
+        if (checked.ambiguous || checked.conflicts.length || checked.matches.length!==1 || match.groupId!==link.product_group_id || match.variantId!==link.product_variant_id ||
+            !mediaLinkMatchesModel(proposal.preview)) {
+          throw aiError('NIA_MEDIA_TARGET_UNVERIFIED','Tệp chưa khớp duy nhất một sản phẩm. Cần xác nhận model nhận tệp.',409);
+        }
+      }
       const confirmed=await actions.confirm(id,actorId,guard?.batchRunId===guard?.workflowId?guard?.batchRunId:undefined);
       const result=confirmed.result as {revision_id?:string;product_group_id?:string;state?:string};
       const actor=await actions.policy.actor(actorId,trx);
@@ -533,7 +543,7 @@ export class NiaActions {
     let verified_model_source;
     if(variant&&actor.permissions.includes('import.read')&&!mediaLinkMatchesModel({before:{item,group,variant,file}})){
       const [checked]=await readMediaSourceModels(trx,[{...item,original_filename:file.original_filename}],true,true);
-      if(checked.matches.length===1&&checked.matches[0].variantId===variant.id&&checked.matches[0].source){
+      if(!checked.ambiguous&&!checked.conflicts.length&&checked.matches.length===1&&checked.matches[0].variantId===variant.id&&checked.matches[0].source){
         verified_model_source={kind:'applied_import',variant_id:variant.id,...checked.matches[0].source};
         if(!action.permissions.includes('import.read'))action.permissions.push('import.read');
       }

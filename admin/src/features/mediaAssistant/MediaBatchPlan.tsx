@@ -6,6 +6,7 @@ import {endpoints} from '@/lib/api-endpoints';
 import {ArrowRight,CheckCircle2,Search} from '@/components/icons';
 import {MediaThumbnail} from './MediaThumbnail';
 import {makeTask,targetFromCandidates,taskIsCurrent,type MediaTask} from './mediaTask';
+import {isDuplicateMedia, mediaSaveHint} from './mediaAssistantTypes';
 import type {MediaBatchDetail,MediaItem,ProductChoice} from './mediaAssistantTypes';
 import type {MediaAnalysisJob} from './MediaAnalysisQueue';
 import styles from './mediaPlan.module.css';
@@ -63,10 +64,10 @@ export function MediaBatchPlan({detail,jobs,busy,canImage,canDocument,canPublish
       </section>}
       </div>
       {pending.some(item=>excluded.includes(item.id))&&<button type="button" className={styles.restore} disabled={busy} onClick={()=>{setManual(previous=>Object.fromEntries(Object.entries(previous).filter(([id])=>!excluded.includes(id))));setExcluded([]);}}>Hiện lại {excluded.filter(id=>pending.some(item=>item.id===id)).length} tệp đã để sau</button>}
-    </>:<div className={styles.doneList}>{done.map(item=><div key={item.id}><MediaThumbnail file={{id:item.file_id,original_filename:item.original_filename,mime_type:item.mime_type}}/><div><strong>{item.original_filename}</strong><span>{item.status==='skipped'?'Đã bỏ qua':item.status==='confirmed'?'Đã chọn sản phẩm · chưa lưu':item.applied_result?.some(entry=>entry.review_status==='pending_review')?'Đã lưu · chưa đưa lên website':item.applied_result?.some(entry=>entry.review_status==='rejected')?'Thay đổi đã được bỏ · cần chọn và gán lại':'Đã thêm vào sản phẩm'}</span></div><button type="button" onClick={()=>onInspect(item.id)}>Xem kết quả<ArrowRight size={16}/></button></div>)}{!done.length&&<p className={styles.empty}>Chưa có tệp đã xử lý.</p>}</div>}
+    </>:<div className={styles.doneList}>{done.map(item=><div key={item.id}><MediaThumbnail file={{id:item.file_id,original_filename:item.original_filename,mime_type:item.mime_type}}/><div><strong>{item.original_filename}</strong><span>{isDuplicateMedia(item)?'Trùng · không thêm lại':item.status==='skipped'?'Đã bỏ qua':item.status==='confirmed'?'Đã chọn sản phẩm · chưa lưu':item.applied_result?.some(entry=>entry.review_status==='pending_review')?'Đã lưu · chưa đưa lên website':item.applied_result?.some(entry=>entry.review_status==='rejected')?'Thay đổi đã được bỏ · cần chọn và gán lại':'Đã thêm vào sản phẩm'}</span></div><button type="button" onClick={()=>onInspect(item.id)}>Xem kết quả<ArrowRight size={16}/></button></div>)}{!done.length&&<p className={styles.empty}>Chưa có tệp đã xử lý.</p>}</div>}
     <footer data-page-actions className={styles.applyBar}>
-      <div><strong>{tasks.length} tệp / {groups.size} nhóm sản phẩm</strong><p>{canPublish?'Tệp sẽ được thêm vào sản phẩm; thay đổi ảnh được công bố lên website.':'Tệp sẽ được thêm; thay đổi ảnh được gửi người có quyền công bố.'}</p>{progress&&<p role="status">{progress}</p>}{error&&<p role="alert" className={styles.warning}>{error}</p>}{Object.keys(results).length>0&&!busy&&<p role="status">Đã xử lý {Object.keys(results).length} tệp. Kiểm tra kết quả trong mục Đã xử lý.</p>}</div>
-      {busy&&progress?<button type="button" onClick={onStop}>Dừng sau tệp hiện tại</button>:<button type="button" className={styles.applyButton} disabled={busy||!tasks.length} onClick={()=>onAssign(tasks)}>{canPublish?`Thêm ${tasks.length} tệp và công bố ảnh`:`Thêm ${tasks.length} tệp vào sản phẩm`}<ArrowRight size={17}/></button>}
+      <div><strong>{tasks.length} tệp / {groups.size} nhóm sản phẩm</strong><p>{mediaSaveHint(canPublish, tasks.some(task=>task.attachment.kind==='image'), tasks.some(task=>task.attachment.kind==='document'))}</p>{progress&&<p role="status">{progress}</p>}{error&&<p role="alert" className={styles.warning}>{error}</p>}{Object.keys(results).length>0&&!busy&&!error&&<p role="status">Đã xử lý {Object.keys(results).length} tệp. Kiểm tra kết quả trong mục Đã xử lý.</p>}</div>
+      {busy&&progress?<button type="button" onClick={onStop}>Dừng sau tệp hiện tại</button>:<button type="button" className={styles.applyButton} disabled={busy||!tasks.length} onClick={()=>onAssign(tasks)}>{`Gán ${tasks.length} tệp vào sản phẩm`}<ArrowRight size={17}/></button>}
     </footer>
   </section>;
 }

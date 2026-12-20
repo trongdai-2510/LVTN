@@ -1,9 +1,9 @@
 import type {Knex} from 'knex';
-import {mediaLinkMatchesModel} from './nia.media-link';
+import {hasCompetingMediaTarget,mediaModelCodes} from './nia.media-link';
 import {mediaFileDigest} from '../mediaIntake/mediaFileDigest';
 
 type Database=Knex|Knex.Transaction;
-export type MediaSourceItem={id:string;original_filename:string;source_path?:string;local_analysis?:unknown;file_id?:string};
+export type MediaSourceItem={id:string;original_filename:string;source_path?:string;candidates?:unknown;local_analysis?:unknown;file_id?:string};
 export type MediaSourceVariant={id:string;product_group_id:string;model_code:string|null;variant_name:string;brand_name:string|null};
 export type ImportedMediaModel={raw_data_id:string;import_batch_id:string;row_number:number;model_code:string;name:string;brand:string;source_file_name:string};
 export const mediaCode=(value:unknown)=>String(value??'').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -27,10 +27,15 @@ function omittedLetterAlias(stored:string|null,source:string){
 }
 
 export async function readMediaSourceModels(db:Database,items:MediaSourceItem[],allowImports:boolean,lockImports=false){
+  if(!items.length)return [];
   const variants=await db('product_variant as v').join('product_group as g','g.id','v.product_group_id').leftJoin('brand as b','b.id','g.brand_id')
     .where({'v.status':'active','g.status':'active'}).whereNull('v.deleted_at').whereNull('g.deleted_at')
     .select<MediaSourceVariant[]>('v.id','v.product_group_id','v.model_code','v.variant_name','b.name as brand_name');
-  const codes=[...new Set(items.map(item=>fileModelCode(item.original_filename)).filter(Boolean))];
+  const groups=await db('product_group as g').where('g.status','active').whereNull('g.deleted_at').whereNotNull('g.model_code')
+    .whereNotExists(db('product_variant as v').select(db.raw('1')).whereRaw('v.product_group_id=g.id').where('v.status','active').whereNull('v.deleted_at'))
+    .select('g.id','g.name','g.model_code');
+  const tokenLists=items.map(item=>mediaModelCodes(item.original_filename,item));
+  const codes=[...new Set(tokenLists.flat())];
   const sourceQuery=db('raw_data as r').join('import_batch as b','b.id','r.import_batch_id').where('b.status','applied').whereNull('b.deleted_at')
     .whereRaw("regexp_replace(upper(coalesce(r.raw_content->'cells'->>(b.column_mapping->>'model_code_column'),r.raw_content->'cells'->>'Mã SP model',r.raw_content->'cells'->>'Mã SP',r.raw_content->>'model_code','')),'[^A-Z0-9]','','g') = any(?::text[])",[codes])
     .select('r.id','r.import_batch_id','r.row_number','r.raw_content','b.column_mapping','b.source_file_name').orderBy('b.created_at','desc').orderBy('r.row_number').orderBy('r.id');
@@ -40,13 +45,34 @@ export async function readMediaSourceModels(db:Database,items:MediaSourceItem[],
     raw_data_id:row.id,import_batch_id:row.import_batch_id,row_number:row.row_number,source_file_name:row.source_file_name,
     model_code:String(cells[mapping.model_code_column]??cells['Mã SP model']??cells['Mã SP']??row.raw_content?.model_code??''),
     name:String(cells[mapping.product_variant_column]??cells['Tên hiển thị']??''),brand:String(cells[mapping.brand_column]??cells['Thương hiệu']??'')};});
-  return items.map(item=>({item,sources:sources.filter(source=>mediaCode(source.model_code)===fileModelCode(item.original_filename)),conflicts:variants.flatMap(variant=>{
-    const source=sources.find(row=>fileModelCode(item.original_filename)===mediaCode(row.model_code)&&mediaCode(row.brand)!==''&&mediaCode(row.brand)===mediaCode(variant.brand_name)&&titleContainsModel(variant.variant_name,row.model_code));
-    return source&&!omittedLetterAlias(variant.model_code,source.model_code)?[{product_group_id:variant.product_group_id,product_variant_id:variant.id,current_model:variant.model_code,title:variant.variant_name,source_model:source.model_code}]:[];
-  }),matches:variants.flatMap(variant=>{
-    const source=importedModelForVariant(item,variant,sources);
-    if(!mediaLinkMatchesModel({before:{file:{original_filename:item.original_filename},item,variant}})&&!source)return[];
-    return[{groupId:variant.product_group_id,variantId:variant.id,model_code:variant.model_code,variant_name:variant.variant_name,...(source?{source}:{})}];})}));
+  const byCode = new Map<string,ImportedMediaModel[]>();
+  for(const row of sources){
+    const key=mediaCode(row.model_code);
+    if(!byCode.has(key))byCode.set(key,[]);
+    byCode.get(key)!.push(row);
+  }
+  const catalog=variants.map(variant=>({variant,code:mediaCode(variant.model_code),brand:mediaCode(variant.brand_name)}));
+  return items.map((item,index)=>{
+    const tokens=new Set(tokenLists[index]);
+    const relevant=tokenLists[index].flatMap(token=>byCode.get(token)??[]);
+    const matches:Array<{groupId:string;variantId:string|null;model_code:string|null;variant_name:string;source?:ImportedMediaModel}>=[];
+    const conflicts:Array<{product_group_id:string;product_variant_id:string;current_model:string|null;title:string;source_model:string}>=[];
+    for (const {variant,code,brand} of catalog) {
+      const sources=brand?relevant.filter(row=>mediaCode(row.brand)===brand&&titleContainsModel(variant.variant_name,row.model_code)):[];
+      const conflict=sources.find(row=>!omittedLetterAlias(variant.model_code,row.model_code));
+      if(conflict){
+        conflicts.push({product_group_id:variant.product_group_id,product_variant_id:variant.id,current_model:variant.model_code,title:variant.variant_name,source_model:conflict.model_code});
+        continue;
+      }
+      const source=sources[0];
+      if(tokens.has(code)||source)matches.push({groupId:variant.product_group_id,variantId:variant.id,model_code:variant.model_code,variant_name:variant.variant_name,...(source?{source}:{})});
+    }
+    for(const group of groups)if(tokens.has(mediaCode(group.model_code))){
+      matches.push({groupId:group.id,variantId:null,model_code:group.model_code,variant_name:group.name});
+    }
+    const ambiguous=matches.length>1 || (matches.length===1 && hasCompetingMediaTarget(item,matches[0]));
+    return {item,sources:relevant,conflicts,matches,ambiguous};
+  });
 }
 
 /** An identical catalogue image is a source to inspect, not proof of one model: suppliers reuse photos. */

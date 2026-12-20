@@ -2,7 +2,7 @@ import type {Knex} from 'knex';
 import {aiError} from './ai.config';
 import {fingerprint,uuid,requirePermissions,NiaPolicy} from './nia.policy';
 import type {Evidence} from './nia.tools';
-import {mediaCode} from './nia.media-sources';
+import {mediaCode,readMediaSourceModels} from './nia.media-sources';
 
 export interface MediaReply {workflow_id:string;item_id:string;answer:string;product_group_id?:string;product_variant_id?:string|null}
 export interface SavedMediaReply {request:MediaReply;batch_id:string;filename:string;kind:'image'|'document';selection?:{product_group_id:string;product_variant_id:string|null;fingerprint:string;label:string}}
@@ -43,9 +43,11 @@ export async function bindMediaReply(db:Knex.Transaction,policy:NiaPolicy,actorI
   if(!groupId){
     const code=replyModelCode(request.answer);
     if(code){
-      const variants=await db('product_variant as v').join('product_group as g','g.id','v.product_group_id').where({'v.status':'active','g.status':'active'}).whereNull('v.deleted_at').whereNull('g.deleted_at').whereRaw("regexp_replace(upper(coalesce(v.model_code,'')),'[^A-Z0-9]','','g')=?",[code]).select('v.id','v.product_group_id').limit(2);
-      const groups=await db('product_group as g').where({'g.status':'active'}).whereNull('g.deleted_at').whereRaw("regexp_replace(upper(coalesce(g.model_code,'')),'[^A-Z0-9]','','g')=?",[code]).whereNotExists(db('product_variant as v').select(db.raw('1')).whereRaw('v.product_group_id=g.id').where('v.status','active').whereNull('v.deleted_at')).select('g.id').limit(2);
-      if(variants.length+groups.length===1){groupId=variants[0]?.product_group_id??groups[0].id;variantId=variants[0]?.id??null;}
+      const [checked] = await readMediaSourceModels(db,[{id:item.id,original_filename:code}],actor.permissions.includes('import.read'),true);
+      if (checked.matches.length===1 && !checked.conflicts.length) {
+        groupId=checked.matches[0].groupId;
+        variantId=checked.matches[0].variantId;
+      }
     }
   }
   if(groupId){

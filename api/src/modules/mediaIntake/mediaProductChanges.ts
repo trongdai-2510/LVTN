@@ -76,7 +76,7 @@ export async function applyConfirmedImage(trx:Knex.Transaction,actor:CurrentUser
     if(!incoming||!existing||await mediaFileDigest(incoming)!==preview.duplicate_file.sha256||await mediaFileDigest(existing)!==preview.duplicate_file.sha256)mediaSourceConflict('Nội dung ảnh trùng đã thay đổi. Hãy kiểm tra lại trước khi áp dụng.');
   }
   const result:MediaAppliedResult={kind:'image',product_group_id:attachment.product_group_id,product_variant_id:attachment.product_variant_id,record_id:preview.existing_record_id??'',added:false,...(preview.duplicate_file?{duplicate:true}:{})};
-  if(!preview.edit)return result;
+  if(!preview.edit)return {...result,duplicate:true};
   const edit=parseProductChildEdit(preview.edit);
   const effectiveFileId=preview.duplicate_file?.file_id??fileId;
   if(edit.kind!=='gallery.replace'||!edit.images?.some(image=>image.file_id===effectiveFileId&&image.product_variant_id===attachment.product_variant_id))mediaSourceConflict('Bản xem trước gán ảnh không khớp quyết định. Hãy xác nhận lại.');

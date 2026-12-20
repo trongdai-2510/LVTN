@@ -7,12 +7,14 @@ import {MediaThumbnail} from './MediaThumbnail';
 import {MediaBulkAssignment} from './MediaBulkAssignment';
 import {normalizeTaskText, type MediaTask} from './mediaTask';
 import {ErrorMessagePanel} from '@/components/ui/ErrorMessagePanel';
+import {isDuplicateMedia} from './mediaAssistantTypes';
 import type {MediaAttachment, MediaBatchDetail, MediaItem, ProductChoice} from './mediaAssistantTypes';
 import type {MediaAnalysisJob} from './MediaAnalysisQueue';
 import styles from './mediaReview.module.css';
 
 export function mediaItemOutcome(item: MediaItem) {
   if (item.status === 'skipped') return 'Đã bỏ qua';
+  if (isDuplicateMedia(item)) return 'Trùng · không thêm lại';
   if (item.status === 'applied') {
     if (item.applied_result?.some(result => result.review_status === 'rejected')) return 'Thay đổi đã bị từ chối';
     if (item.applied_result?.some(result => result.revision_id && result.review_status !== 'published')) return 'Đã lưu · cần duyệt';
@@ -20,6 +22,7 @@ export function mediaItemOutcome(item: MediaItem) {
   }
   if (item.status === 'confirmed') return 'Đã chọn đích · chưa lưu';
   if (item.status === 'failed') return 'Lưu chưa thành công';
+  if (item.candidates.length > 1) return `Có ${item.candidates.length} gợi ý · chọn sản phẩm`;
   if (item.status === 'suggested') return 'Có gợi ý · cần kiểm tra';
   return 'Cần chọn sản phẩm';
 }
@@ -35,10 +38,10 @@ export function MediaReviewWorkspace({detail,selectedId,onSelect,busy,jobs,canIm
   onAssign:(tasks:MediaTask[])=>void;onStop:()=>void;progress:string;assignmentError:string;results:Record<string,string>;
   error?:unknown;
 }) {
-  const [filter,setFilter]=useState<'pending'|'all'|'review'>('pending');
+  const [chosenFilter,setFilter]=useState<'pending'|'all'|'review'>('pending');
   const [query,setQuery]=useState('');
   const [folder,setFolder]=useState('');
-  const [selectionMode,setSelectionMode]=useState(false);
+  const [bulkMode,setSelectionMode]=useState(false);
   const [selection,setSelection]=useState<Record<string,MediaItem>>({});
   const [selectionEpoch,setSelectionEpoch]=useState(0);
   const [recent,setRecent]=useState<ProductChoice[]>([]);
@@ -46,6 +49,7 @@ export function MediaReviewWorkspace({detail,selectedId,onSelect,busy,jobs,canIm
   const fileList = useRef<HTMLDivElement>(null);
   const pending=detail.items.filter(item=>!['applied','skipped'].includes(item.status));
   const awaitingReview=detail.items.filter(item=>item.applied_result?.some(result=>result.revision_id&&result.review_status!=='published'));
+  const filter = (chosenFilter==='pending'&&!pending.length)||(chosenFilter==='review'&&!awaitingReview.length) ? 'all' : chosenFilter;
   const folderFor=(item:MediaItem)=>item.source_path.replace(/\\/g,'/').split('/').slice(0,-1).join('/');
   const folders=[...new Set(detail.items.map(folderFor).filter(Boolean))];
   const visible=(filter==='pending'?pending:filter==='review'?awaitingReview:detail.items).filter(item=>(!folder||folderFor(item)===folder)&&normalizeTaskText(`${item.original_filename} ${item.source_path}`).includes(normalizeTaskText(query)));
@@ -55,6 +59,7 @@ export function MediaReviewWorkspace({detail,selectedId,onSelect,busy,jobs,canIm
   const activeJob=selected&&jobs.some(job=>job.item_id===selected.id&&['queued','running'].includes(job.status));
   const selectable=(item:MediaItem)=>['pending','suggested','unmatched','failed','confirmed'].includes(item.status)&&detail.batch.status!=='applied'&&(item.mime_type.startsWith('image/')?canImage:canDocument)&&!jobs.some(job=>job.item_id===item.id&&['queued','running'].includes(job.status));
   const available=visible.filter(selectable);
+  const selectionMode = bulkMode && pending.length > 0;
   const selectedItems=Object.values(selection);
   const selectedCount=selectedItems.filter(item=>!['applied','skipped'].includes(detail.items.find(current=>current.id===item.id)?.status??'')).length;
   const allVisible=available.length>0&&available.every(item=>Boolean(selection[item.id]));
@@ -70,10 +75,10 @@ export function MediaReviewWorkspace({detail,selectedId,onSelect,busy,jobs,canIm
   function remember(product:ProductChoice){setRecent(previous=>[product,...previous.filter(entry=>entry.id!==product.id)].slice(0,3));}
   function toggle(item:MediaItem){setSelection(previous=>{const next={...previous};if(next[item.id])delete next[item.id];else next[item.id]=item;return next;});}
   return <section className={styles.workspace} aria-label="Kiểm tra từng tệp">
-    <div className={styles.workspaceTools}><div><strong>{selectionMode?`Đã chọn ${selectedCount} tệp`:'Nhiều ảnh cùng một sản phẩm?'}</strong>{!selectionMode&&<span>Chọn nhiều tệp để gán một lần, hoặc kiểm tra từng tệp bên dưới.</span>}</div>{(canImage||canDocument)&&<button type="button" disabled={busy} aria-pressed={selectionMode} onClick={()=>setSelectionMode(value=>!value)}>{selectionMode?'Quay lại từng tệp':'Chọn nhiều tệp'}</button>}</div>
+    {(selectionMode || pending.length>1 && (canImage || canDocument)) && <div className={styles.workspaceTools}><div><strong>{selectionMode?`Đã chọn ${selectedCount} tệp`:'Nhiều ảnh cùng một sản phẩm?'}</strong>{!selectionMode&&<span>Chọn nhiều tệp để gán một lần, hoặc kiểm tra từng tệp bên dưới.</span>}</div>{(canImage||canDocument)&&<button type="button" disabled={busy} aria-pressed={selectionMode} onClick={()=>setSelectionMode(value=>!value)}>{selectionMode?'Quay lại từng tệp':'Chọn nhiều tệp'}</button>}</div>}
     <aside className={styles.files} aria-label="Danh sách tệp trong đợt">
       <header><strong>Tệp trong đợt</strong><span>{pending.length} cần xử lý / {detail.items.length}</span></header>
-      <div className={styles.filters} role="group" aria-label="Lọc tệp"><button type="button" disabled={busy} aria-pressed={filter==='pending'} onClick={()=>setFilter('pending')}>Cần xử lý ({pending.length})</button>{awaitingReview.length>0&&<button type="button" disabled={busy} aria-pressed={filter==='review'} onClick={()=>setFilter('review')}>Bản sửa ({awaitingReview.length})</button>}<button type="button" disabled={busy} aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>Tất cả</button></div>
+      <div className={styles.filters} role="group" aria-label="Lọc tệp">{pending.length>0&&<button type="button" disabled={busy} aria-pressed={filter==='pending'} onClick={()=>setFilter('pending')}>Cần xử lý ({pending.length})</button>}{awaitingReview.length>0&&<button type="button" disabled={busy} aria-pressed={filter==='review'} onClick={()=>setFilter('review')}>Bản sửa ({awaitingReview.length})</button>}<button type="button" disabled={busy} aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>Tất cả</button></div>
       <label className={styles.search}><Search size={17}/><input type="search" aria-label="Tìm tệp trong đợt" placeholder="Tìm tên tệp…" disabled={busy} value={query} onChange={event=>setQuery(event.target.value)}/></label>
       {folders.length>1&&<select className={styles.folderFilter} aria-label="Lọc thư mục tệp" value={folder} disabled={busy} onChange={event=>setFolder(event.target.value)}><option value="">Tất cả thư mục</option>{folders.map(path=><option key={path} value={path}>{path}</option>)}</select>}
       {selectionMode&&<div className={styles.selectionTools}><label><input type="checkbox" ref={node=>{if(node)node.indeterminate=!allVisible&&available.some(item=>Boolean(selection[item.id]));}} disabled={busy||!available.length} checked={allVisible} onChange={()=>setSelection(previous=>{const next={...previous};available.forEach(item=>{if(allVisible)delete next[item.id];else next[item.id]=item;});return next;})}/>Chọn {available.length} tệp đang hiện</label><button type="button" disabled={busy||!selectedItems.length} onClick={()=>{setSelection({});setSelectionEpoch(value=>value+1);}}>Bỏ chọn tất cả</button></div>}

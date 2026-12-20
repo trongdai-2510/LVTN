@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MediaFilePreview } from './MediaFilePreview';
 import { MediaTargetModel } from './MediaTargetModel';
 import { MediaProductPicker } from './MediaProductPicker';
+import {isDuplicateMedia} from './mediaAssistantTypes';
 import type { MediaAttachment, MediaCandidate, MediaItem, ProductChoice } from './mediaAssistantTypes';
 import styles from './mediaSelection.module.css';
 
@@ -106,7 +107,7 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
       <MediaFilePreview item={item} />
       <div className="min-w-0 flex-1">
         {!embedded&&<h3 className="break-words font-semibold text-text">{item.original_filename}</h3>}
-        <div className="text-sm text-muted-foreground">{isImage ? 'Ảnh sản phẩm' : 'Tài liệu PDF'} · {needsProductReview?'Bản sửa cần xử lý':itemStatusLabels[item.status]}</div>
+        <div className="text-sm text-muted-foreground">{isImage ? 'Ảnh sản phẩm' : 'Tài liệu PDF'} · {isDuplicateMedia(item)?'Trùng':needsProductReview?'Bản sửa cần xử lý':itemStatusLabels[item.status]}</div>
         {item.error_message && <div className="mt-1 text-sm text-red-600">{item.error_message}</div>}
       </div>
     </div>
@@ -115,13 +116,13 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
     {!locked&&<header className={styles.assignmentHeading}><span>Sản phẩm nhận tệp</span><h3>{attachments.length?'Kiểm tra sản phẩm trước khi lưu':isImage?'Ảnh này thuộc sản phẩm nào?':'Tài liệu này thuộc sản phẩm nào?'}</h3></header>}
     {locked&&item.status==='skipped'&&<p role="status" className="rounded-lg bg-muted p-3 text-sm">Đã bỏ qua tệp này. Tệp chưa được gán vào sản phẩm.</p>}
     {locked&&item.status!=='skipped' && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-950" role="status">
-      <strong className="block">{hasProductReview?'Kết quả xử lý media':'Đã gán file vào sản phẩm'}</strong>
+      <strong className="block">{isDuplicateMedia(item)?'Tệp đã có trên sản phẩm, không thêm lại':hasProductReview?'Kết quả duyệt':'Đã gán tệp vào sản phẩm'}</strong>
       {item.applied_result?.length ? item.applied_result.map((result) => result.revision_id?<div key={result.record_id} className="mt-1">
         {result.review_status==='pending_review'?'Đã lưu đích gán ảnh; cần người có quyền đưa thay đổi lên website. ':result.review_status==='published'?'Đã thêm ảnh và hiển thị trên website. ':result.review_status==='rejected'?'Thay đổi gán ảnh đã được bỏ; ảnh trên website được giữ nguyên. ':'Chưa xác minh được trạng thái bản sửa. '}
         <Link href={`/product-groups/${result.product_group_id}?revision=${result.revision_id}`} className="font-semibold underline">Xem bản sửa tại sản phẩm</Link>
       </div>:<div key={result.record_id} className="mt-1">
-        {result.added ? 'Đã gán' : 'Đã có sẵn'} {result.kind === 'image' ? 'ảnh' : result.added ? 'PDF riêng tư' : 'PDF'} vào{' '}
-        <Link href={`/product-groups/${result.product_group_id}`} className="font-semibold underline">{item.target_labels?.[`${result.product_group_id}:${result.product_variant_id ?? ''}`] ?? 'sản phẩm'}</Link>.
+        {result.added ? result.kind === 'image' ? 'Đã gán ảnh vào' : 'Đã lưu PDF riêng tư cho' : 'Đã có trong'}{' '}
+        <Link href={`/product-groups/${result.product_group_id}`} className="font-semibold underline">{item.target_labels?.[`${result.product_group_id}:${result.product_variant_id ?? ''}`]?.replace(/^(.+) — \1$/, '$1') ?? 'sản phẩm'}</Link>.
       </div>) : (item.decision?.attachments ?? []).map((entry) => {
         const candidate = item.candidates.find((value) => value.groupId === entry.product_group_id && value.variantId === entry.product_variant_id);
         return <div key={`${entry.product_group_id}:${entry.product_variant_id ?? ''}`} className="mt-1">
