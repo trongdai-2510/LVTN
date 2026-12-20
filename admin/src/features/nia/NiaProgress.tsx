@@ -2,10 +2,14 @@
 import { apiClient } from '@/lib/api-client';
 import type { NiaWorkflow } from './nia.types';
 import styles from './nia.module.css';
-import {readablePlanText} from './niaPresentation';
+import {readablePlanText, toolLabels} from './niaPresentation';
 export function niaActivityLabel(flow:NiaWorkflow) {
-  const activities:Record<string,string>={operations_work_detail:'Đang đọc yêu cầu và phần còn vướng',media_apply_matches:'Đang đối chiếu và xử lý các tệp đã khớp',media_batch:'Đang kiểm tra những tệp chưa hoàn tất',product_search:'Đang tìm sản phẩm phù hợp',variant_list:'Đang đối chiếu các model trong danh mục',product_revision_resolution:'Đang so sánh với nội dung đang dùng',product_revision_resolve:'Đang áp dụng phần thay đổi đã kiểm tra',media_prepare_link:'Đang chuẩn bị gán tệp vào đúng sản phẩm',action_apply:'Đang lưu thay đổi qua quy trình nghiệp vụ',import_preview:'Đang kiểm tra dữ liệu của lô nhập',contact_detail:'Đang đọc yêu cầu khách gửi',quote_items:'Đang kiểm tra sản phẩm trong yêu cầu báo giá',content_get_draft:'Đang đọc nội dung trang',content_create_draft:'Đang tạo và lưu trang nháp',content_save:'Đang lưu nội dung theo quyền của bạn'};
-  return flow.activity?.tool_name?activities[flow.activity.tool_name]??'Đang kiểm tra dữ liệu cho công việc này':flow.steps.some(step=>step.status==='completed')?'Đang tổng hợp dữ liệu đã đọc để xử lý bước tiếp theo':'Đang đọc yêu cầu và xác định dữ liệu cần kiểm tra';
+  const activities:Record<string,string>={operations_work_detail:'Đang đọc yêu cầu và phần còn vướng',media_apply_matches:'Đang đối chiếu và xử lý các tệp đã khớp',media_batch:'Đang kiểm tra những tệp chưa hoàn tất',product_search:'Đang tìm sản phẩm phù hợp',product_detail:'Đang đọc thông tin sản phẩm',variant_specs:'Đang đọc thông số kỹ thuật',variant_technical_facts:'Đang đối chiếu nguồn thông số',variant_list:'Đang đối chiếu các model trong danh mục',product_revision_resolution:'Đang so sánh với nội dung đang dùng',product_revision_resolve:'Đang áp dụng phần thay đổi đã kiểm tra',media_prepare_link:'Đang chuẩn bị gán tệp vào đúng sản phẩm',action_apply:'Đang lưu thay đổi',import_preview:'Đang kiểm tra dữ liệu của lô nhập',contact_detail:'Đang đọc yêu cầu khách gửi',quote_items:'Đang kiểm tra sản phẩm trong yêu cầu báo giá',content_get_draft:'Đang đọc nội dung trang',content_create_draft:'Đang tạo và lưu trang nháp',content_save:'Đang lưu nội dung theo quyền của bạn'};
+  const active = flow.activity?.tool_name;
+  if (active) return activities[active] ?? toolLabels[active] ?? 'Đang kiểm tra dữ liệu';
+  const last = flow.evidence.at(-1);
+  const label = last && toolLabels[last.tool_name];
+  return label ? `Đang tổng hợp kết quả · ${label}` : 'Đang đọc yêu cầu…';
 }
 export function NiaProgress({flow,busy,perform,refresh,onNotice}:{flow:NiaWorkflow;busy:boolean;perform:(action:()=>Promise<void>)=>Promise<boolean>;refresh:()=>Promise<void>;onNotice:(text:string)=>void}) {
   if(!flow.plan&&!flow.resumable&&!['running','awaiting_confirmation'].includes(flow.status))return null;

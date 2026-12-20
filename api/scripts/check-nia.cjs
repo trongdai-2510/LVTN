@@ -26,6 +26,8 @@ require('./check-nia-coverage.cjs');
                 assert.equal(result.state, 'published');
                 assert.equal((await trx('page_content').where({ id: pageId }).first()).publish_status, 'published');
                 console.log('PASS: Super Admin edits preserve a published page without a second publish request');
+                const receipts = await app.get(NiaService).detail(conversationId, admin.id);
+                assert.equal(receipts.proposals[0].workflow_id, workflowId);
                 const matchedBefore = await trx('page_content').where({ id: pageId }).first();
                 const matching = await app.get(NiaActions).savePageContent({ ...args, expected_updated_at: matchedBefore.updated_at.toISOString() }, admin.id, conversationId, randomUUID(), { workflowId, leaseId, signal: new AbortController().signal });
                 assert.equal(matching.no_changes_needed, true);

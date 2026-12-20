@@ -2,9 +2,10 @@
 
 import { Copy, CheckCircle2, AlertTriangle } from '@/components/icons';
 import { apiClient } from '@/lib/api-client';
-import type { NiaDetail, NiaEvidence, NiaWorkflow,NiaMediaReply } from './nia.types';
+import type { NiaDetail, NiaEvidence, NiaWorkflow,NiaMediaReply,NiaProposal } from './nia.types';
 import { NiaEvidencePanel } from './NiaEvidencePanel';
-import { toolLabels,questionLabel } from './niaPresentation';
+import { toolLabels,questionLabel,proposalTurn } from './niaPresentation';
+import { NiaCurrentActivity } from './NiaCurrentActivity';
 import { NiaProgress } from './NiaProgress';
 import { NiaMediaWorkState,mediaWorkStates,mediaQuestionFiles } from './NiaMediaWorkState';
 import {NiaAnswer} from './NiaAnswer';
@@ -31,10 +32,10 @@ function failureMessage(code: string) {
   if (code === 'AI_RATE_LIMIT') return 'Nhà cung cấp AI đang giới hạn lượt gọi. Công việc được giữ lại; hãy thử lại sau.';
   if (code === 'AI_MALFORMED') return 'Dịch vụ AI trả về phản hồi chưa đọc được. Tiến độ đã lưu được giữ lại; chọn Tiếp tục công việc để thử lại từ phần đang làm.';
   if (code === 'AI_OUTPUT_LIMIT') return 'Phản hồi của dịch vụ AI bị cắt trước khi viết xong. Tiến độ đã lưu được giữ lại; chọn Tiếp tục công việc để xử lý tiếp.';
-  if (code === 'AI_TOOL_CALL_MISSING') return 'Dịch vụ AI chưa trả lời gọi công cụ làm việc dù đã được cấp công cụ. NIA đã dừng và giữ tiến độ; cần kiểm tra khả năng gọi công cụ của kết nối/model AI, không cần cấp lại quyền tài khoản.';
+  if (code === 'AI_TOOL_CALL_MISSING') return 'NIA chưa gọi được công cụ. Bạn thử tiếp tục công việc. Nếu lỗi lặp lại, hãy nhờ quản trị viên kiểm tra kết nối AI.';
   if (code === 'AI_TIMEOUT') return 'Dịch vụ AI phản hồi quá chậm. Nội dung và tiến độ đã lưu vẫn được giữ lại.';
   if (code === 'AI_LIVE_DISABLED') return 'Kết nối AI đang tắt. Hãy kiểm tra cấu hình dịch vụ.';
-  return 'NIA gặp lỗi xử lý và chưa hoàn tất việc này. Kiểm tra các thay đổi đã lưu bên dưới trước khi thử lại.';
+  return 'NIA chưa hoàn tất việc này. Bạn kiểm tra phần đã lưu trong lượt này trước khi thử lại nhé.';
 }
 export function NiaConversation({ detail, permissions, busy, perform, refresh, onNotice, onSelect, onRetry,onReply }: {
   detail: NiaDetail; permissions: string[]; busy: boolean;
@@ -46,9 +47,6 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
 }) {
   const canSelect = (resource: string) => editableNiaResources(permissions).some(item=>item===resource);
   const proposals=detail.proposals.filter(proposal=>proposal.required_permissions.every(code=>permissions.includes(code)));
-  const completed=proposals.filter(proposal=>proposal.status!=='pending');
-  const latestChange=completed.at(-1);
-  const history=completed.slice(0,-1);
   const superseded = new Set<string>();
   const attempts = new Map<string,NiaWorkflow[]>();
   detail.workflows.forEach((flow,index)=>{
@@ -56,8 +54,39 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
     const later=detail.workflows.slice(index+1).find(next=>next.question===flow.question&&['completed','awaiting_confirmation'].includes(next.status));
     if(later){superseded.add(flow.id);attempts.set(later.id,[...(attempts.get(later.id)??[]),flow]);}
   });
+  const turns = detail.workflows.filter(flow => !superseded.has(flow.id));
+  const byTurn = new Map(turns.map(flow => [flow.id, [] as NiaProposal[]]));
+  const previous: NiaProposal[] = [];
+  for (const proposal of proposals) {
+    const owner = proposalTurn(proposal, turns);
+    const group = owner ? byTurn.get(owner) : undefined;
+    (group ?? previous).push(proposal);
+  }
+  const card = (proposal: NiaProposal) => (
+    <NiaProposalCard key={proposal.id} proposal={proposal} permissions={permissions}
+      busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />
+  );
+  const changes = (items: NiaProposal[] = []) => {
+    if (!items.length) return null;
+    const pending = items.filter(item => item.status === 'pending');
+    const completed = items.filter(item => item.status !== 'pending');
+    const latest = completed.pop();
+    return <>
+      {pending.length > 0 && <NiaProposalSelection proposals={pending} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
+      {pending.map(card)}
+      {latest && card(latest)}
+      {completed.length > 0 && <details className={styles.sources}>
+        <summary>Thay đổi khác trong lượt này ({completed.length})</summary>{completed.map(card)}
+      </details>}
+    </>;
+  };
   return <>
-    {detail.workflows.filter(flow=>!superseded.has(flow.id)).map((flow) => {
+    {previous.length > 0 && <details className={styles.sources} open={previous.some(item => item.status === 'pending')}>
+      <summary>Thay đổi trước đó ({previous.length})</summary>
+      <NiaProposalSelection proposals={previous} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />
+      {previous.map(card)}
+    </details>}
+    {turns.map((flow) => {
       const canRead = (item: NiaEvidence) => item.required_permissions.every((code) => permissions.includes(code));
       const hidden = flow.evidence.some((item) => !canRead(item));
       const result = hidden ? { kind: 'insufficient', answer: 'Quyền truy cập đã thay đổi. Hãy tra cứu lại dữ liệu bạn được phép xem.',details:undefined,next_step:undefined } : flow.result;
@@ -68,23 +97,21 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
       return <article key={flow.id} className={styles.turn}>
         <div className={styles.userMessage}><span className="sr-only">Bạn</span>{!hidden&&flow.work_context&&canReadOperationsSource(permissions,flow.work_context.source_module)&&<strong className={styles.turnWorkTitle}>{flow.work_context.title}</strong>}<p>{questionLabel(flow.question)}</p></div>
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
+        {!hidden && flow.status === 'running' && <NiaCurrentActivity flow={flow} permissions={permissions} />}
         {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
         {!hidden&&<NiaMediaWorkState states={media} workflowId={flow.id} followUp={flow.result?.follow_up} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
         {result&&<NiaAnswer answer={result.answer} details={result.details} nextStep={current&&!flow.needs_refresh?result.next_step:null} compact={!flow.needs_refresh&&media.some(state=>mediaQuestionFiles(state).length>0)} detailed={/chi tiết|phân tích/i.test(flow.question)}/>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
         {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&flow.error_code!=='NIA_READ_ONLY'&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}
         {attempts.has(flow.id)&&<details className={styles.previousAttempts}><summary>{attempts.get(flow.id)!.length} lần thử trước</summary><ul>{attempts.get(flow.id)!.map(attempt=><li key={attempt.id}>{failureMessage(attempt.error_code??'')}</li>)}</ul></details>}
+        {changes(byTurn.get(flow.id))}
         {sources.length > 0 && <details className={styles.sources}><summary>Nguồn tham khảo ({sources.length})</summary><div>{sources.map((item) => <NiaEvidencePanel key={item.evidence_id} item={item} onSelect={onSelect} canSelect={canSelect} />)}{flow.steps.length > 0 && <details className={styles.execution}><summary>Chi tiết xử lý</summary><ul>{flow.steps.map((step) => <li key={step.id}>{toolLabels[step.tool_name] ?? 'Tra cứu dữ liệu'} · {step.status === 'completed' ? 'Hoàn tất' : 'Chưa hoàn tất'}</li>)}</ul></details>}</div></details>}
-        {result && <div className={styles.responseActions}>
-          <button type="button" aria-label="Sao chép câu trả lời" onClick={() => void perform(async () => { await navigator.clipboard.writeText(result.answer); onNotice('Đã sao chép.'); })}><Copy size={16} /></button>
-          <button type="button" disabled={busy} aria-label="Câu trả lời hữu ích" onClick={() => void perform(async () => { await apiClient.post(`${root}/workflows/${flow.id}/feedback`, { rating: 'helpful' }); onNotice('Đã lưu phản hồi.'); })}><CheckCircle2 size={16} /></button>
-          <button type="button" disabled={busy} aria-label="Báo câu trả lời cần kiểm tra" onClick={() => void perform(async () => { await apiClient.post(`${root}/workflows/${flow.id}/feedback`, { rating: 'incorrect' }); onNotice('Đã ghi nhận phản hồi.'); })}><AlertTriangle size={16} /></button>
+        {result && <div className={styles.responseActions} role="group" aria-label="Thao tác với câu trả lời">
+          <button type="button" aria-label="Sao chép câu trả lời" onClick={() => void perform(async () => { await navigator.clipboard.writeText(result.answer); onNotice('Đã sao chép.'); })}><Copy size={16} />Sao chép</button>
+          <button type="button" disabled={busy} aria-label="Hữu ích" onClick={() => void perform(async () => { await apiClient.post(`${root}/workflows/${flow.id}/feedback`, { rating: 'helpful' }); onNotice('Đã lưu phản hồi.'); })}><CheckCircle2 size={16} />Hữu ích</button>
+          <button type="button" disabled={busy} aria-label="Báo lỗi câu trả lời" onClick={() => void perform(async () => { await apiClient.post(`${root}/workflows/${flow.id}/feedback`, { rating: 'incorrect' }); onNotice('Đã ghi nhận phản hồi.'); })}><AlertTriangle size={16} />Báo lỗi</button>
         </div>}
       </article>;
     })}
-    <NiaProposalSelection proposals={detail.proposals.filter(p=>p.required_permissions.every(code=>permissions.includes(code)))} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />
-    {proposals.filter(proposal=>proposal.status==='pending').map((proposal) => <NiaProposalCard key={proposal.id} proposal={proposal} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />)}
-    {latestChange&&<NiaProposalCard proposal={latestChange} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice}/>}
-    {history.length>0&&<details className={styles.sources}><summary>Thay đổi trước đó ({history.length})</summary>{history.map(proposal=><NiaProposalCard key={proposal.id} proposal={proposal} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice}/>)}</details>}
   </>;
 }

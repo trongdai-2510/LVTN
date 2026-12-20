@@ -69,3 +69,15 @@ assert.equal(taskIsCurrent(pdfTask, { items: [{ ...pdf, status: 'applied' }] }),
 assert.equal(taskIsCurrent(pdfTask, { items: [{ ...pdf, local_analysis: { model: 'test', observed_codes: ['CODE-2'], visible_text: '', uncertainty: [] } }] }), false);
 assert.equal(taskIsCurrent(pdfTask, { items: [] }), false);
 console.log('PASS: PDF tasks target products directly and reject changed or missing file evidence');
+
+const { proposalTurn, questionLabel } = require(path.join(root, 'admin/src/features/nia/niaPresentation'));
+const pageResult = { page_content_id: 'page-1', updated_at: '2026-12-20T14:00:00Z' };
+const saveTurn = { id: 'save', evidence: [{ tool_name: 'content_save', data: pageResult }] };
+const lookupTurn = { id: 'lookup', evidence: [{ tool_name: 'product_search', data: {} }] };
+const turns = [saveTurn, lookupTurn];
+assert.equal(proposalTurn({ id: 'p', result: pageResult }, turns), 'save');
+assert.equal(proposalTurn({ id: 'p', result: pageResult }, [lookupTurn]), undefined);
+assert.equal(proposalTurn({ id: 'p', result: pageResult }, [...turns, { ...saveTurn, id: 'repeat' }]), undefined);
+assert.equal(proposalTurn({ id: 'p', workflow_id: 'repeat', result: pageResult }, turns), 'repeat');
+assert.equal(questionLabel('Tìm thông tin: Đèn MPE'), 'Đèn MPE');
+console.log('PASS: a lookup never inherits a previous page receipt, even for ambiguous legacy saves');

@@ -20,6 +20,7 @@ interface Workflow {
   usage: { input_tokens: number; output_tokens: number }; created_at: Date; finished_at: Date | null;
 }
 interface Execution {
+  proposal_id?: string | null;
   id: string; tool_name: string; arguments: Record<string, unknown>; required_permissions: string[];
   output?: Evidence; fingerprint: string; status: string; error_code: string | null; created_at: Date;
 }
@@ -74,6 +75,7 @@ export class NiaService implements OnModuleDestroy {
     const readCache = new Map<string, Promise<Evidence>>();
     const memoryIds=new Set((await this.memories(actorId,'',deadline)).items.map(item=>item.id));
     const items = [];
+    const proposalOwners = new Map<string, string>();
     for (const flow of workflows.reverse()) {
       const executions = await this.connection.db<Execution>('nia_tool_execution').where({ workflow_id: flow.id }).orderBy('created_at', 'asc').limit(80);
       let stale = (flow.checkpoint?.memory_ids ?? []).some(id=>!memoryIds.has(id));
@@ -87,6 +89,7 @@ export class NiaService implements OnModuleDestroy {
           continue;
         }
         if (isProposalTool(execution.tool_name)) {
+          if (execution.proposal_id) proposalOwners.set(execution.proposal_id, flow.id);
           if (execution.required_permissions.some((code) => !actor.permissions.includes(code))) stale = true;
           continue;
         }
@@ -117,7 +120,12 @@ export class NiaService implements OnModuleDestroy {
         item.result = { kind: 'insufficient', answer: 'Quyền đã thay đổi. Hãy đọc lại nguồn.', source_ids: [] };
       }
     }
-    return { conversation, workflows: items, proposals: await this.actions.list(id, actorId) };
+    const visible = await this.actions.list(id, actorId);
+    const proposals = visible.map(row => {
+      const page = row.spec.resource === 'content' ? row.result as { workflow_id?: string } | null : null;
+      return { ...row, workflow_id: proposalOwners.get(row.id) ?? page?.workflow_id };
+    });
+    return { conversation, workflows: items, proposals };
   }
 
   async send(id: string, actorId: string, question: string, requestKey: string, context: Record<string, unknown> = {}, profile: 'quick' | 'extended' = 'quick',mediaReply?:MediaReply) {

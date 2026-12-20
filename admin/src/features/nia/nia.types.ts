@@ -9,7 +9,7 @@ export type NiaWorkflow = { id: string; question: string; context?: NiaContext; 
   plan?: {objective:string;steps:{id:string;title:string;status:string}[];hypotheses:{question:string;status:string}[]} | null;
   result: { kind: string; answer: string; source_ids: string[];next_step?:string|null;details?:string;follow_up?:{item_id:string;question:string} } | null; evidence: NiaEvidence[];
   steps: { id: string; tool_name: string; status: string; error_code: string | null }[] };
-export type NiaProposal = { id: string; status: string; expires_at: string; required_permissions: string[]; result?: { state?: string; revision_id?: string;product_group_id?:string;review_status?:string;page_content_id?:string;public_path?:string;no_changes_needed?:boolean;title?:string } | null;
+export type NiaProposal = { id: string; workflow_id?: string; status: string; expires_at: string; required_permissions: string[]; result?: { state?: string; revision_id?: string;product_group_id?:string;review_status?:string;page_content_id?:string;updated_at?:string;change_id?:string;public_path?:string;no_changes_needed?:boolean;title?:string } | null;
   spec: { resource: string; target_id: string; operation: string; value: string | number | null | {attribute_name:string;attribute_value:string;add_if_missing:boolean} };
   preview: { field: string; before: unknown; after: unknown; warning: string;model_code?:string;product_group_id?:string } };
 export type NiaDetail = { conversation: { id: string; title: string }; workflows: NiaWorkflow[]; proposals: NiaProposal[] };
