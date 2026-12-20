@@ -65,7 +65,7 @@ export function normalizeLinkTarget(linkType: MenuItemLinkType, value: unknown, 
   const raw = typeof value === 'undefined' ? current : value;
   if (typeof raw !== 'string' || raw.trim() === '') throw validationError('link_target is required when link_type is not group.', { field: 'link_target' });
   const target = raw.trim();
-  if (linkType === 'internal' && !target.startsWith('/')) throw validationError('internal link_target must start with /.', { field: 'link_target' });
+  if (linkType === 'internal' && !/^\/(?![\/\\])/.test(target)) throw validationError('Hãy chọn một trang trong website.', { field: 'link_target' });
   if (linkType === 'anchor' && !target.startsWith('#')) throw validationError('anchor link_target must start with #.', { field: 'link_target' });
   if (linkType === 'external') {
     let parsed: URL;

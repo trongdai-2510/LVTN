@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { BannerDestinationPicker } from './BannerDestinationPicker';
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArchiveRestore,
   ArrowDown,
@@ -87,6 +87,8 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
   const [itemSaving, setItemSaving] = useState(false);
   const [itemReordering, setItemReordering] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState('');
+  const panelRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const [itemPanelOpen, setItemPanelOpen] = useState(false);
   const [itemDeletedScope] = useState<'active' | 'deleted' | 'all'>('active');
   const [pendingMenuAction, setPendingMenuAction] = useState<RecordAction | null>(null);
@@ -175,21 +177,21 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
     currentLinkType === 'external'
       ? { label: 'URL', placeholder: 'https://example.com' }
       : currentLinkType === 'anchor'
-        ? { label: 'Mỏ neo', placeholder: '#lien-he' }
+        ? { label: 'Vị trí trong trang', placeholder: '#lien-he' }
         : { label: 'Đường dẫn', placeholder: '/san-pham' };
 
-  useEffect(() => {
-    if (selectedItem) {
-      setItemForm(menuItemFormFromRecord(selectedItem));
-      setItemFieldErrors({});
-      return;
-    }
-
-    if (!selectedItemId) {
-      setItemForm(emptyMenuItemForm());
-      setItemFieldErrors({});
-    }
-  }, [selectedItem, selectedItemId]);
+  function revealEditor() {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const rect = panel.getBoundingClientRect();
+      if (rect.top < 76 || rect.top + Math.min(rect.height, 420) > window.innerHeight) {
+        panel.scrollIntoView({ block: 'start' });
+      }
+      panel.focus({ preventScroll: true });
+    });
+  }
 
   useEffect(() => {
     if (selectedItemId && !selectedItem) {
@@ -214,6 +216,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
   }
 
   function beginCreateItem(parentId = '') {
+    revealEditor();
     setSelectedItemId('');
     setItemForm(emptyMenuItemForm(parentId, nextSortOrderForParent(parentId, activeItems)));
     setItemFieldErrors({});
@@ -226,6 +229,11 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
   }
 
   function closeItemPanel() {
+    const opener = openerRef.current;
+    if (opener?.isConnected) {
+      opener.focus({ preventScroll: true });
+      opener.scrollIntoView({ block: 'nearest' });
+    }
     setItemPanelOpen(false);
     setSelectedItemId('');
     setItemForm(emptyMenuItemForm());
@@ -277,7 +285,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
     setError(null);
     setErrorContext('module-save');
     try {
-      const payload = normalizeMenuItemPayload(itemForm);
+      const payload = normalizeMenuItemPayload(itemForm, Boolean(selectedItemId));
       const result = selectedItemId
         ? await apiClient.put<RecordMap>(byId(endpoints.songThanh.menuItems, selectedItemId), payload)
         : await apiClient.post<RecordMap>(`${byId(endpoints.songThanh.menus, id)}/items`, payload);
@@ -403,7 +411,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
           <Settings className="h-4 w-4 text-muted-foreground" />
           <h2 className="text-sm font-semibold text-text">Cấu hình menu</h2>
         </div>
-        <form onSubmit={save} className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_260px_170px_auto] lg:items-end">
+        <form onSubmit={save} className="grid min-w-0 gap-3 p-4 sm:grid-cols-2 sm:items-end xl:grid-cols-[minmax(0,1fr)_230px_150px_auto]">
           <Field label="Tên menu" required error={fieldErrors.name}>
             <Input
               className={fieldErrors.name ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : ''}
@@ -468,9 +476,9 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
       </Card>
 
       {!isCreate ? (
-        <div className="grid min-h-[460px] gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid min-h-[460px] gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between gap-3 border-b border-border bg-muted px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted px-4 py-3">
               <div className="flex min-w-0 items-center gap-2">
                 <List className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0">
@@ -534,7 +542,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
             </div>
           </Card>
 
-          <div className="space-y-4">
+          <div ref={panelRef} tabIndex={-1} aria-label="Chỉnh sửa menu" role="region" className="min-w-0 scroll-mt-20 space-y-4 focus:outline-none">
             <Card className="overflow-hidden">
               <div className="flex items-center justify-between border-b border-border bg-muted px-4 py-3">
                 <div className="flex items-center gap-2">
@@ -547,7 +555,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
                   <button
                     type="button"
                     aria-label="Đóng"
-                    className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-text"
+                    className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-panel hover:text-text"
                     onClick={closeItemPanel}
                   >
                     <X className="h-4 w-4" />
@@ -556,7 +564,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
               </div>
               {itemPanelOpen ? (
                 <form onSubmit={saveMenuItem} className="space-y-3 p-4">
-                  <Field label={currentLinkType === 'group' ? 'Tên nhóm hiển thị' : 'Tên liên kết hiển thị'} required error={itemFieldErrors.title}>
+                  <Field label={currentLinkType === 'group' ? 'Tên nhóm hiển thị' : 'Tên hiển thị'} required error={itemFieldErrors.title}>
                     <Input
                       className={itemFieldErrors.title ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : ''}
                       value={itemForm.title}
@@ -586,13 +594,13 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
                     </Field>
                   ) : null}
 
-                  <Field label="Nằm dưới" error={itemFieldErrors.parent_id}>
+                  <Field label="Hiển thị bên dưới" error={itemFieldErrors.parent_id}>
                     <Select
                       value={itemForm.parent_id}
                       disabled={!canSaveItem}
                       onChange={(event) => updateItemField('parent_id', event.target.value)}
                     >
-                      <option value="">Cấp cao nhất</option>
+                      <option value="">Mục chính</option>
                       {parentCandidates.map((item) => (
                         <option key={String(item.id ?? '')} value={String(item.id ?? '')}>
                           {formatValue(item.title)}
@@ -611,7 +619,7 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
                     />
                   </Field>
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <div data-page-actions className="flex items-center gap-2 pt-1">
                     <Button type="submit" size="sm" className="flex-1" disabled={!canSaveItem || itemSaving}>
                       <Check className="h-3.5 w-3.5" />
                       {itemSaving ? 'Đang lưu' : 'Lưu mục'}
@@ -703,6 +711,9 @@ export function MenuDetailWorkspacePage({ id }: { id: string }) {
   );
 
   function editMenuItemFromTree(item: RecordMap) {
+    revealEditor();
+    setItemForm(menuItemFormFromRecord(item));
+    setItemFieldErrors({});
     setSelectedItemId(String(item.id ?? ''));
     setItemPanelOpen(true);
   }
@@ -757,7 +768,7 @@ function MenuItemRow({
     <div className="space-y-1.5">
       <div
         className={cn(
-          'flex items-center gap-2 rounded-sm border px-2.5 py-2 transition-colors',
+          'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 transition-colors',
           isSelected
             ? 'border-primary bg-blue-50/60'
             : 'border-border bg-panel hover:border-muted-foreground/30 hover:bg-muted/50'
@@ -766,13 +777,13 @@ function MenuItemRow({
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
           onClick={handleSelect}
           disabled={!canEdit && !canRestore}
           aria-label={`Chọn mục ${formatValue(item.title)}`}
         >
           <span
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground"
+            className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground md:flex"
             aria-hidden="true"
           >
             {isSub ? <CornerDownRight className="h-3.5 w-3.5" /> : <GripVertical className="h-4 w-4" />}
@@ -796,7 +807,7 @@ function MenuItemRow({
               ? 'Hiển thị'
               : 'Ẩn'}
         </Badge>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex min-w-0 basis-full items-center justify-between gap-1 border-t border-border pt-1 md:basis-auto md:border-0 md:pt-0">
           {canReorder && !archived ? (
             <>
               <button
@@ -822,7 +833,7 @@ function MenuItemRow({
           {allowChild ? (
             <button
               type="button"
-              aria-label="Thêm mục con"
+              aria-label={`Thêm mục con cho ${formatValue(item.title)}`}
               className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-35 md:h-9 md:w-9"
               disabled={disabled}
               onClick={() => onCreateChild(itemId)}
@@ -833,7 +844,7 @@ function MenuItemRow({
           {canEdit && !archived ? (
             <button
               type="button"
-              aria-label="Sửa mục menu"
+              aria-label={`Sửa mục ${formatValue(item.title)}`}
               className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-35 md:h-9 md:w-9"
               disabled={disabled}
               onClick={() => onSelect?.(item)}
@@ -1052,8 +1063,8 @@ function LinkTypeCardPicker({
     title: string;
   }> = [
     { key: 'internal', icon: Home, title: 'Trang trong web' },
-    { key: 'external', icon: ExternalLink, title: 'Link ngoài' },
-    { key: 'anchor', icon: Link2, title: 'Mỏ neo' },
+    { key: 'external', icon: ExternalLink, title: 'Trang web khác' },
+    { key: 'anchor', icon: Link2, title: 'Vị trí trong trang' },
     { key: 'group', icon: FolderTree, title: 'Nhóm' }
   ];
   return (
@@ -1102,8 +1113,8 @@ function normalizeMenuLinkType(value: unknown): MenuLinkType {
 
 function menuLinkTypeLabel(value: unknown) {
   const type = normalizeMenuLinkType(value);
-  if (type === 'external') return 'Link ngoài';
-  if (type === 'anchor') return 'Mỏ neo';
+  if (type === 'external') return 'Trang web khác';
+  if (type === 'anchor') return 'Vị trí trong trang';
   if (type === 'group') return 'Nhóm';
   return 'Trang trong web';
 }
@@ -1222,15 +1233,15 @@ function validateMenuItemForm(form: MenuItemForm, selectedItemId = ''): FormErro
   if (form.link_type === 'internal') {
     if (isBlank(form.link_target)) {
       errors.link_target = 'Nhập đường dẫn nội bộ cho mục menu.';
-    } else if (!form.link_target.trim().startsWith('/')) {
-      errors.link_target = 'Đường dẫn nội bộ phải bắt đầu bằng /.';
+    } else if (!/^\/(?![\/\\])/.test(form.link_target.trim())) {
+      errors.link_target = 'Hãy chọn một trang trong website.';
     }
   }
   if (form.link_type === 'anchor') {
     if (isBlank(form.link_target)) {
-      errors.link_target = 'Nhập mỏ neo cho mục menu.';
+      errors.link_target = 'Nhập vị trí cần mở, ví dụ #lien-he.';
     } else if (!form.link_target.trim().startsWith('#')) {
-      errors.link_target = 'Liên kết mỏ neo phải bắt đầu bằng #.';
+      errors.link_target = 'Vị trí trong trang phải bắt đầu bằng #.';
     }
   }
   if (form.link_type === 'external') {
@@ -1244,7 +1255,7 @@ function validateMenuItemForm(form: MenuItemForm, selectedItemId = ''): FormErro
   return errors;
 }
 
-function normalizeMenuItemPayload(form: MenuItemForm) {
+function normalizeMenuItemPayload(form: MenuItemForm, editing: boolean) {
   return {
     parent_id: form.parent_id.trim() ? form.parent_id.trim() : null,
     title: form.title.trim(),
@@ -1255,7 +1266,7 @@ function normalizeMenuItemPayload(form: MenuItemForm) {
         : form.link_target.trim()
           ? form.link_target.trim()
           : null,
-    sort_order: form.sort_order.trim() ? Number(form.sort_order.trim()) : undefined,
+    sort_order: !editing && form.sort_order.trim() ? Number(form.sort_order.trim()) : undefined,
     status: form.status.trim() || 'active'
   };
 }
