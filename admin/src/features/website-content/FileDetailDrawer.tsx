@@ -1,5 +1,7 @@
 'use client';
 
+import { canPreviewImage } from './AdminFileThumbnail';
+
 import { Archive, ChevronRight, Download, RefreshCcw } from '@/components/icons';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -172,7 +174,7 @@ export function FileDetailDrawer({
 }) {
   const archived = Boolean(file.deleted_at) || String(file.status ?? '').toLowerCase() === 'archived';
   const usageGroup = deriveFileUsageGroup({ file, usages });
-  const isImage = String(file.mime_type ?? '').startsWith('image/');
+  const isImage = canPreviewImage(file);
   const previewUrl = useFilePreviewUrl(open && isImage && file.id ? String(file.id) : null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
@@ -267,7 +269,7 @@ export function FileDetailDrawer({
               </div>
 
               {/* Actions — nhỏ gọn */}
-              <div className="flex gap-2 border-b border-border px-5 py-3">
+              <div className="flex flex-wrap gap-2 border-b border-border px-5 py-3">
                 <Button
                   type="button"
                   variant="secondary"
@@ -275,7 +277,7 @@ export function FileDetailDrawer({
                   disabled={!file.id || archived || downloading}
                   onClick={handleDownload}
                 >
-                  <Download className="h-3.5 w-3.5" /> {downloading ? 'Đang tải' : 'Tải xuống'}
+                  <Download className="h-3.5 w-3.5" /> {downloading ? 'Đang tải' : /\.(jpe?g|png|webp)$/i.test(downloadFilename(file)) ? 'Tải ảnh gốc' : 'Tải xuống'}
                 </Button>
                 <Button
                   type="button"

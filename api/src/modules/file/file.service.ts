@@ -32,10 +32,9 @@ import {
   prepareUploadedFileLibraryAsset,
   removeStoredFileLibraryAsset,
   type UploadedFileLibraryAsset,
-  validateUploadedFileLibraryAsset,
-  processImageBuffer,
-  isProcessableImage
+  validateUploadedFileLibraryAsset
 } from './file-upload';
+import { isWebpImage, validateRasterImage } from './image-processor';
 import {
   isPathWithinFileLibraryStorageRoot,
   isPathWithinImportWorkbookStorageRoot,
@@ -153,11 +152,17 @@ export class FileService {
     );
     const { file } = readableFile;
 
-    if (!file.mime_type.startsWith('image/')) {
+    // Older imports may have recorded WebP images as generic binary files.
+    let mimeType = file.mime_type;
+    if (mimeType === 'application/octet-stream' && /\.webp$/i.test(file.original_filename)) {
+      const source = 'buffer' in readableFile ? readableFile.buffer : readableFile.resolvedPath;
+      if (await isWebpImage(source)) mimeType = 'image/webp';
+    }
+    if (!mimeType.startsWith('image/')) {
       throw this.notFound('Image preview was not found.');
     }
 
-    if (file.mime_type === 'image/svg+xml') {
+    if (mimeType === 'image/svg+xml') {
       const original = 'buffer' in readableFile
         ? readableFile.buffer
         : await readFile(readableFile.resolvedPath);
@@ -176,7 +181,7 @@ export class FileService {
       return;
     }
 
-    response.setHeader('Content-Type', file.mime_type);
+    response.setHeader('Content-Type', mimeType);
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader(
@@ -304,12 +309,7 @@ export class FileService {
       file!.size = file!.buffer.length;
     }
 
-    let processedBuffer: Buffer | undefined;
-    if (isProcessableImage(extension)) {
-      const processed = await processImageBuffer(file!.buffer, extension);
-      if (!processed) throw new AppError({ code: ErrorCodes.VALIDATION_ERROR, message: 'Không xử lý được nội dung ảnh đã tải lên.', statusCode: HttpStatus.BAD_REQUEST, details: { field: 'file' } });
-      processedBuffer = processed.buffer;
-    }
+    await validateRasterImage(file!.buffer, extension);
 
     const purpose = normalizeFilePurpose(input.purpose);
     const r2Storage =
@@ -317,19 +317,9 @@ export class FileService {
     const storedFile =
       storageDriver === 'r2'
         ? await r2Storage!.putFile(
-            prepareUploadedFileLibraryAsset(
-              file!,
-              extension,
-              mimeType,
-              processedBuffer
-            )
+            prepareUploadedFileLibraryAsset(file!, extension, mimeType)
           )
-        : await persistUploadedFileLibraryAsset(
-            file!,
-            extension,
-            mimeType,
-            processedBuffer
-          );
+        : await persistUploadedFileLibraryAsset(file!, extension, mimeType);
 
     try {
       const created = await this.fileRepository.create({

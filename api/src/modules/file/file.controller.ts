@@ -47,6 +47,11 @@ export class FileController {
     @UploadedFile() file: UploadedFileLibraryAsset | undefined,
     @Body() body: UploadFileDto
   ) {
+    // Multer reads multipart filenames as Latin-1 unless the client specifies a charset.
+    if (file && /^[\x00-\xff]+$/.test(file.originalname)) {
+      const decoded = Buffer.from(file.originalname, 'latin1').toString('utf8');
+      if (!decoded.includes('\uFFFD')) file.originalname = decoded;
+    }
     return this.fileService.uploadFile(file, body);
   }
 

@@ -13,7 +13,12 @@ export type AdminPreviewFile = {
   mime_type: string;
 };
 
-const previewUrlCache = new Map<string, string | null>();
+export function canPreviewImage(file: { mime_type?: unknown; original_filename?: unknown }) {
+  return String(file.mime_type ?? '').startsWith('image/') ||
+    (file.mime_type === 'application/octet-stream' && /\.webp$/i.test(String(file.original_filename)));
+}
+
+const previewUrlCache = new Map<string, string>();
 const previewRequestCache = new Map<string, Promise<string | null>>();
 
 async function loadPreviewUrl(fileId: string): Promise<string | null> {
@@ -36,7 +41,6 @@ async function loadPreviewUrl(fileId: string): Promise<string | null> {
       previewUrlCache.set(fileId, objectUrl);
       return objectUrl;
     } catch {
-      previewUrlCache.set(fileId, null);
       return null;
     } finally {
       previewRequestCache.delete(fileId);
@@ -52,7 +56,7 @@ export function AdminFileThumbnail({
   alt,
   className,
   enabled = true,
-  emptyLabel = 'Chưa có preview',
+  emptyLabel = 'Chưa có ảnh xem trước',
   onDimensions
 }: {
   file: AdminPreviewFile | null;
@@ -63,7 +67,7 @@ export function AdminFileThumbnail({
   onDimensions?: (width: number, height: number) => void;
 }) {
   const previewableFile =
-    file && file.mime_type.startsWith('image/') ? file : null;
+    file && canPreviewImage(file) ? file : null;
   const [src, setSrc] = useState<string | null>(() =>
     previewableFile ? (previewUrlCache.get(previewableFile.id) ?? null) : null
   );

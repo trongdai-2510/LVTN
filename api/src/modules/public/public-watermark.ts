@@ -15,9 +15,7 @@ const WATERMARK_OPACITY = 0.55;
 const WATERMARK_MARGIN_RATIO = 0.045;
 const WATERMARK_MARGIN_MAX = 24;
 
-type CachedLogo = { buffer: Buffer; width: number; height: number };
-
-let watermarkLogoCache: CachedLogo | null = null;
+let watermarkLogoCache: Buffer | null = null;
 
 async function applyOpacity(pngBuffer: Buffer, opacity: number): Promise<Buffer> {
   const { data, info } = await sharp(pngBuffer)
@@ -35,7 +33,7 @@ async function applyOpacity(pngBuffer: Buffer, opacity: number): Promise<Buffer>
     .png()
     .toBuffer();
 }
-async function getWatermarkLogo(): Promise<CachedLogo> {
+async function getWatermarkLogo(): Promise<Buffer> {
   if (watermarkLogoCache) {
     return watermarkLogoCache;
   }
@@ -50,48 +48,54 @@ async function getWatermarkLogo(): Promise<CachedLogo> {
     trimmed = await sharp(raw).ensureAlpha().png().toBuffer();
   }
 
-  const faded = await applyOpacity(trimmed, WATERMARK_OPACITY);
-  const metadata = await sharp(faded).metadata();
-
-  watermarkLogoCache = {
-    buffer: faded,
-    width: metadata.width ?? 300,
-    height: metadata.height ?? 92
-  };
-
+  watermarkLogoCache = await applyOpacity(trimmed, WATERMARK_OPACITY);
   return watermarkLogoCache;
 }
 
-export function isWatermarkableMimeType(mimeType: string): boolean {
-  return IMAGE_MIME_TYPES.has(mimeType);
+export function isRasterImage(file: { mime_type: string; original_filename: string }): boolean {
+  return IMAGE_MIME_TYPES.has(file.mime_type) ||
+    (file.mime_type === 'application/octet-stream' && /\.webp$/i.test(file.original_filename));
 }
 
-export async function applyWatermark(imageBuffer: Buffer): Promise<Buffer> {
-  const logo = await getWatermarkLogo();
-  const metadata = await sharp(imageBuffer).metadata();
-  const imageWidth = metadata.width ?? 800;
-  const imageHeight = metadata.height ?? 600;
+type DisplayFormat = 'webp' | 'png' | 'jpeg';
 
-  const aspectRatio = logo.width / logo.height;
-  const watermarkWidth = Math.round(
-    Math.max(
-      WATERMARK_MIN_WIDTH,
-      Math.min(imageWidth * WATERMARK_WIDTH_RATIO, WATERMARK_MAX_WIDTH)
-    )
-  );
-  const watermarkHeight = Math.round(watermarkWidth / aspectRatio);
-  const margin = Math.round(Math.min(imageWidth * WATERMARK_MARGIN_RATIO, WATERMARK_MARGIN_MAX));
+export async function renderPublicImage(
+  source: Buffer,
+  format: DisplayFormat,
+  watermark: boolean
+): Promise<Buffer> {
+  const image = sharp(source, { limitInputPixels: 25_000_000, failOn: 'error' });
+  const meta = await image.metadata();
+  if (!meta.width || !meta.height || !['jpeg', 'png', 'webp'].includes(meta.format)) {
+    throw new Error('Invalid raster image');
+  }
 
-  const resizedWatermark = await sharp(logo.buffer)
-    .resize(watermarkWidth, watermarkHeight, { fit: 'inside' })
-    .png()
-    .toBuffer();
+  const { width, height } = meta.autoOrient;
+  const scale = Math.min(1, 1920 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  image.rotate().resize(w, h, { fit: 'fill' });
 
-  const top = Math.max(0, imageHeight - watermarkHeight - margin);
-  const left = Math.max(0, imageWidth - watermarkWidth - margin);
+  if (watermark) {
+    const logo = await getWatermarkLogo();
+    const margin = Math.min(Math.round(w * WATERMARK_MARGIN_RATIO), WATERMARK_MARGIN_MAX, Math.floor(h / 4));
+    const logoWidth = Math.min(
+      Math.max(WATERMARK_MIN_WIDTH, Math.round(w * WATERMARK_WIDTH_RATIO)),
+      WATERMARK_MAX_WIDTH, w - 2 * margin
+    );
+    const { data, info } = await sharp(logo)
+      .resize(logoWidth, h - 2 * margin, { fit: 'inside' })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    image.composite([{ input: data, top: h - margin - info.height, left: w - margin - info.width }]);
+  }
 
-  return sharp(imageBuffer)
-    .composite([{ input: resizedWatermark, top, left }])
-    .png()
-    .toBuffer();
+  // Sharp removes EXIF (including GPS coordinates) from the display copy.
+  if (format === 'webp') return image.webp({ quality: 82 }).toBuffer();
+  if (format === 'jpeg') return image.jpeg({ quality: 84 }).toBuffer();
+  return image.png().toBuffer();
+}
+
+export function applyWatermark(imageBuffer: Buffer): Promise<Buffer> {
+  return renderPublicImage(imageBuffer, 'png', true);
 }

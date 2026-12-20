@@ -128,7 +128,10 @@ export function FileUploadModal({
         </Field>
         {selectedFile ? (
           <p className="text-xs text-muted-foreground">
-            Đã chọn: <span className="font-medium text-text">{selectedFile.name}</span>
+            <span className="break-all font-medium text-text">{selectedFile.name}</span>
+            {/\.(jpe?g|png|webp)$/i.test(selectedFile.name) && (
+              <span className="mt-1 block">Kho tệp giữ ảnh gốc. Website dùng bản nhẹ hơn để tải nhanh.</span>
+            )}
           </p>
         ) : null}
         {error ? (

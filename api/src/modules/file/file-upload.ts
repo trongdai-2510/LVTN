@@ -203,15 +203,13 @@ export function validateUploadedFileLibraryAsset(
 export async function persistUploadedFileLibraryAsset(
   file: UploadedFileLibraryAsset,
   extension: keyof typeof ALLOWED_FILE_UPLOADS,
-  mimeType: string,
-  processedBuffer?: Buffer
+  mimeType: string
 ): Promise<StoredFileLibraryAsset> {
   await mkdir(FILE_LIBRARY_STORAGE_ROOT, { recursive: true });
   const prepared = prepareUploadedFileLibraryAsset(
     file,
     extension,
-    mimeType,
-    processedBuffer
+    mimeType
   );
   const storedPath = resolve(
     FILE_LIBRARY_STORAGE_ROOT,
@@ -231,40 +229,20 @@ export async function persistUploadedFileLibraryAsset(
 export function prepareUploadedFileLibraryAsset(
   file: UploadedFileLibraryAsset,
   extension: keyof typeof ALLOWED_FILE_UPLOADS,
-  mimeType: string,
-  processedBuffer?: Buffer
+  mimeType: string
 ): PreparedFileLibraryAsset {
   const safeOriginalName = (file.originalname || `upload${extension}`)
     .replace(/[^\w.\-]+/g, '_')
     .slice(0, MAX_ORIGINAL_FILENAME_LENGTH);
-  let finalBuffer = file.buffer;
-  let finalMimeType = mimeType;
-  let finalOriginalName = file.originalname || safeOriginalName;
-  let storageFilename = safeOriginalName;
-
-  if (processedBuffer) {
-    const nameWithoutExt = safeOriginalName.replace(/\.[^.]+$/, '');
-    finalBuffer = processedBuffer;
-    finalMimeType = 'image/webp';
-    finalOriginalName = `${
-      file.originalname
-        ? file.originalname.replace(/\.[^.]+$/, '')
-        : nameWithoutExt
-    }.webp`;
-    storageFilename = `${nameWithoutExt}.webp`;
-  }
-
   return {
-    buffer: finalBuffer,
-    originalFilename: finalOriginalName,
-    storageFilename,
-    fileSize: finalBuffer.length,
-    mimeType: finalMimeType
+    buffer: file.buffer,
+    originalFilename: file.originalname || safeOriginalName,
+    storageFilename: safeOriginalName,
+    fileSize: file.buffer.length,
+    mimeType
   };
 }
 
 export async function removeStoredFileLibraryAsset(path: string): Promise<void> {
   await rm(path, { force: true });
 }
-
-export { isProcessableImage, processImageBuffer } from './image-processor';

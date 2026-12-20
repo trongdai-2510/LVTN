@@ -11,7 +11,7 @@ import { DashboardService } from "../dashboard/dashboard.service";
 import { RedirectRepository } from "../redirect/redirect.repository";
 import { isPathWithinFileLibraryStorageRoot, resolveStoredFilePath } from "../file/file-storage";
 import { R2StorageAdapter, isR2FileLibraryObjectKey } from "../file/r2-storage";
-import { applyWatermark, isWatermarkableMimeType } from "./public-watermark";
+import { applyWatermark, isRasterImage, renderPublicImage } from "./public-watermark";
 import { PublicProductFileRepository } from "./public-product-file.repository";
 import { PublicBannerListQueryDto, PublicBrandListQueryDto, CreatePublicContactRequestDto, PublicNewsListQueryDto, PublicProjectListQueryDto, CreatePublicQuoteRequestDto, type PublicProductCategoryListQueryDto, type PublicProductGroupListQueryDto, type PublicSearchSuggestionQueryDto, type PublicServiceListQueryDto } from "./public.dto";
 import type { PublicBannerListResponse, PublicBrandDetailResponse, PublicBrandListResponse, PublicCategoryListResponse, PublicContactRequestCreateResponse, PublicFileSummary, PublicMenu, PublicNewsListResponse, PublicPageContentDetailResponse, PublicProjectDetailResponse, PublicProjectListResponse, PublicProductGroupDetailResponse, PublicProductGroupListResponse, PublicProductGroupListItem, PublicProductGroupViewResponse, PublicQuoteRequestCreateResponse, PublicRedirectListResponse, PublicRelatedProductGroup, PublicRelatedNewsListResponse, PublicSearchSuggestionResponse, PublicServiceDetailResponse, PublicServiceListResponse, PublicSiteShellResponse, PublicSpecGroup } from "./public.types";
@@ -1248,35 +1248,61 @@ export class PublicService {
     return `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename || "file")}`;
   }
 
+  // Recheck visibility on every request. Cache only the derived pixels, never the original.
+  private readonly displayImages = new Map<string, Buffer>();
+  private displayBytes = 0;
+
+  private cacheDisplayImage(key: string, buffer: Buffer) {
+    const limit = 32 * 1024 * 1024;
+    if (buffer.length > limit || this.displayImages.has(key)) return;
+    for (const [oldKey, oldBuffer] of this.displayImages) {
+      if (this.displayBytes + buffer.length <= limit && this.displayImages.size < 256) break;
+      this.displayImages.delete(oldKey);
+      this.displayBytes -= oldBuffer.length;
+    }
+    this.displayImages.set(key, buffer);
+    this.displayBytes += buffer.length;
+  }
+
   async sendPublicFile(fileId: string, response: Response): Promise<void> {
     const id = assertUuid("file_id", fileId);
 
     const productFile = await this.publicProductFileRepository
       .findPublicProductImageFileById(id);
 
-    if (productFile && isWatermarkableMimeType(productFile.mime_type)) {
-      const imageBuffer = await this.readPublicFileBuffer(productFile);
-      if (!imageBuffer) {
-        throw this.notFound("Public file was not found.");
-      }
-      const watermarked = await applyWatermark(imageBuffer);
+    const file = productFile ?? (await this.publicRepository.findPublicFileById(id));
+    if (!file) throw this.notFound("Public file was not found.");
 
-      response.setHeader("Content-Type", "image/png");
+    if (isRasterImage(file)) {
+      const acceptsWebp = response.req?.headers.accept?.includes("image/webp") && response.req.accepts("webp");
+      const format = acceptsWebp ? "webp"
+        : productFile || file.mime_type === "image/png" ? "png"
+        : file.mime_type === "image/jpeg" ? "jpeg"
+        : "webp";
+      const key = JSON.stringify([id, file.stored_path, Boolean(productFile), format]);
+      let display = this.displayImages.get(key);
+      if (!display) {
+        const original = await this.readPublicFileBuffer(file);
+        if (!original) throw this.notFound("Public file was not found.");
+        try {
+          display = await renderPublicImage(original, format, Boolean(productFile));
+        } catch {
+          throw this.notFound("Public image was not found.");
+        }
+        this.cacheDisplayImage(key, display);
+      }
+      const name = file.original_filename.replace(/\.[^.]+$/, "") + "." + (format === "jpeg" ? "jpg" : format);
+      response.setHeader("Content-Type", "image/" + format);
       response.setHeader("X-Content-Type-Options", "nosniff");
       response.setHeader("Cache-Control", "private, no-store");
-      response.setHeader(
-        "Content-Disposition",
-        this.inlineContentDisposition(productFile.original_filename),
-      );
-      response.end(watermarked);
+      response.vary("Accept");
+      response.setHeader("Content-Disposition", this.inlineContentDisposition(name));
+      response.setHeader("Content-Length", String(display.length));
+      response.end(display);
       return;
     }
 
-    const file = await this.publicRepository.findPublicFileById(id);
-    if (!file) {
-      throw this.notFound("Public file was not found.");
-    }
-
+    if (productFile) throw this.notFound("Public image was not found.");
     const fileBuffer = await this.readPublicFileBuffer(file);
     if (!fileBuffer) {
       throw this.notFound("Public file was not found.");
@@ -1322,7 +1348,7 @@ export class PublicService {
       await this.publicProductFileRepository.findPublicProductImageFileById(
         id,
       );
-    if (!file || !isWatermarkableMimeType(file.mime_type)) {
+    if (!file || !isRasterImage(file)) {
       throw this.notFound("Public product image download was not found.");
     }
 
