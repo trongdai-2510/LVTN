@@ -221,21 +221,23 @@ export function CustomerListPage({
         <div className="border-b border-border bg-panel px-4 py-3">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
             <div className="flex min-w-0 flex-1 flex-wrap items-end gap-3">
-              <label className="relative min-w-[280px] flex-[1_1_320px]">
+              <label className="min-w-0 flex-[1_1_320px]">
                 <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                   Tìm kiếm
                 </span>
-                <Search className="pointer-events-none absolute left-3 top-[calc(50%+10px)] h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="pl-9"
-                  placeholder="Tìm theo tên khách, công ty, số điện thoại, email..."
-                  value={query}
-                  maxLength={255}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setPage(1);
-                  }}
-                />
+                <span className="relative block">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="pl-9"
+                    placeholder="Tìm theo tên khách, công ty, số điện thoại, email..."
+                    value={query}
+                    maxLength={255}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setPage(1);
+                    }}
+                  />
+                </span>
               </label>
               <label className="block min-w-[180px]">
                 <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">

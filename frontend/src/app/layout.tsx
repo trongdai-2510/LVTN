@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Be_Vietnam_Pro } from 'next/font/google';
+import { Manrope, Nunito_Sans } from 'next/font/google';
 
 import '@/styles/globals.css';
 import '@/styles/partners.css';
@@ -22,11 +22,16 @@ import type { PublicSiteShellResponse } from '@/types/contracts/public-site-shel
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const beVietnamPro = Be_Vietnam_Pro({
+const bodyFont = Nunito_Sans({
   subsets: ['latin', 'vietnamese'],
   display: 'swap',
-  variable: '--font-be-vietnam-pro',
-  weight: ['400', '500', '600', '700']
+  variable: '--font-nunito'
+});
+
+const headingFont = Manrope({
+  subsets: ['latin', 'vietnamese'],
+  display: 'swap',
+  variable: '--font-manrope'
 });
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -117,7 +122,7 @@ export default async function RootLayout({
   };
 
   return (
-    <html className={beVietnamPro.variable} lang="vi">
+    <html className={`${bodyFont.variable} ${headingFont.variable}`} lang="vi">
       <head>
         {publicApiOrigin ? (
           <>

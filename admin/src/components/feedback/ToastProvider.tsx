@@ -34,13 +34,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => {
           const Icon = toast.tone === 'success' ? CheckCircle2 : toast.tone === 'error' ? AlertTriangle : Info;
           return (
-            <div key={toast.id} role={toast.tone === 'error' ? 'alert' : 'status'} className="pointer-events-auto flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-4 text-slate-900 shadow-[0_12px_36px_rgba(15,23,42,0.16)]">
-              <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${toast.tone === 'success' ? 'text-emerald-700' : toast.tone === 'error' ? 'text-red-700' : 'text-blue-700'}`} />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{toast.title}</p>
+            <div key={toast.id} role={toast.tone === 'error' ? 'alert' : 'status'} className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-[0_12px_36px_rgba(15,23,42,0.16)]">
+              <Icon className={`grid size-9 shrink-0 place-items-center rounded-full [&>svg]:size-5 ${toast.tone === 'success' ? 'bg-emerald-50 text-emerald-700' : toast.tone === 'error' ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700'}`} />
+              <div className="min-w-0 flex-1 self-center break-words">
+                <p className="text-sm font-bold leading-5">{toast.title}</p>
                 {toast.description ? <p className="mt-1 text-sm leading-5 text-slate-600">{toast.description}</p> : null}
               </div>
-              <button type="button" onClick={() => setToasts((current) => current.filter((item) => item.id !== toast.id))} aria-label="Đóng thông báo" className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setToasts((current) => current.filter((item) => item.id !== toast.id))} aria-label="Đóng thông báo" className="grid size-9 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"><X className="h-4 w-4" /></button>
             </div>
           );
         })}

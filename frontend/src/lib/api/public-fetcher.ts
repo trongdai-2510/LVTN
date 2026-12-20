@@ -29,18 +29,18 @@ export class PublicApiError extends Error {
     details: unknown
   ) {
     super(code === 'PUBLIC_REQUEST_DUPLICATE'
-      ? 'Yêu cầu đã được tiếp nhận.'
+      ? 'Song Thành đã nhận được yêu cầu này. Bạn không cần gửi lại.'
       : code === 'PUBLIC_PRICE_CHANGED'
       ? 'Giá tham khảo đã thay đổi. Vui lòng chọn lại mã sản phẩm trước khi gửi.'
       : code === 'RECAPTCHA_REJECTED'
-      ? 'Chưa xác minh được yêu cầu.'
+      ? 'Chưa xác minh được yêu cầu. Bạn tải lại trang rồi thử lại nhé.'
       : code === 'RECAPTCHA_UNAVAILABLE'
-        ? 'Dịch vụ xác minh đang bận.'
+        ? 'Dịch vụ xác minh đang bận. Bạn đợi một chút rồi thử lại nhé.'
       : status === 429
-        ? 'Bạn đã gửi quá nhiều yêu cầu.'
+        ? 'Có nhiều yêu cầu gửi liên tiếp. Bạn đợi một lát rồi thử lại nhé.'
       : status === 0
-      ? 'Không kết nối được hệ thống.'
-      : 'Chưa thể hoàn tất yêu cầu.');
+      ? 'Bạn kiểm tra kết nối mạng rồi thử lại nhé.'
+      : 'Chưa thể hoàn tất yêu cầu. Bạn thử lại sau ít phút nhé.');
     this.name = 'PublicApiError';
     this.status = status;
     this.code = code;

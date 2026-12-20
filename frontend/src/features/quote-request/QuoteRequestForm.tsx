@@ -190,7 +190,6 @@ export function QuoteRequestForm() {
           ])
         )
       }));
-      setErrorMessage('Vui lòng sửa số lượng chưa hợp lệ trước khi gửi yêu cầu.');
       requestAnimationFrame(() => {
         formRef.current
           ?.querySelector<HTMLInputElement>(
@@ -251,24 +250,23 @@ export function QuoteRequestForm() {
       await createPublicQuoteRequest(payload);
       clearItems();
       setFieldErrors({});
-      setSuccessMessage('Yêu cầu đã được ghi nhận.');
+      setSuccessMessage('Song Thành đã nhận được yêu cầu báo giá của bạn.');
       form.reset();
     } catch (error) {
       if (error instanceof PublicApiError) {
+        if (error.code === 'PUBLIC_REQUEST_DUPLICATE') {
+          setSuccessMessage(error.message);
+          return;
+        }
         const nextServerErrors = extractQuoteRequestFieldErrors(error.details);
         if (Object.keys(nextServerErrors).length > 0) {
           setFieldErrors(nextServerErrors);
           focusFirstInvalidField(nextServerErrors);
+          return;
         }
       }
 
-      setErrorMessage(
-        error instanceof PublicApiError && error.code === 'PUBLIC_API_UNAVAILABLE'
-          ? 'Mất kết nối.'
-          : error instanceof Error
-            ? error.message
-            : 'Không thể gửi yêu cầu lúc này.'
-      );
+      setErrorMessage(error instanceof Error ? error.message : 'Bạn thử gửi lại yêu cầu sau ít phút nhé.');
     } finally {
       submitLockRef.current = false;
       setIsSubmitting(false);
@@ -284,7 +282,7 @@ export function QuoteRequestForm() {
     [
       inputClassName,
       hasError
-        ? 'border-red-300 bg-red-50 text-secondary focus:border-red-400'
+        ? 'border-rose-300 bg-rose-50/40 text-secondary focus:border-rose-500'
         : 'border-slate-300'
     ].join(' ');
 

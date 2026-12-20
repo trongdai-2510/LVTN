@@ -34,7 +34,7 @@ const config: Config = {
       fontFamily: {
         sans: [
           'var(--font-body)',
-          'Be Vietnam Pro',
+          'Nunito Sans',
           '-apple-system',
           'BlinkMacSystemFont',
           '"Segoe UI"',
@@ -43,7 +43,7 @@ const config: Config = {
         ],
         display: [
           'var(--font-display)',
-          'Be Vietnam Pro',
+          'Manrope',
           'system-ui',
           'sans-serif'
         ]

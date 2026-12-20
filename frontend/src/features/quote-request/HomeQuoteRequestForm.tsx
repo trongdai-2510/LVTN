@@ -111,15 +111,20 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
           : values.message.trim() || undefined
       });
 
-      setSuccessMessage('Yêu cầu tư vấn đã được gửi thành công.');
+      setSuccessMessage('Song Thành đã nhận được yêu cầu tư vấn của bạn.');
       setValues(initialValues);
       setFieldErrors({});
     } catch (error) {
       if (error instanceof PublicApiError) {
+        if (error.code === 'PUBLIC_REQUEST_DUPLICATE') {
+          setSuccessMessage(error.message);
+          return;
+        }
         const nextServerErrors = extractQuoteRequestFieldErrors(error.details);
         if (Object.keys(nextServerErrors).length > 0) {
           setFieldErrors(nextServerErrors);
           focusFirstInvalidField(nextServerErrors);
+          return;
         }
       }
 
@@ -173,7 +178,7 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
             className={[
               inputClassName,
               fieldErrors.full_name
-                ? 'border-red-300 bg-red-50 text-secondary focus:border-red-400'
+                ? 'border-rose-300 bg-rose-50/40 text-secondary focus:border-rose-500'
                 : 'border-transparent bg-panel text-secondary focus:border-primary'
             ].join(' ')}
             name="full_name"
@@ -193,7 +198,7 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
             className={[
               inputClassName,
               fieldErrors.phone
-                ? 'border-red-300 bg-red-50 text-secondary focus:border-red-400'
+                ? 'border-rose-300 bg-rose-50/40 text-secondary focus:border-rose-500'
                 : 'border-transparent bg-panel text-secondary focus:border-primary'
             ].join(' ')}
             inputMode="numeric"
@@ -217,7 +222,7 @@ export function HomeQuoteRequestForm({ serviceContext = null }: { serviceContext
             className={[
               inputClassName,
               fieldErrors.email
-                ? 'border-red-300 bg-red-50 text-secondary focus:border-red-400'
+                ? 'border-rose-300 bg-rose-50/40 text-secondary focus:border-rose-500'
                 : 'border-transparent bg-panel text-secondary focus:border-primary'
             ].join(' ')}
             name="email"

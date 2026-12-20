@@ -76,25 +76,25 @@ export function ErrorMessagePanel({
       tabIndex={-1}
       data-error-message-panel="true"
       className={cn(
-        'rounded-sm border border-red-200 bg-red-50 text-red-800',
+        'rounded-xl border border-rose-100 bg-rose-50/70 text-rose-900',
         compact ? 'px-3 py-3 text-sm' : 'px-4 py-4',
         className
       )}
     >
       <div className="flex items-start gap-3">
         <AlertTriangle
-          className={cn('mt-0.5 shrink-0', compact ? 'h-4 w-4' : 'h-5 w-5')}
+          className="h-5 w-5 shrink-0 text-rose-700"
         />
         <div className="min-w-0 flex-1">
-          <h3 className={cn('font-semibold', compact ? 'text-sm' : 'text-sm')}>
+          <h3 className="text-sm font-bold leading-5">
             {presentation.title}
           </h3>
-          <p className={cn('mt-1', compact ? 'text-sm' : 'text-sm')}>
+          <p className="mt-1 text-sm leading-6 text-slate-700">
             {presentation.message}
           </p>
           {presentation.suggestedAction ? (
-            <p className="mt-2 text-xs leading-5 text-red-700/90">
-              Gợi ý: {presentation.suggestedAction}
+            <p className="mt-1 text-sm leading-6 text-slate-700">
+              {presentation.suggestedAction}
             </p>
           ) : null}
         </div>

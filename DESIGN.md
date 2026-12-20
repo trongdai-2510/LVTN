@@ -14,23 +14,23 @@ colors:
   admin-border: "#dce3ea"
 typography:
   public-display:
-    fontFamily: "Archivo, Be Vietnam Pro, sans-serif"
+    fontFamily: "Manrope, Nunito Sans, sans-serif"
     fontSize: "48px"
     fontWeight: 700
     lineHeight: "48px"
     letterSpacing: "-0.02em"
   public-body:
-    fontFamily: "Be Vietnam Pro, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "16px"
     fontWeight: 400
     lineHeight: "26px"
   admin-body:
-    fontFamily: "Be Vietnam Pro, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: "1.5"
   label:
-    fontFamily: "Be Vietnam Pro, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "13px"
     fontWeight: 600
     lineHeight: "18px"
@@ -95,7 +95,7 @@ Tài liệu này ghi lại hệ đang triển khai để người dùng duyệt;
 
 ## Typography
 
-**Display Font:** Archivo, dự phòng Be Vietnam Pro. **Body Font:** Be Vietnam Pro, hỗ trợ dấu tiếng Việt ở cả website và admin. Chữ mã/định danh giữ font monospace hệ thống khi cần phân biệt dữ liệu.
+**Display Font:** Manrope, dự phòng Nunito Sans. **Body Font:** Nunito Sans, hỗ trợ dấu tiếng Việt ở cả website và admin. Chữ mã/định danh giữ font monospace hệ thống khi cần phân biệt dữ liệu.
 
 - **Tiêu đề trang website:** 700, 48/48 px ở desktop; 42/46 px ở tablet; 28/34 px trên điện thoại.
 - **Tiêu đề khu vực:** 700, 30/36 px ở desktop và 22/28 px trên điện thoại.

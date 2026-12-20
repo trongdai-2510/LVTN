@@ -6,5 +6,5 @@ export type ComparisonMessage = {
 export function ComparisonFeedback({ message, onDismiss, children }: {
   message: ComparisonMessage; onDismiss?: () => void; children?: ReactNode;
 }) {
-  return <Notice title={message.title} tone={message.tone} onDismiss={onDismiss}>{children}</Notice>;
+  return <Notice title={message.title} detail={message.detail} tone={message.tone} onDismiss={onDismiss}>{children}</Notice>;
 }

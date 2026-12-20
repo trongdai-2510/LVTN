@@ -83,7 +83,7 @@
       "refersTo": "public-button-primary",
       "description": "Một hành động chính cho một khu vực ngoài website.",
       "html": "<button class=\"ds-public-primary\">Liên hệ Song Thanh</button>",
-      "css": ".ds-public-primary{min-height:48px;padding:12px 24px;border:0;border-radius:8px;background:#004ab4;color:#fff;font:600 15px 'Be Vietnam Pro',sans-serif;transition:background-color 150ms ease-out}.ds-public-primary:hover{background:#003d93}.ds-public-primary:focus-visible{outline:2px solid #004ab4;outline-offset:3px}"
+      "css": ".ds-public-primary{min-height:48px;padding:12px 24px;border:0;border-radius:8px;background:#004ab4;color:#fff;font:600 15px 'Nunito Sans',sans-serif;transition:background-color 150ms ease-out}.ds-public-primary:hover{background:#003d93}.ds-public-primary:focus-visible{outline:2px solid #004ab4;outline-offset:3px}"
     },
     {
       "name": "Admin primary button",
@@ -91,14 +91,14 @@
       "refersTo": "admin-button-primary",
       "description": "Lưu hoặc xác nhận hành động chính trong admin.",
       "html": "<button class=\"ds-admin-primary\">Lưu thay đổi</button>",
-      "css": ".ds-admin-primary{min-height:44px;padding:10px 16px;border:0;border-radius:8px;background:#145f9f;color:#f8fbff;font:600 14px 'Be Vietnam Pro',sans-serif;transition:background-color 150ms ease-out}.ds-admin-primary:hover{background:#0d4b80}.ds-admin-primary:focus-visible{outline:2px solid #145f9f;outline-offset:2px}"
+      "css": ".ds-admin-primary{min-height:44px;padding:10px 16px;border:0;border-radius:8px;background:#145f9f;color:#f8fbff;font:600 14px 'Nunito Sans',sans-serif;transition:background-color 150ms ease-out}.ds-admin-primary:hover{background:#0d4b80}.ds-admin-primary:focus-visible{outline:2px solid #145f9f;outline-offset:2px}"
     },
     {
       "name": "Admin secondary button",
       "kind": "button",
       "description": "Hủy hoặc mở thao tác phụ mà không cạnh tranh với nút chính.",
       "html": "<button class=\"ds-admin-secondary\">Hủy</button>",
-      "css": ".ds-admin-secondary{min-height:44px;padding:10px 16px;border:1px solid #dce3ea;border-radius:8px;background:#fff;color:#132238;font:500 14px 'Be Vietnam Pro',sans-serif;transition:background-color 150ms ease-out,border-color 150ms ease-out}.ds-admin-secondary:hover{background:#f8fafc;border-color:#145f9f}.ds-admin-secondary:focus-visible{outline:2px solid #145f9f;outline-offset:2px}"
+      "css": ".ds-admin-secondary{min-height:44px;padding:10px 16px;border:1px solid #dce3ea;border-radius:8px;background:#fff;color:#132238;font:500 14px 'Nunito Sans',sans-serif;transition:background-color 150ms ease-out,border-color 150ms ease-out}.ds-admin-secondary:hover{background:#f8fafc;border-color:#145f9f}.ds-admin-secondary:focus-visible{outline:2px solid #145f9f;outline-offset:2px}"
     },
     {
       "name": "Admin input",
@@ -106,21 +106,21 @@
       "refersTo": "admin-input",
       "description": "Trường nhập có nhãn rõ và viền focus dễ nhận biết.",
       "html": "<label class=\"ds-field\">Tên vai trò<input class=\"ds-admin-input\" value=\"Quản trị nội dung\" /></label>",
-      "css": ".ds-field{display:grid;gap:6px;color:#132238;font:600 14px 'Be Vietnam Pro',sans-serif}.ds-admin-input{min-height:44px;width:100%;padding:10px 12px;border:1px solid #dce3ea;border-radius:4px;background:#fff;color:#132238;font:400 15px 'Be Vietnam Pro',sans-serif}.ds-admin-input:focus-visible{outline:2px solid #145f9f;outline-offset:1px}"
+      "css": ".ds-field{display:grid;gap:6px;color:#132238;font:600 14px 'Nunito Sans',sans-serif}.ds-admin-input{min-height:44px;width:100%;padding:10px 12px;border:1px solid #dce3ea;border-radius:4px;background:#fff;color:#132238;font:400 15px 'Nunito Sans',sans-serif}.ds-admin-input:focus-visible{outline:2px solid #145f9f;outline-offset:1px}"
     },
     {
       "name": "Selected filter chip",
       "kind": "chip",
       "description": "Bộ lọc có trạng thái chọn bằng chữ, màu và viền.",
       "html": "<button class=\"ds-filter\" aria-pressed=\"true\">Đang có (60)</button>",
-      "css": ".ds-filter{min-height:44px;padding:8px 12px;border:1px solid #a4c2db;border-radius:999px;background:#eef3f7;color:#145f9f;font:600 12px 'Be Vietnam Pro',sans-serif}.ds-filter:hover{background:#d7e6f2}.ds-filter:focus-visible{outline:2px solid #145f9f;outline-offset:2px}"
+      "css": ".ds-filter{min-height:44px;padding:8px 12px;border:1px solid #a4c2db;border-radius:999px;background:#eef3f7;color:#145f9f;font:600 12px 'Nunito Sans',sans-serif}.ds-filter:hover{background:#d7e6f2}.ds-filter:focus-visible{outline:2px solid #145f9f;outline-offset:2px}"
     },
     {
       "name": "Brand directory card",
       "kind": "card",
       "description": "Một logo thật và một tên thương hiệu, không lặp nội dung trong hero.",
       "html": "<a class=\"ds-brand-card\" href=\"#\"><span class=\"ds-brand-logo\">LOGO</span><strong>THƯƠNG HIỆU</strong></a>",
-      "css": ".ds-brand-card{display:grid;gap:16px;padding:20px;border:1px solid #d9e2ec;border-radius:10px;background:#fff;color:#0b1c30;font:700 18px Archivo,sans-serif;text-decoration:none;transition:border-color 200ms ease-out,transform 200ms ease-out}.ds-brand-logo{display:grid;min-height:100px;place-items:center;color:#475569;font:600 14px 'Be Vietnam Pro',sans-serif}.ds-brand-card:hover{border-color:#004ab4;transform:translateY(-2px)}.ds-brand-card:focus-visible{outline:2px solid #004ab4;outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-brand-card{transition:none}.ds-brand-card:hover{transform:none}}"
+      "css": ".ds-brand-card{display:grid;gap:16px;padding:20px;border:1px solid #d9e2ec;border-radius:10px;background:#fff;color:#0b1c30;font:700 18px Manrope,sans-serif;text-decoration:none;transition:border-color 200ms ease-out,transform 200ms ease-out}.ds-brand-logo{display:grid;min-height:100px;place-items:center;color:#475569;font:600 14px 'Nunito Sans',sans-serif}.ds-brand-card:hover{border-color:#004ab4;transform:translateY(-2px)}.ds-brand-card:focus-visible{outline:2px solid #004ab4;outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-brand-card{transition:none}.ds-brand-card:hover{transform:none}}"
     }
   ],
   "narrative": {

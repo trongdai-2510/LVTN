@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { Archive, ArchiveRestore, Check, Mail, Clock, ShieldCheck, Inbox } from '@/components/icons';
+import { Archive, ArchiveRestore, Check, Mail, Clock, ShieldCheck, Inbox, FileText, MessageSquare, ArrowRight } from '@/components/icons';
 import { formatDate } from '@/lib/formatters';
 import { eventLabels,priorityLabels,notificationSourceLabels,workLabels,type NotificationItem } from './operations.types';
 const securityLabels={status:'Trạng thái tài khoản',role:'Vai trò',permissions:'Quyền truy cập',password:'Mật khẩu',email:'Email đăng nhập'};
@@ -13,23 +13,26 @@ export function NotificationCard({item,busy,onChange,onOpen}:{item:NotificationI
   const archiveLabel=item.archived_at?'Khôi phục thông báo':'Lưu trữ thông báo';
   const time = new Date(item.created_at);
   const today = time.toDateString() === new Date().toDateString();
-  const Icon = item.mandatory ? ShieldCheck : item.type==='followup_due' ? Clock : Inbox;
+  const Icon = item.mandatory ? ShieldCheck
+    : item.type === 'followup_due' ? Clock
+    : item.source_module === 'quote' ? FileText
+    : item.source_module === 'contact' ? MessageSquare : Inbox;
   const ReadIcon=item.read_at?Mail:Check, ArchiveIcon=item.archived_at?ArchiveRestore:Archive;
-  const event=eventLabels[item.type]??'Cập nhật nghiệp vụ';
+  const event=eventLabels[item.type]??'Có cập nhật mới';
   const urgent=item.priority==='critical'||item.type==='followup_due';
-  if(onOpen) return <article data-testid="notification-card" className={`flex gap-3 px-4 py-3 ${item.read_at?'bg-panel':'bg-sky-50/70'}`}>
-    <div className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ${urgent?'bg-amber-100 text-amber-900':'bg-blue-100 text-blue-800'}`}><Icon size={17}/></div>
+  if(onOpen) return <article data-testid="notification-card" className={`flex gap-3 px-4 py-3 hover:bg-slate-50 focus-within:bg-slate-50 ${item.read_at?'bg-panel':'bg-sky-50/70'}`}>
+    <div className={`grid size-9 shrink-0 place-items-center rounded-full ${urgent?'bg-amber-100 text-amber-900':item.source_module==='contact'?'bg-teal-50 text-teal-800':'bg-blue-50 text-blue-800'}`}><Icon size={17}/></div>
     <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
         {!item.read_at&&<span role="img" className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="Chưa đọc"/>}
         <span>{notificationSourceLabels[item.source_module]}{item.mandatory?' · Bắt buộc':item.priority==='critical'?' · Quan trọng':''}</span>
         <time className="ml-auto shrink-0 tabular-nums" dateTime={item.created_at} title={formatDate(item.created_at)}>{time.toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',...(today?{}:{day:'2-digit',month:'2-digit'})})}</time>
       </div>
       <Link href={item.route} onClick={()=>{if(!item.read_at&&!busy)onChange(item.id,{read:true});onOpen();}} className="group block pt-1 text-sm leading-5 [overflow-wrap:anywhere]">
-        <span className={`block group-hover:underline ${item.read_at?'font-medium':'font-semibold'}`}>{item.mandatory?event:item.title}</span>
-        {!item.mandatory&&<span className="block text-xs leading-5 text-muted-foreground">{event}</span>}
+        <span className={`block group-hover:underline ${item.read_at?'font-semibold':'font-bold'}`}>{item.mandatory?event:item.title}</span>
+        {!item.mandatory&&<span className="block text-[13px] leading-5 text-muted-foreground">{event}</span>}
         {item.source_archived&&<span className="block text-xs">Đã lưu trữ</span>}
-        <span className="inline-block pt-1 text-xs font-semibold text-primary group-hover:underline">{action||(item.mandatory?'Xem bảo mật':'Xem chi tiết')} →</span>
+        <span className="inline-flex items-center gap-1.5 pt-1 text-[13px] font-semibold text-primary group-hover:underline">{action||(item.mandatory?'Xem bảo mật':'Xem chi tiết')}<ArrowRight size={14}/></span>
       </Link>
     </div>
     <div className="flex shrink-0 flex-col">
@@ -43,7 +46,7 @@ export function NotificationCard({item,busy,onChange,onOpen}:{item:NotificationI
       <span>{notificationSourceLabels[item.source_module]}</span><span>·</span><span>{care&&item.work_state==='done'?'Đã kết thúc':priorityLabels[item.priority]}</span>{item.mandatory?<span className="rounded border border-border px-1.5 py-0.5 font-medium text-text">Bắt buộc</span>:null}
       <time dateTime={item.created_at} className="ml-auto">{formatDate(item.created_at)}</time>
     </div>
-    <Link href={item.route} onClick={onOpen} className="block min-h-11 break-words text-sm sm:min-h-0 font-semibold text-text hover:text-primary focus-visible:outline-2 focus-visible:outline-primary [overflow-wrap:anywhere]">{eventLabels[item.type]??'Cập nhật nghiệp vụ'} · {item.title}{action&&<span className="mt-1 block text-xs font-medium text-primary">{action} →</span>}</Link>
+    <Link href={item.route} onClick={onOpen} className="block min-h-11 break-words text-sm sm:min-h-0 font-semibold text-text hover:text-primary focus-visible:outline-2 focus-visible:outline-primary [overflow-wrap:anywhere]">{eventLabels[item.type]??'Có cập nhật mới'} · {item.title}{action&&<span className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-primary">{action}<ArrowRight size={14}/></span>}</Link>
     {!action&&<p className="text-xs text-muted-foreground">{workLabels[item.work_state]??item.source_status}{item.source_archived?' · Bản ghi đã lưu trữ':''}</p>}
     {item.source_module==='account'&&item.security_changes?.length?<p className="text-xs leading-5 text-muted-foreground">Đã thay đổi: {item.security_changes.map(field=>securityLabels[field]).filter(Boolean).join(', ')}.</p>:null}
     <div className="flex flex-wrap gap-3 text-xs">

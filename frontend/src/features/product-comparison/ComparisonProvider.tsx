@@ -10,7 +10,8 @@ import { NotificationPopup } from '@/components/ui/NotificationPopup';
 import type { PublicProductGroupDetailResponse, PublicProductVariant } from '@/types/contracts/public-product-groups';
 import { changeComparisonReference, comparisonKey, parseComparisonState, COMPARISON_STORAGE_KEY, type ComparisonReference } from './comparisonState';
 import type { ComparisonGroup, ComparisonResult } from './comparison.types';
-import type { ComparisonMessage } from './ComparisonFeedback';
+import feedbackStyles from '@/components/ui/feedback.module.css';
+import { ComparisonFeedback, type ComparisonMessage } from './ComparisonFeedback';
 import { ComparisonModelPicker } from './ComparisonModelPicker';
 
 type Picker = { group: ComparisonGroup; variants: PublicProductVariant[]; replaceKey?: string };
@@ -37,10 +38,17 @@ export function ComparisonProvider({ children, quoteModalOpen }: PropsWithChildr
   const bar = useRef<HTMLDivElement>(null);
   currentReferences.current = references;
   const busy = loading || validating || preparingGroupId !== null;
-  const showBar = hydrated && references.length > 0 && !quoteModalOpen && !picker && !toolPanelOpen && path !== '/san-pham/so-sanh';
+  const showFeedback = !quoteModalOpen && !picker && !toolPanelOpen;
+  const showBar = hydrated && references.length > 0 && showFeedback && path !== '/san-pham/so-sanh';
   const reserveBarSpace = hydrated && references.length > 0 && !toolPanelOpen && path !== '/san-pham/so-sanh';
   const dismissFeedback = useCallback(() => setFeedback(null), []);
   const refresh = useCallback(() => setRefreshVersion(value => value + 1), []);
+
+  useEffect(() => {
+    if (!showFeedback || !feedback || feedback.tone === 'error') return;
+    const timer = window.setTimeout(dismissFeedback, 6000);
+    return () => window.clearTimeout(timer);
+  }, [feedback, showFeedback, dismissFeedback]);
 
   useEffect(() => {
     try {
@@ -110,8 +118,8 @@ export function ComparisonProvider({ children, quoteModalOpen }: PropsWithChildr
       const existing = result?.items.find(item => comparisonKey(item) === comparisonKey(reference));
       const messages: Record<string, ComparisonMessage> = {
         duplicate: { tone: 'info', title: 'Mã này đã được chọn', detail: existing?.model_code ?? existing?.name },
-        limit: { tone: 'info', title: 'Đã đủ 3 sản phẩm' },
-        target_changed: { tone: 'info', title: 'Lựa chọn cần thay đã đổi' },
+        limit: { tone: 'info', title: 'Bạn đã chọn đủ 3 sản phẩm', detail: 'Bỏ một sản phẩm để thêm lựa chọn khác.' },
+        target_changed: { tone: 'info', title: 'Danh sách đã thay đổi. Bạn chọn lại sản phẩm cần thay nhé.' },
         invalid: { tone: 'error', title: 'Mã sản phẩm chưa hợp lệ' },
       };
       setFeedback(messages[changed.reason ?? 'invalid']); return;
@@ -126,11 +134,11 @@ export function ComparisonProvider({ children, quoteModalOpen }: PropsWithChildr
       }
       currentReferences.current = changed.items; setReferences(changed.items); setResult(next); setPicker(null);
       const selected = next.items.find(item => comparisonKey(item) === comparisonKey(reference));
-      setFeedback({ tone: 'success', title: replaceKey ? 'Đã thay sản phẩm so sánh' : 'Đã thêm vào so sánh', detail: selected?.model_code ?? selected?.name });
+      setFeedback({ tone: 'success', title: replaceKey ? 'Đã thay sản phẩm so sánh' : 'Đã thêm vào danh sách so sánh', detail: selected?.model_code ?? selected?.name });
     } catch (cause) {
       if (abort.signal.aborted || currentReferences.current !== original) return;
       const different = cause instanceof PublicApiError && cause.code === 'COMPARISON_CATEGORY_MISMATCH';
-      setFeedback({ tone: 'error', title: different ? 'Khác danh mục đang so sánh' : 'Chưa thêm được sản phẩm' });
+      setFeedback({ tone: 'error', title: different ? 'Bạn hãy chọn sản phẩm cùng danh mục để so sánh.' : 'Chưa thêm được sản phẩm' });
     } finally {
       if (mutation.current === abort) { mutation.current = null; setValidating(false); }
     }
@@ -150,7 +158,7 @@ export function ComparisonProvider({ children, quoteModalOpen }: PropsWithChildr
       const current = result?.items.find(item => currentReferences.current.some(reference => comparisonKey(reference) === comparisonKey(item) && comparisonKey(reference) !== replaceKey));
       const mainCategory = detail.product_group.category_level_1_id;
       if (current && mainCategory && mainCategory !== (current.comparison_category_id ?? current.category_id)) {
-        setFeedback({ tone: 'error', title: 'Khác danh mục đang so sánh' }); return;
+        setFeedback({ tone: 'error', title: 'Bạn hãy chọn sản phẩm cùng danh mục để so sánh.' }); return;
       }
       if (detail.variants.length <= 1) {
         await add(detail.variants.length ? { scope: 'variant', id: detail.variants[0].id } : { scope: 'group', id: group.id }, replaceKey);
@@ -168,7 +176,12 @@ export function ComparisonProvider({ children, quoteModalOpen }: PropsWithChildr
     chooseGroup: (group, key) => void chooseGroup(group, key), addVariant: (id, key) => void add({ scope: 'variant', id }, key),
     remove, clear, refresh, pickerOpen: Boolean(picker), setToolPanelOpen, cancelPicker: closePicker }}>
     <div data-comparison-container style={reserveBarSpace ? { paddingBottom: barHeight + 24, '--comparison-tray-offset': showBar ? `${barHeight + 24}px` : undefined } as CSSProperties : undefined}>{children}</div>
-    {feedback && !quoteModalOpen && !picker && !toolPanelOpen && <NotificationPopup title={feedback.title} tone={feedback.tone} detail={feedback.detail} onClose={dismissFeedback}>
+    {showFeedback && feedback && feedback.tone !== 'error' && (
+      <div className={feedbackStyles.toast}>
+        <ComparisonFeedback message={feedback} onDismiss={dismissFeedback} />
+      </div>
+    )}
+    {showFeedback && feedback?.tone === 'error' && <NotificationPopup title={feedback.title} tone={feedback.tone} detail={feedback.detail} onClose={dismissFeedback}>
         {feedback.retry && <button type="button" onClick={refresh}>Thử tải lại</button>}
         {!feedback.retry && !result && references.length > 0 && <button type="button" onClick={clear}>Xóa danh sách để chọn lại</button>}
         {references.length > 0 && <Link href="/san-pham/so-sanh" onClick={dismissFeedback}>Xem so sánh</Link>}

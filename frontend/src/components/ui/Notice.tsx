@@ -11,12 +11,22 @@ export function NoticeIcon({ tone }: { tone: NoticeTone }) {
   </svg>;
 }
 
-export function Notice({ title, tone = 'info', children, onDismiss, label, id }: {
-  title: string; tone?: NoticeTone; children?: ReactNode; onDismiss?: () => void; label?: string; id?: string;
+export function NoticeCloseIcon() {
+  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <path d="m6 6 12 12M18 6 6 18" />
+  </svg>;
+}
+
+export function Notice({ title, detail, tone = 'info', children, onDismiss, label, id }: {
+  title: string; detail?: string; tone?: NoticeTone; children?: ReactNode; onDismiss?: () => void; label?: string; id?: string;
 }) {
   return <div id={id} className={styles.notice} data-tone={tone} role={tone === 'error' ? 'alert' : 'status'} aria-label={label ?? title}>
     <span className={styles.noticeIcon}><NoticeIcon tone={tone} /></span>
-    <div><p>{title}</p>{children && <div className={styles.inlineActions}>{children}</div>}</div>
-    {onDismiss && <button type="button" className={styles.close} aria-label="Đóng thông báo" onClick={onDismiss}><span aria-hidden="true">×</span></button>}
+    <div>
+      <p>{title}</p>
+      {detail && <p className={styles.detail}>{detail}</p>}
+      {children && <div className={styles.inlineActions}>{children}</div>}
+    </div>
+    {onDismiss && <button type="button" className={styles.close} aria-label="Đóng thông báo" onClick={onDismiss}><NoticeCloseIcon /></button>}
   </div>;
 }

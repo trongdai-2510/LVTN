@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Archivo, Be_Vietnam_Pro } from 'next/font/google';
+import { Manrope, Nunito_Sans } from 'next/font/google';
 
 import '@/styles/globals.css';
 import { ToastProvider } from '@/components/feedback/ToastProvider';
@@ -9,24 +9,21 @@ export const metadata: Metadata = {
   description: 'Standalone content administration for Song Thanh'
 };
 
-const beVietnamPro = Be_Vietnam_Pro({
+const bodyFont = Nunito_Sans({
   subsets: ['latin', 'vietnamese'],
   display: 'swap',
-  variable: '--font-be-vietnam-pro',
-  weight: ['400', '500', '600', '700']
+  variable: '--font-nunito'
 });
 
-const archivo = Archivo({
+const headingFont = Manrope({
   subsets: ['latin', 'vietnamese'],
   display: 'swap',
-  preload: false,
-  variable: '--font-archivo',
-  weight: ['600', '700', '800']
+  variable: '--font-manrope'
 });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html className={`${beVietnamPro.variable} ${archivo.variable}`} lang="vi">
+    <html className={`${bodyFont.variable} ${headingFont.variable}`} lang="vi">
       <body>
         <ToastProvider>{children}</ToastProvider>
       </body>

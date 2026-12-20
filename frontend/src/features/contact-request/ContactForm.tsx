@@ -5,6 +5,7 @@ import { prepareRecaptcha } from '../../../../shared/recaptcha';
 import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
+import { PublicApiError } from '@/lib/api/public-fetcher';
 import { createPublicContactRequest } from '@/lib/api/public-contact-requests';
 import { ErrorState } from '@/components/states/ErrorState';
 import { SuccessState } from '@/components/states/SuccessState';
@@ -86,19 +87,19 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
     const nextErrors: ContactFormErrors = {};
 
     if (!currentValues.full_name.trim()) {
-      nextErrors.full_name = 'Vui lòng nhập họ và tên.';
+      nextErrors.full_name = 'Bạn cho biết họ và tên nhé.';
     }
 
     if (!currentValues.phone.trim()) {
-      nextErrors.phone = 'Vui lòng nhập số điện thoại.';
+      nextErrors.phone = 'Nhập số điện thoại để được gọi lại.';
     }
 
     if (!currentValues.message.trim()) {
-      nextErrors.message = 'Vui lòng nhập nội dung liên hệ.';
+      nextErrors.message = 'Bạn cần Song Thành hỗ trợ điều gì?';
     }
 
     if (currentValues.email.trim() && !isValidEmail(currentValues.email.trim())) {
-      nextErrors.email = 'Email không hợp lệ.';
+      nextErrors.email = 'Kiểm tra lại địa chỉ email, ví dụ ten@congty.vn.';
     }
 
     return nextErrors;
@@ -135,10 +136,14 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
         source_page: serviceContext ? `/lien-he?dich-vu=${encodeURIComponent(serviceContext.slug)}` : '/lien-he'
       });
 
-      setSuccessMessage('Yêu cầu liên hệ đã được gửi thành công.');
+      setSuccessMessage('Song Thành đã nhận được lời nhắn của bạn.');
       setValues(initialValues);
       setFieldErrors({});
     } catch (error) {
+      if (error instanceof PublicApiError && error.code === 'PUBLIC_REQUEST_DUPLICATE') {
+        setSuccessMessage(error.message);
+        return;
+      }
       setErrorMessage(
         error instanceof Error ? error.message : 'Không thể gửi yêu cầu liên hệ lúc này.'
       );
@@ -199,7 +204,7 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
               className={[
                 inputClassName,
                 fieldErrors.full_name
-                  ? 'border-red-300 bg-red-50 focus:border-red-400'
+                  ? 'border-rose-300 bg-rose-50/40 focus:border-rose-500'
                   : 'border-slate-300 bg-white focus:border-primary'
               ].join(' ')}
               name="full_name"
@@ -215,7 +220,7 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
               className={[
                 inputClassName,
                 fieldErrors.phone
-                  ? 'border-red-300 bg-red-50 focus:border-red-400'
+                  ? 'border-rose-300 bg-rose-50/40 focus:border-rose-500'
                   : 'border-slate-300 bg-white focus:border-primary'
               ].join(' ')}
               name="phone"
@@ -232,7 +237,7 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
               className={[
                 inputClassName,
                 fieldErrors.email
-                  ? 'border-red-300 bg-red-50 focus:border-red-400'
+                  ? 'border-rose-300 bg-rose-50/40 focus:border-rose-500'
                   : 'border-slate-300 bg-white focus:border-primary'
               ].join(' ')}
               name="email"
@@ -262,7 +267,7 @@ export function ContactForm({ serviceContext = null }: ContactFormProps) {
             className={[
               textareaClassName,
               fieldErrors.message
-                ? 'border-red-300 bg-red-50 focus:border-red-400'
+                ? 'border-rose-300 bg-rose-50/40 focus:border-rose-500'
                 : 'border-slate-300 bg-white focus:border-primary'
             ].join(' ')}
             name="message"

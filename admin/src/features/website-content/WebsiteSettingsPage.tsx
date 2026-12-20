@@ -839,9 +839,9 @@ export function WebsiteSettingsPage() {
         )}
 
         {tab !== 'social' && canUpdate && (
-          <div className="sticky bottom-0 z-10 mt-4 border-t border-border bg-panel px-5 py-3 shadow-[0_-8px_18px_rgb(15_23_42_/_0.04)]">
+          <div data-page-actions className="sticky bottom-0 z-10 mt-4 border-t border-border bg-panel px-5 py-3 shadow-[0_-8px_18px_rgb(15_23_42_/_0.04)]">
             <div className="flex items-center justify-between gap-4">
-              <p className="text-xs text-muted-foreground">Lưu thông tin của mục đang chỉnh sửa.</p>
+              <p className="hidden text-xs text-muted-foreground sm:block">Lưu thông tin của mục đang chỉnh sửa.</p>
               <Button type="submit" disabled={saving}>
                 <Save size={14} className="mr-1.5" />
                 {saving ? 'Đang lưu...' : 'Lưu thay đổi'}

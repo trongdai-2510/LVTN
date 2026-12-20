@@ -6,8 +6,8 @@
 .grecaptcha-badge { visibility: hidden; }
 
 :root {
-  --font-admin-sans: var(--font-be-vietnam-pro), "Be Vietnam Pro";
-  --font-admin-display: var(--font-archivo), Archivo;
+  --font-admin-sans: var(--font-nunito), "Segoe UI", sans-serif;
+  --font-admin-display: var(--font-manrope), var(--font-admin-sans);
   --font-admin-mono: "SFMono-Regular";
   --background: #f3f6f9;
   --surface: #f8fafc;
@@ -70,7 +70,27 @@ body {
   letter-spacing: 0;
   overflow-x: hidden;
   overflow-y: scroll;
-  text-rendering: geometricPrecision;
+  text-rendering: optimizeLegibility;
+}
+
+@layer base {
+  h1, h2, h3, h4 {
+    font-family: var(--font-admin-display);
+  }
+}
+
+.admin-icon {
+  flex: none;
+  line-height: 0;
+  vertical-align: middle;
+}
+.admin-icon > svg { display: block; flex: none; }
+
+/* Keep field alignment independent of the icon library's inline transform. */
+.admin-icon.absolute.-translate-y-1\/2 {
+  --tw-translate-y: 0px;
+  translate: 0 -50%;
+  pointer-events: none;
 }
 
 button,
@@ -251,15 +271,18 @@ a {
   }
 }
 
-@media (max-width: 480px) {
-  html:has(#floating-media-assistant),
-  body:has(#floating-media-assistant) {
-    overflow: hidden;
-    scrollbar-width: none;
+@media (max-width: 1023px) {
+  #admin-main-content[data-nia-enabled] {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 100px);
   }
+  #admin-main-content[data-nia-enabled] [data-page-actions] {
+    padding-inline-end: 80px;
+  }
+}
 
-  html:has(#floating-media-assistant)::-webkit-scrollbar,
-  body:has(#floating-media-assistant)::-webkit-scrollbar {
-    display: none;
+@media (max-width: 800px) {
+  html:has(#nia-quick-panel:not([hidden])),
+  body:has(#nia-quick-panel:not([hidden])) {
+    overflow: hidden;
   }
 }

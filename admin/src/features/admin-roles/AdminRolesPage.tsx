@@ -960,7 +960,7 @@ export function AdminRolesPage() {
                 </div>
 
                 {canEditMetadata || canEditMatrix ? (
-                  <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-5 py-4 shadow-[0_-8px_20px_rgba(15,23,42,0.08)] sm:px-6">
+                  <div data-page-actions className="sticky bottom-0 z-10 border-t border-border bg-surface px-5 py-4 shadow-[0_-8px_20px_rgba(15,23,42,0.08)] sm:px-6">
                     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                       {hasChanges ? (
                         <p aria-live="polite" className="text-sm text-muted-foreground">

@@ -13,6 +13,11 @@ export type QuoteRequestValidationInput = {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^0\d{9}$/;
 
+const missingName = 'Bạn cho biết họ và tên nhé.';
+const invalidPhone = 'Nhập 10 chữ số, bắt đầu bằng số 0.';
+const missingEmail = 'Nhập email để nhận phản hồi.';
+const invalidEmail = 'Kiểm tra lại địa chỉ email, ví dụ ten@congty.vn.';
+
 export const QUOTE_REQUEST_FIELD_ORDER: QuoteRequestFieldName[] = [
   'full_name',
   'phone',
@@ -32,19 +37,19 @@ export function validateQuoteRequestFields(
   const email = input.email.trim();
 
   if (!fullName) {
-    errors.full_name = 'Vui lòng nhập họ và tên.';
+    errors.full_name = missingName;
   }
 
   if (!phone) {
-    errors.phone = 'Vui lòng nhập số điện thoại.';
+    errors.phone = 'Nhập số điện thoại để được gọi lại.';
   } else if (!PHONE_PATTERN.test(phone)) {
-    errors.phone = 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng số 0.';
+    errors.phone = invalidPhone;
   }
 
   if (!email) {
-    errors.email = 'Vui lòng nhập email.';
+    errors.email = missingEmail;
   } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = 'Email không hợp lệ.';
+    errors.email = invalidEmail;
   }
 
   return errors;
@@ -62,15 +67,15 @@ export function extractQuoteRequestFieldErrors(
   const record = details as Record<string, unknown>;
 
   if (record.field === 'full_name') {
-    errors.full_name = 'Vui lòng nhập họ và tên.';
+    errors.full_name = missingName;
   }
 
   if (record.field === 'phone') {
-    errors.phone = 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng số 0.';
+    errors.phone = invalidPhone;
   }
 
   if (record.field === 'email') {
-    errors.email = 'Email không hợp lệ.';
+    errors.email = invalidEmail;
   }
 
   if (Array.isArray(record.validation_errors)) {
@@ -78,22 +83,22 @@ export function extractQuoteRequestFieldErrors(
       const text = String(message);
 
       if (text.includes('phone')) {
-        errors.phone = 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng số 0.';
+        errors.phone = invalidPhone;
       }
 
       if (text.includes('email')) {
         if (!errors.email || text.includes('not be empty')) {
           errors.email = text.includes('not be empty')
-            ? 'Vui lòng nhập email.'
-            : 'Email không hợp lệ.';
+            ? missingEmail
+            : invalidEmail;
         }
       }
 
       if (text.includes('full_name')) {
         if (!errors.full_name || text.includes('not be empty')) {
           errors.full_name = text.includes('not be empty')
-            ? 'Vui lòng nhập họ và tên.'
-            : 'Họ và tên không hợp lệ.';
+            ? missingName
+            : 'Bạn kiểm tra lại họ và tên nhé.';
         }
       }
     }

@@ -1,28 +1,72 @@
-.notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; color: var(--color-text-secondary); }
-.noticeIcon { flex: none; margin-top: 1px; color: var(--color-brand-primary); }
-.noticeIcon svg { width: 19px; height: 19px; }
+.notice, .popupBody { --accent: var(--color-brand-primary); --tint: #eff6ff; }
+:is(.notice, .popupBody)[data-tone='success'] { --accent: #047857; --tint: #ecfdf5; }
+:is(.notice, .popupBody)[data-tone='warning'] { --accent: #92400e; --tint: #fffbeb; }
+:is(.notice, .popupBody)[data-tone='error'] { --accent: #be123c; --tint: #fff1f2; }
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--tint);
+  color: var(--color-text-strong);
+}
+.noticeIcon, .popupIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--accent);
+}
+.noticeIcon { height: 24px; }
+.noticeIcon svg { width: 20px; height: 20px; }
 .notice > div { flex: 1; min-width: 0; }
-.notice p { margin: 0; font-size: 14px; line-height: 1.6; text-wrap: pretty; }
-.notice[data-tone='error'] .noticeIcon, [data-tone='error'] > .popupIcon { color: var(--color-status-error); }
-.notice[data-tone='success'] .noticeIcon, [data-tone='success'] > .popupIcon { color: var(--color-status-success); }
-.notice[data-tone='warning'] .noticeIcon, [data-tone='warning'] > .popupIcon { color: #986009; }
+.notice p { margin: 0; font-size: 15px; line-height: 24px; font-weight: 650; overflow-wrap: anywhere; }
+.notice .detail { margin-top: 2px; font-size: 14px; font-weight: 500; color: var(--color-text-secondary); }
 .inlineActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
-.inlineActions :is(button, a) { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--color-brand-primary); font-size: 13px; font-weight: 600; }
-.close, .popupClose { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 6px; color: var(--color-text-muted); font-size: 25px; line-height: 1; }
-.close { margin-top: -7px; }
-.close:hover, .popupClose:hover { background: var(--color-bg-page); color: var(--color-text-strong); }
-.popup { position: fixed; inset: 0; width: min(380px, calc(100% - 40px)); max-height: calc(100dvh - 40px); margin: auto; padding: 0; overflow-y: auto; border: 0; border-radius: 12px; background: var(--color-bg-surface); box-shadow: 0 16px 60px #0b1c3026; color: var(--color-text-strong); }
-.popup::backdrop { background: #0b1c3038; }
+.inlineActions :is(button, a) { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--color-brand-primary); font-size: 14px; font-weight: 700; }
+.close, .popupClose { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-text-secondary); }
+.close { margin: -8px -8px -8px 0; }
+.close:hover, .popupClose:hover { background: #0b1c300d; color: var(--color-text-strong); }
+.toast {
+  position: fixed;
+  z-index: 65;
+  top: calc(var(--header-height) + 12px + env(safe-area-inset-top));
+  right: clamp(12px, 3vw, 36px);
+  width: min(390px, calc(100% - 24px));
+}
+.toast .notice {
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-surface);
+  box-shadow: 0 8px 32px #0b1c301c;
+}
+.toast .noticeIcon, .popupIcon { border-radius: 50%; background: var(--tint); }
+.toast .noticeIcon { width: 36px; height: 36px; }
+.popup {
+  position: fixed;
+  inset: 0;
+  width: min(410px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 20px;
+  background: var(--color-bg-surface);
+  box-shadow: 0 16px 60px #0b1c3026;
+  color: var(--color-text-strong);
+}
+.popup::backdrop { background: #0b1c304d; }
 .embedded { position: relative; }
-.popupClose { position: absolute; right: 8px; top: 8px; }
-.popupBody { padding: 32px 28px 24px; text-align: center; }
-.popupIcon { display: inline-flex; color: var(--color-brand-primary); margin-bottom: 14px; }
-.popupIcon svg { width: 44px; height: 44px; stroke-width: 1.4; }
-.popupBody h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.45; text-wrap: balance; }
-.popupDetail { margin: 8px 0 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: var(--color-text-secondary); }
-.popupActions { display: flex; justify-content: center; gap: 8px; padding: 0 24px 24px; }
-.popupActions > :is(button, a) { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--color-border-default); border-radius: 6px; font-size: 14px; font-weight: 600; }
+.popupClose { position: absolute; right: 12px; top: 12px; }
+.popupBody { padding: 26px 24px 22px; text-align: left; }
+.popupIcon { width: 46px; height: 46px; margin-bottom: 16px; }
+.popupIcon svg { width: 26px; height: 26px; }
+.popupBody h2 { margin: 0; font: 750 21px/1.4 var(--font-display); text-wrap: balance; }
+.popupDetail { margin: 6px 0 0; overflow-wrap: anywhere; font-size: 16px; line-height: 1.55; color: var(--color-text-secondary); text-wrap: pretty; }
+.popupActions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 24px 24px; }
+.popupActions > :is(button, a) { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px; border: 1px solid var(--color-border-default); border-radius: 10px; font-size: 15px; font-weight: 700; }
 .popupActions > :last-child { background: var(--color-brand-primary); border-color: var(--color-brand-primary); color: white; }
 .popupActions > :last-child:hover { background: var(--color-brand-primary-strong); }
-.notice :is(button, a):focus-visible, .popup :is(button, a):focus-visible { outline: 2px solid var(--color-brand-primary); outline-offset: 3px; }
-@media (max-width: 400px) { .popupBody { padding-inline: 20px; } .popupActions { padding-inline: 20px; } }
+:is(.notice, .popup, .embedded) :is(button, a):focus-visible { outline: 2px solid var(--color-brand-primary); outline-offset: 3px; }

@@ -33,10 +33,10 @@ export function ContactHero({ title, excerpt, companyInfo }: ContactHeroProps) {
           <span aria-current="page" className="font-semibold text-secondary">Liên hệ</span>
         </nav>
 
-        <div className="mt-10 grid gap-8 lg:mt-14 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-end lg:gap-16">
+        <div className="mt-10 grid gap-8 lg:mt-14 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:gap-16">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Liên hệ Song Thanh</p>
-            <h1 className="mt-5 max-w-[13ch] font-display text-[clamp(3.25rem,5.3vw,5.25rem)] font-semibold leading-[1.04] tracking-[-0.045em] text-secondary">{title}</h1>
+            <h1 className="type-hero-title mt-4 break-words text-balance text-secondary">{title}</h1>
           </div>
           <div className="lg:pb-2">
             <p className="max-w-[48ch] text-lg leading-[1.7] text-body sm:text-xl">{excerpt}</p>
@@ -48,7 +48,7 @@ export function ContactHero({ title, excerpt, companyInfo }: ContactHeroProps) {
         </div>
 
         {detailCount > 0 ? (
-          <div aria-label="Kênh liên hệ trực tiếp" className={'mt-11 grid bg-primary px-6 text-white sm:mt-12 sm:px-8 ' + detailColumns}>
+          <div aria-label="Kênh liên hệ trực tiếp" className={'mt-11 grid rounded-2xl bg-primary px-6 text-white sm:mt-12 sm:px-8 ' + detailColumns}>
             {hotline ? (
               <div className={CONTACT_DETAIL_CLASS}>
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/80">Hotline</p>
