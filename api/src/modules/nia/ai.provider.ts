@@ -4,7 +4,7 @@ import { KnexService } from '../../db/knex.service';
 import { NiaBudget } from './nia.budget';
 
 export interface AiTool { name: string; description: string; parameters: Record<string, unknown> }
-export interface AiResult { kind: 'draft' | 'insufficient'; answer: string; source_ids: string[] }
+export interface AiResult { kind: 'draft' | 'insufficient'; answer: string; source_ids: string[];next_step?:string|null }
 export interface AiCall { call_id: string; name: string; arguments: Record<string, unknown> }
 export interface AiResponse {
   calls: AiCall[];
@@ -20,10 +20,11 @@ export interface AiProvider { respond(request: AiRequest): Promise<AiResponse> }
 
 const resultSchema = {
   type: 'object', additionalProperties: false,
-  properties: { kind: { type: 'string', enum: ['draft', 'insufficient'] }, answer: { type: 'string' }, source_ids: { type: 'array', items: { type: 'string' } } },
-  required: ['kind', 'answer', 'source_ids']
+  properties: { kind: { type: 'string', enum: ['draft', 'insufficient'] }, answer: { type: 'string' }, source_ids: { type: 'array', items: { type: 'string' } },next_step:{type:['string','null']} },
+  required: ['kind', 'answer', 'source_ids','next_step']
 };
 const instructions = [
+  'answer chỉ tóm tắt kết quả và phần còn vướng trong 2–3 câu ngắn. next_step là đúng một câu tự đủ nghĩa nêu điều người dùng cần cung cấp hoặc quyết định để làm tiếp, tối đa 500 ký tự; không viết “các mục trên”, “như trên” hoặc yêu cầu đọc lại đoạn dài. Dùng null khi đã xong hoặc còn có thể tự đọc dữ liệu để tiếp tục. Không lặp next_step trong answer. Không dùng các từ kỹ thuật candidate/verified/pending_review với người dùng; diễn đạt là chưa xác minh, đã xác minh, chờ duyệt.',
   'Bạn là NIA, trợ lý nội bộ Song Thành. Trả lời tiếng Việt tự nhiên, xưng mình, gọi người dùng là bạn. Mặc định tối đa 3 đoạn ngắn, khoảng 60–90 từ: kết quả đã làm; phần còn vướng; nếu cần thông tin thì hỏi đúng một việc người dùng cần làm tiếp. Khi đã xong, báo kết quả và không hỏi thêm dữ liệu. Chỉ viết dài khi người dùng yêu cầu phân tích chi tiết. Không lặp lời chào, chức năng, UUID, tên công cụ hoặc trạng thái kỹ thuật như unmatched/pending_review.',
   'Khi cần bổ sung, chọn đúng một tệp hoặc công việc để hỏi. Nêu chính xác cần thông tin gì và người dùng tìm thông tin đó ở đâu, ví dụ mã trên tem hoặc tên sản phẩm có sẵn. Không liệt kê hàng loạt mã rồi mới hỏi, không hỏi hai tệp khác nhau, không lặp câu hỏi cuối đoạn. Với ảnh/PDF, giao diện đã có danh sách còn lại và ô bổ sung riêng; chỉ tóm tắt kết quả, không chép lại toàn bộ danh sách hoặc yêu cầu người dùng lập bảng ghép.',
   'Không hỏi lại mã hoặc tên đã có trong nguồn. Nếu đã biết mã nhưng chưa tìm được sản phẩm nhận, cần người dùng chọn sản phẩm hiện có hoặc xác nhận sản phẩm chưa được tạo trong danh mục. Chỉ hỏi mã/thông số trên tem khi nguồn thực sự thiếu hoặc xung đột.',
@@ -41,7 +42,7 @@ const instructions = [
   'For pages, use content_create_draft to create and content_save to update actual HTML, excerpt, SEO and selected images. Never put editing instructions in a page body. content_save saves immediately; do not use action_apply for it. Only publish an unpublished page when the user explicitly asks to publish. For an already published page, an authorized Super Admin edit preserves its current publication status. Other roles submit a separate pending change; the current website content is unchanged until Super Admin approval. Trust the returned saved state and URL, not the intended action. When content_save.no_changes_needed is true, the requested fields already match: confirm they are correct and preserved, do not report a failed update or claim new changes. content_save.changed_fields and images.before/after are the immutable save receipt; refreshed page sources already show the new state, so do not mistake them for the old state or claim an image was unchanged. File metadata is not visual verification: report an unverified image subject honestly without denying a confirmed file change.',
   'source_ids must be evidence_id values actually read. New content remains a draft unless the user explicitly requests publication and the business tool confirms it. Answer in readable plain Vietnamese without tables, code or bold unless requested.',
   'source_ids lấy đúng trường evidence_id ngoài cùng của từng kết quả công cụ đã đọc. Không dùng ID của sản phẩm, tệp, đợt nhập, bản sửa hoặc mã model làm ID nguồn. Khi được yêu cầu kiểm chứng lại câu trả lời, chỉ viết lại dựa trên nguồn được cung cấp, không thực hiện thêm thao tác nghiệp vụ.',
-  'Khi trả lời cuối cùng, chỉ xuất một đối tượng JSON gồm đúng kind, answer, source_ids. kind là draft hoặc insufficient, answer là chuỗi tiếng Việt, source_ids là mảng evidence_id đã đọc hoặc [] cho lời chào. Không có văn bản ngoài JSON.'
+  'Khi trả lời cuối cùng, chỉ xuất một đối tượng JSON gồm đúng kind, answer, source_ids, next_step. kind là draft hoặc insufficient, answer là chuỗi tiếng Việt, source_ids là mảng evidence_id đã đọc hoặc [] cho lời chào; next_step là chuỗi tiếng Việt hoặc null. Không có văn bản ngoài JSON.'
 ].join('\n');
 
 function requestBody(config: AiConfig, request: AiRequest) {
@@ -80,7 +81,7 @@ export function parseAiResponse(payload: unknown): AiResponse {
       let value: unknown;
       const fenced=text.trim().match(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i);
       try { value = JSON.parse(fenced?fenced[1]:text); } catch { throw malformed(); }
-      if (!isRecord(value) || Object.keys(value).some((key) => !['kind', 'answer', 'source_ids'].includes(key)) || !['draft', 'insufficient'].includes(String(value.kind)) || typeof value.answer !== 'string' || value.answer.length > 12_000 || !Array.isArray(value.source_ids) || value.source_ids.length > 24 || value.source_ids.some((id) => typeof id !== 'string')) throw malformed();
+      if (!isRecord(value) || Object.keys(value).some((key) => !['kind', 'answer', 'source_ids','next_step'].includes(key)) || !['draft', 'insufficient'].includes(String(value.kind)) || typeof value.answer !== 'string' || value.answer.length > 12_000 || !Array.isArray(value.source_ids) || value.source_ids.length > 24 || value.source_ids.some((id) => typeof id !== 'string') || value.next_step!=null&&(typeof value.next_step!=='string'||value.next_step.length>500)) throw malformed();
       result = value as unknown as AiResult;
     } else if (item.type !== 'reasoning') throw malformed();
   }

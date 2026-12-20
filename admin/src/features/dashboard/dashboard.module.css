@@ -29,13 +29,6 @@
 .reports { padding-top: 8px; }
 .reportGrid { display: grid; gap: 12px; margin-top: 12px; align-items: start; }
 .reportGrid > details[open] { grid-column: 1 / -1; }
-.requestPanel { container-type: inline-size; }
-.requestInlineTime { display: block; }
-.requestSideTime { display: none; }
-@container(min-width: 480px) {
-  .requestInlineTime { display: none; }
-  .requestSideTime { display: block; }
-}
 @media(min-width: 1200px) {
   .reportGrid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }

@@ -1,6 +1,6 @@
 # Tổng quan chi tiết project Web Song Thanh
 
-Bản phân tích ngày 26/10/2026.
+Bản phân tích lưu tại thời điểm 26/10/2026, không phải bản kiểm kê tính năng bàn giao hiện tại. Hướng dẫn chạy và kiểm thử hiện tại nằm trong [README](README.md).
 
 **Phạm vi:** source trong checkout ở thời điểm đối chiếu, trước khi đóng gói commit.
 **Trạng thái:** tài liệu giải thích hệ thống hiện có để chuẩn bị LVTN; các quy tắc nghiệp vụ chỉ trở thành đặc tả chính thức sau khi người dùng xác nhận.
@@ -73,7 +73,7 @@ Không đưa `api/.env`, tệp storage, database dump hoặc `songthanh-media.ta
 | [api/src/modules](api/src/modules/) | Mỗi domain có controller/service/repository/types/DTO khi cần. | Tìm luật nghiệp vụ và API thật. |
 | [api/migrations](api/migrations/), [api/seeds](api/seeds/) | Schema thay đổi và dữ liệu nền. | Vẽ ERD, kiểm ràng buộc và trạng thái khởi tạo. |
 
-Kiểm kê source ngày 26/10 ghi nhận 243 file TypeScript ở `api/src`, 184 file TS/TSX ở `admin/src`, 157 file TS/TSX ở `frontend/src`; 221 endpoint API, 47 route Admin, 19 route Frontend, 118 mã quyền, 48 migration và 62 bảng. Đây là **số file/route/schema**, không phải số workflow đã kiểm thử xong. Cách tạo lại số liệu: generate-system-inventory.mjs.
+Kiểm kê source ngày 26/10 ghi nhận 243 file TypeScript ở `api/src`, 184 file TS/TSX ở `admin/src`, 157 file TS/TSX ở `frontend/src`; 221 endpoint API, 47 route Admin, 19 route Frontend, 118 mã quyền, 48 migration và 62 bảng. Đây là **số file/route/schema** của bản phân tích cũ, không phải số workflow đã kiểm thử xong hay số liệu của phiên bản hiện tại.
 
 ## 4. Toàn bộ route giao diện
 
@@ -140,7 +140,7 @@ Module được import ở [app.module.ts](api/src/app.module.ts). Số endpoint
 | `dashboard`, `audit-log`, `health` | `/song-thanh/dashboard`, `/song-thanh/audit-logs`, `/health` | 1 + 2 + 2 | Tổng quan, nhật ký, sức khỏe ứng dụng. |
 | **Tổng** | | **221** | 27 nhóm có controller. |
 
-Không tự tạo endpoint hoặc quyền mới từ bảng này. Danh mục method/path đầy đủ, cùng permission decorator từng method, có thể sinh lại vào `tmp/qa-artifacts/generated/system-inventory.json` bằng script đã nêu. Route Admin dùng prefix `/song-thanh/*` không nên bị nhầm với website công khai mang tên Song Thanh.
+Không tự tạo endpoint hoặc quyền mới từ bảng này. Đối chiếu method/path và permission decorator trực tiếp trong các controller ở `api/src/modules` khi dùng cho báo cáo mới. Route API quản trị dùng prefix `/song-thanh/*` không nên bị nhầm với website công khai mang tên Song Thanh.
 
 ## 6. Dữ liệu: đối tượng, quan hệ và trạng thái
 

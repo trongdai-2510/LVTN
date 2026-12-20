@@ -22,7 +22,7 @@ Website công khai và trang quản trị dùng chung API và cơ sở dữ li�
 
 **Đường đi nghiệp vụ:** chỉnh sửa sản phẩm tại admin/src/features/product-domain; import theo từng trường tại import-workspace; yêu cầu và hồ sơ khách tại contact/customer; thông báo, Công việc và SLA tại operations; báo cáo tại dashboard. API tương ứng nằm trong api/src/modules. Mỗi tài khoản giữ một active role; quyền được kiểm tra lại tại backend. Source thiếu dữ liệu kỹ thuật phải hiện chưa đủ thông tin, không suy đoán model hoặc tự đánh dấu đã xác minh.
 
-NIA hỗ trợ tra cứu và chuẩn bị thay đổi qua các service nghiệp vụ hiện có, có kiểm tra quyền và xác nhận trước khi ghi. Xem [cấu hình, quy trình và giới hạn](docs/nia-agent-upgrade.md).
+NIA tra cứu và thực hiện thay đổi qua các service nghiệp vụ hiện có, kiểm tra quyền tại backend và gửi duyệt khi vai trò yêu cầu. Thông tin còn thiếu được hỏi ngay trong cuộc trao đổi. Xem [cấu hình, quy trình và giới hạn](docs/nia-agent-upgrade.md).
 
 ## Cài đặt trên máy mới
 
@@ -60,4 +60,5 @@ Mở ba cửa sổ PowerShell tại thư mục gốc. Chạy một lệnh trong 
 
 - Thư mục database chứa cấu trúc dữ liệu nền. Gói mã nguồn không kèm dữ liệu khách hàng, bản sao cơ sở dữ liệu đang chạy hay kho ảnh sản phẩm. Để hiện đầy đủ danh mục như trên máy phát triển, cần khôi phục dữ liệu và cấu hình API_STORAGE_ROOT trỏ đến kho ảnh tương ứng.
 - Với từng ứng dụng, chạy npm.cmd run typecheck để kiểm tra kiểu dữ liệu. Chạy npm.cmd run build rồi npm.cmd start khi cần dùng bản biên dịch. Điền các biến NEXT_PUBLIC_* trước khi build.
+- Chạy `npm.cmd --prefix api run check:nia` để kiểm tra luồng NIA, quyền và gửi duyệt. Bộ kiểm tra dùng PostgreSQL đã cấu hình, tạo dữ liệu thử trong giao dịch rồi hoàn tác; phần sinh phản hồi AI được giả lập, không gọi APIVN.
 - Sao lưu cơ sở dữ liệu và kho tệp trước khi nâng cấp hệ thống. Không chỉnh sửa migration đã chạy.

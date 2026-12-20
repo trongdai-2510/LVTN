@@ -10,6 +10,8 @@ Mỗi lượt nhận danh tính và vai trò đang đăng nhập từ backend. M
 
 Chat không hiển thị JSON nguồn, token hoặc form lưu ghi nhớ. Mục quản lý ghi nhớ cũ vẫn cho phép xem và thu hồi. Khi đọc ghi nhớ, hệ thống kiểm tra chủ sở hữu, quyền và nguồn liên quan.
 
+Phản hồi tách kết quả khỏi bước cần người dùng bổ sung. Ô “Để làm tiếp” nêu một yêu cầu cụ thể; người dùng trả lời ngay trong cuộc trao đổi. Kết quả thay đổi gần nhất và đường mở bản ghi hiện trực tiếp, các thay đổi cũ thu trong lịch sử. Khi gửi yêu cầu mới, khung trao đổi theo kết quả mới; cuộn lên để đọc lịch sử vẫn giữ vị trí đang xem.
+
 Liên kết công việc từ Tổng quan mở kèm hướng dẫn, điều kiện kết thúc và tiến độ lấy từ nguồn. Nút “Nhờ NIA hỗ trợ” gửi ngữ cảnh bản ghi, không yêu cầu người dùng viết prompt kỹ thuật. Kết quả thiếu dữ liệu vẫn là chưa hoàn tất; lỗi công bố hiện tại thẻ thay đổi và phân biệt bản sửa đã lưu với bước công bố thất bại.
 
 Mỗi nguồn công việc có câu giao việc phù hợp. Backend đọc lại đúng công việc theo quyền và phạm vi trách nhiệm, xác định sản phẩm cha của thay đổi; không tin ID nguồn do giao diện tự khai. Hội thoại hiển thị tên việc, phần còn vướng và bước đang xử lý. Việc khác mở hội thoại riêng; nếu đang chạy thì chờ việc hiện tại dừng hoặc kết thúc. Hai thao tác điều khiển có giải thích riêng: tạm dừng để tiếp tục và kết thúc phần chưa thực hiện.
@@ -34,7 +36,7 @@ Thay đổi sản phẩm cũ có thể được đối chiếu ngay tại trang 
 
 Các giá trị mặc định nằm trong [api/.env.example](../api/.env.example):
 
-- Lượt nhanh: 6 vòng, 12 công cụ, 20.000 token, 60 giây. Đầu ra mỗi lời gọi tối đa 4.000 token, gồm cả phần suy luận của model; phản hồi bị cắt được báo riêng và không thực thi phần chưa hoàn chỉnh.
+- Lượt nhanh: 6 vòng, 12 công cụ, 100.000 token, 120 giây. Nếu đã có tiến độ mà cần thêm bước, nhiệm vụ tự chuyển sang giới hạn xử lý dài hơn. Đầu ra mỗi lời gọi tối đa 4.000 token, gồm cả phần suy luận của model; phản hồi bị cắt được báo riêng và không thực thi phần chưa hoàn chỉnh.
 - Nhiệm vụ nhiều bước: 16 vòng, 48 công cụ, 250.000 token, 600 giây mỗi lượt xử lý. Người dùng chủ động tiếp tục sẽ có thêm một lượt với giới hạn tương ứng, giữ tiến độ và ledger tích lũy. Mỗi lời gọi nhà cung cấp chờ tối đa 120 giây.
 - Tài khoản/ngày: 2.000.000 token; hệ thống/ngày: 5.000.000; hệ thống/tháng: 50.000.000. Mặc định tối đa 3 lời gọi đồng thời. Các biến môi trường được ưu tiên nếu đã cấu hình.
 - Usage lấy từ nhà cung cấp. Khi chưa rõ usage do lỗi, phần dự trữ vẫn được tính vào hạn mức.
@@ -49,10 +51,12 @@ Migration `202612110001_niaAgent.js` bổ sung trạng thái nhiệm vụ, ledge
 
 Migration `202612140002_product_model_code.js` thêm mã tùy chọn cho sản phẩm cha, không sửa hay chuyển mã biến thể cũ. Thông số sử dụng các bảng `spec_group`/`product_spec` hiện có. Sửa mã và thông số của sản phẩm đã xuất bản tạo cùng một bản sửa chờ duyệt; kiểm tra phiên bản nguồn và giữ ID thông số không đổi.
 
+Migration `202612170003_page_content_changes.js` lưu riêng thay đổi trang cần duyệt. Nội dung website được giữ nguyên đến khi Super Admin duyệt; phiên bản đã cũ không được ghi đè bản mới.
+
 ## Phạm vi còn giới hạn
 
 - Import qua NIA chỉ áp dụng các trường đã chọn khi toàn bộ nhóm/model đã ghép với bản ghi hiện có. Lô còn tạo mới cần duyệt trong Import Workspace.
-- Nội dung đang công bố dùng quy trình biên tập hiện có. NIA chỉ lưu nội dung chưa công bố.
+- Super Admin có thể sửa trang đang xuất bản và giữ trạng thái hiển thị. Vai trò khác gửi thay đổi chờ duyệt. Trang chưa xuất bản chỉ được đưa lên website khi có yêu cầu xuất bản rõ ràng và đủ quyền.
 - Chưa hỗ trợ chia sẻ ghi nhớ toàn công ty, xóa dữ liệu, cấp quyền hoặc gửi email qua NIA.
 - Đã thử APIVN với câu giao việc thông thường và nguồn công việc thật. Các ảnh thiếu model tương ứng trong danh mục vẫn chưa thể tự hoàn tất; cần hỏi đúng thông tin còn thiếu. Chưa nghiệm thu độ chính xác suy luận kỹ thuật hoặc vision. Kiểm thử tự động không thay thế đánh giá model thật.
 

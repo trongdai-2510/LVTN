@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { ApiClientError, apiClient } from '@/lib/api-client';
 import type { NiaDetail,NiaContext,NiaWorkContext,NiaWorkRequest,NiaMediaReply } from './nia.types';
@@ -91,6 +91,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const taskTrigger=useRef<HTMLElement|null>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  const scrollIntent=useRef(false);
   const [scrollAway, setScrollAway] = useState(false);
   const pausePolling = useRef(false);
   const allowed = auth.permissions.includes('ai.use');
@@ -126,15 +127,22 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
 
   useEffect(() => {
     followLatest.current = true; setScrollAway(false);
+    scrollIntent.current=false;
     const container = timeline.current;
     if (container && visible) container.scrollTop = detail?.workflows.length || sending ? container.scrollHeight : 0;
   }, [selected, visible]);
+
+  useLayoutEffect(()=>{
+    if(!visible||!followLatest.current||!timeline.current)return;
+    scrollIntent.current=false;
+    timeline.current.scrollTop=latestPosition(timeline.current);
+  },[detail,submittedQuestion,visible,deskOpen,loading]);
 
   useEffect(() => {
     const container = timeline.current, content = container?.firstElementChild;
     if (!container || !content || !visible) return;
     const observer = new ResizeObserver(() => {
-      if (followLatest.current) container.scrollTop = latestPosition(container);
+      if (followLatest.current) {scrollIntent.current=false;container.scrollTop = latestPosition(container);}
       setScrollAway(container.scrollHeight - container.clientHeight - container.scrollTop > 80&&!currentStepVisible(container));
     });
     observer.observe(content);
@@ -224,6 +232,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     if (!submitted.trim() || busy || activeWorkflow || loading || performing.current) return false;
     setDeskOpen(false);
     followLatest.current = true;
+    scrollIntent.current=false;
     setSubmittedQuestion(submitted);
     setSubmittedWork(workTitle?work??null:null);
     if (clearDraft) setQuestion('');
@@ -289,7 +298,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     {!compact&&<aside className={styles.deskRail}><NiaWorkdesk onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/></aside>}
     <div className={styles.chatMain}>
       <header className={styles.header}>
-        <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{connectionError ? 'Chưa kết nối hệ thống' : !health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
+        <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{connectionError ? 'Chưa kết nối hệ thống' : busy||activeWorkflow||sending ? 'Đang xử lý công việc' : !health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
         <div className={styles.headerActions}><button type="button" className={styles.historyTrigger} aria-label="Mở lịch sử trò chuyện" onClick={() => setHistoryOpen(true)}><History size={18} /><span>Lịch sử</span></button><button type="button" aria-label="Tạo mới" disabled={busy || loading} onClick={startNew}><Plus size={18} /><span>Tạo mới</span></button>{compact && <><Link onClick={onClose} href={expandedHref} aria-label="Mở NIA toàn màn hình" title="Mở rộng cuộc trò chuyện"><ArrowUpRight size={18}/></Link><button type="button" onClick={onClose} aria-label="Đóng NIA"><X size={18}/></button></>}</div>
       </header>
       {compact&&<nav className={styles.deskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>{focusOnOpen.current=true;setDeskOpen(false);}}>Trao đổi</button></nav>}
@@ -297,8 +306,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       {request&&activeWorkflow&&<p className={styles.queuedWork}>Tiếp theo: {request.work.title}</p>}
       {detail?.workflows.some(flow=>flow.status==='running')&&<NiaCurrentActivity flow={detail.workflows.filter(flow=>flow.status==='running').at(-1)!} permissions={auth.permissions}/>}
       {!activeWork&&context.resource === 'media' && context.id && <Link className={styles.contextLink} href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Đang xem lượt ảnh này</Link>}
-      {!compact && selected && <div className={styles.conversationTitle}>{detail?.conversation.title ?? conversations.find((item) => item.id === selected)?.title}</div>}
-      <div ref={timeline} className={styles.timeline} onScroll={event => { const container=event.currentTarget,away=container.scrollHeight-container.clientHeight-container.scrollTop>80;followLatest.current=!away||Math.abs(container.scrollTop-latestPosition(container))<24;setScrollAway(away&&!currentStepVisible(container)); }} aria-label="Lịch sử công việc" aria-busy={busy || loading} tabIndex={0}><div className={styles.timelineInner}>
+      <div ref={timeline} className={styles.timeline} onWheel={()=>{scrollIntent.current=true;}} onTouchMove={()=>{scrollIntent.current=true;}} onPointerDown={()=>{scrollIntent.current=true;}} onKeyDown={event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key))scrollIntent.current=true;}} onScroll={event => { const container=event.currentTarget,away=container.scrollHeight-container.clientHeight-container.scrollTop>80;if(scrollIntent.current)followLatest.current=!away||Math.abs(container.scrollTop-latestPosition(container))<24;setScrollAway(away&&!currentStepVisible(container)); }} aria-label="Lịch sử công việc" aria-busy={busy || loading} tabIndex={0}><div className={styles.timelineInner}>
         {loading && <div className={styles.loading} role="status"><span /><span /><span /><span className="sr-only">Đang tải cuộc trò chuyện…</span></div>}
         {compact&&deskOpen?<NiaWorkdesk onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/>:<>
         {!hasContent&&!loading&&!sending&&<div className={styles.conversationEmpty}><AssistantMascot state="idle" size={56} label="Robot Songbot, trợ lý NIA"/><h2>Trao đổi về việc cần làm</h2><p>{context.id?'NIA sẽ dùng nội dung đang mở khi bạn gửi yêu cầu.':'Mô tả việc bạn muốn làm hoặc chọn một thao tác cùng NIA.'}</p></div>}
@@ -312,7 +320,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
       {(sending||activeWorkflow)&&selected&&<div className={styles.taskControls} role="group" aria-label="Điều khiển công việc NIA"><span>Tiến độ được lưu khi tạm dừng.</span><button type="button" aria-label="Tạm dừng công việc" disabled={controlBusy} onClick={()=>void control('pause')}>Tạm dừng</button><button type="button" aria-label="Kết thúc yêu cầu" disabled={controlBusy} onClick={()=>void control('cancel')}>Kết thúc</button></div>}
       {(!compact||!deskOpen)&&<div className={styles.composerWrap}>
-        {scrollAway && <button type="button" className={styles.latestButton} onClick={() => { followLatest.current = true; if(timeline.current)timeline.current.scrollTo({ top: latestPosition(timeline.current), behavior: 'instant' }); setScrollAway(false); }}><ArrowDown size={16}/>Tin nhắn mới nhất</button>}
+        {scrollAway && <button type="button" className={styles.latestButton} onClick={() => { followLatest.current = true;scrollIntent.current=false; if(timeline.current)timeline.current.scrollTo({ top: latestPosition(timeline.current), behavior: 'instant' }); setScrollAway(false); }}><ArrowDown size={16}/>Tin nhắn mới nhất</button>}
         {awaitingInput&&!composerOpen&&!question.trim()?<button type="button" className={styles.otherRequest} onClick={()=>{setComposerOpen(true);requestAnimationFrame(()=>questionInput.current?.focus());}}><MessageSquare size={16}/>Nhắn yêu cầu khác</button>:<form onSubmit={send} className={styles.composer}>
           <label className="sr-only" htmlFor={`${formId}-question`}>Nội dung cần hỗ trợ</label>
           <textarea ref={questionInput} id={`${formId}-question`} placeholder={sending ? 'Soạn sẵn câu tiếp theo…' : 'Nhắn cho NIA…'} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => {

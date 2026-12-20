@@ -38,7 +38,7 @@ export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk,onNavig
     <div className={styles.deskActions} aria-label="Chọn việc cùng NIA">
       <button type="button" onClick={onLookup}><Search size={20}/><span><strong>Tìm thông tin</strong><small>Sản phẩm, khách hàng và yêu cầu</small></span><ArrowRight size={16}/></button>
       {canUpdate&&<button type="button" onClick={onUpdate}><Pencil size={20}/><span><strong>{contextEditable?'Sửa nội dung đang mở':'Chỉnh sửa nội dung'}</strong><small>Sản phẩm, trang nội dung và yêu cầu</small></span><ArrowRight size={16}/></button>}
-      {canMedia&&<Link onClick={onNavigate} href={context.resource==='media'&&context.id?`/media?batch_id=${encodeURIComponent(context.id)}`:'/media'}><FileImage size={20}/><span><strong>Đưa ảnh vào sản phẩm</strong><small>Kéo cả thư mục, kiểm tra rồi gán chung</small></span><ArrowRight size={16}/></Link>}
+      {canMedia&&<Link onClick={onNavigate} href={context.resource==='media'&&context.id?`/media?batch_id=${encodeURIComponent(context.id)}`:'/media'}><FileImage size={20}/><span><strong>Gán ảnh và tài liệu</strong><small>Chọn tệp, kiểm tra sản phẩm rồi lưu</small></span><ArrowRight size={16}/></Link>}
     </div>
     <section className={styles.deskWork} aria-label="Công việc cần tiếp tục"><header><h3>Cần tiếp tục</h3><Link href="/work?view=mine">Việc của tôi{data?` · ${data.counts.mine}`:''}<ArrowRight size={14}/></Link></header>
       {loading&&!data&&<p role="status">Đang xem công việc…</p>}{Boolean(error)&&<p role="alert">Chưa tải được công việc. <Link href="/work">Mở danh sách công việc</Link></p>}

@@ -12,7 +12,7 @@ import {workSources} from '../operations/operationsRules';
 import {isWholeWorkRequest,isWholeWorkContext,workCoverageGaps,workMissingInformation,mediaMissingReply,mediaCompletedReply} from './nia.work-coverage';
 import {bindMediaReply,type MediaReply,type SavedMediaReply} from './nia.media-reply';
 
-export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];details?:string;follow_up?:{item_id:string;question:string} }
+export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];next_step?:string|null;details?:string;follow_up?:{item_id:string;question:string} }
 interface Workflow {
   id: string; conversation_id: string; request_key: string; question: string;
   status: string; context: Record<string, unknown>; result: StoredResult | null; error_code: string | null;
@@ -368,7 +368,7 @@ export class NiaService implements OnModuleDestroy {
               continue;
             }
             const allowed = new Set(evidence.map(item=>item.evidence_id));
-            const foundIds = response.result.answer.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi) ?? [];
+            const foundIds = `${response.result.answer}\n${response.result.next_step??''}`.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi) ?? [];
             const ids = collectRecordIds(evidence.map(item=>item.data));
             const invalidSources=response.result.source_ids.filter(id=>!allowed.has(id));
             const invalidRecords=foundIds.filter(id=>!ids.has(id.toLowerCase())&&!allowed.has(id.toLowerCase()));
@@ -398,9 +398,9 @@ export class NiaService implements OnModuleDestroy {
               if(mediaReply)result.source_ids=mediaReply.source_ids;
             }
             const mediaCompleted=flow.context.resource==='media'?mediaCompletedReply(evidence):null;
-            if(mediaCompleted&&!result.follow_up){Object.assign(result,mediaCompleted,{kind:'source'});delete result.details;}
+            if(mediaCompleted&&!result.follow_up){Object.assign(result,mediaCompleted,{kind:'source'});delete result.details;delete result.next_step;}
             const status=proposalPending?'awaiting_confirmation':result.kind==='insufficient'||recoverableErrors||plan?.steps.some(step=>step.status!=='completed')?'partial':'completed';
-            await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result:{...result,answer:String(minimize(result.answer,0,true,12000))},usage,finished_at:this.connection.db.fn.now()});
+            await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({status,result:{...result,answer:String(minimize(result.answer,0,true,12000)),...(result.next_step?{next_step:String(minimize(result.next_step,0,true,500))}:{})},usage,finished_at:this.connection.db.fn.now()});
             return {workflow_id:flow.id,status,replayed:false};
           }
           pending = response.calls;

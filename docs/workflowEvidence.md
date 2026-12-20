@@ -168,7 +168,7 @@
 
 ## Đối chiếu chức năng để tránh thiếu/trùng
 
-Script generate-system-inventory.mjs đọc source hiện tại và ghi bản kê tạm vào `tmp/qa-artifacts/generated/`: **221 endpoint**, **27 nhóm controller/module** kể cả `health`, **47 route Admin**, **19 route Frontend**, **118 permission**, **62 bảng trong snapshot DDL** và **48 migration**. Bộ so quyền của script không báo thiếu hoặc thừa giữa permission seed, controller và hằng số Admin tại thời điểm chạy. Đây là kiểm kê tĩnh; 62 bảng DDL không đồng nghĩa 62 module nghiệp vụ.
+Bản kiểm kê tĩnh của đợt phân tích 26/10/2026 ghi nhận **221 endpoint**, **27 nhóm controller/module** kể cả `health`, **47 route Admin**, **19 route Frontend**, **118 permission**, **62 bảng trong snapshot DDL** và **48 migration**. Đây là số liệu lịch sử; cần đối chiếu lại source và migration trước khi đưa vào báo cáo mới. Kiểm kê tĩnh không chứng minh workflow đã được kiểm thử; 62 bảng DDL không đồng nghĩa 62 module nghiệp vụ.
 
 | Controller/module API | Số route | Workflow chính | Ghi chú ranh giới |
 | --- | ---: | --- | --- |

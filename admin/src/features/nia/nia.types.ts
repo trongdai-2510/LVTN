@@ -7,9 +7,9 @@ export type NiaWorkRequest={key:string;question:string;context:NiaContext;work:N
 export type NiaWorkflow = { id: string; question: string; context?: NiaContext; work_context?:NiaWorkContext|null; activity?:{tool_name:string|null;completed:number}|null;status: string; error_code: string | null; needs_refresh: boolean;
   resumable?: boolean; usage?: {input_tokens:number;output_tokens:number}; unknown_reserved_tokens?:number;
   plan?: {objective:string;steps:{id:string;title:string;status:string}[];hypotheses:{question:string;status:string}[]} | null;
-  result: { kind: string; answer: string; source_ids: string[];details?:string;follow_up?:{item_id:string;question:string} } | null; evidence: NiaEvidence[];
+  result: { kind: string; answer: string; source_ids: string[];next_step?:string|null;details?:string;follow_up?:{item_id:string;question:string} } | null; evidence: NiaEvidence[];
   steps: { id: string; tool_name: string; status: string; error_code: string | null }[] };
-export type NiaProposal = { id: string; status: string; expires_at: string; required_permissions: string[]; result?: { state?: string; revision_id?: string;product_group_id?:string;review_status?:string;page_content_id?:string;public_path?:string;no_changes_needed?:boolean } | null;
+export type NiaProposal = { id: string; status: string; expires_at: string; required_permissions: string[]; result?: { state?: string; revision_id?: string;product_group_id?:string;review_status?:string;page_content_id?:string;public_path?:string;no_changes_needed?:boolean;title?:string } | null;
   spec: { resource: string; target_id: string; operation: string; value: string | number | null | {attribute_name:string;attribute_value:string;add_if_missing:boolean} };
   preview: { field: string; before: unknown; after: unknown; warning: string;model_code?:string;product_group_id?:string } };
 export type NiaDetail = { conversation: { id: string; title: string }; workflows: NiaWorkflow[]; proposals: NiaProposal[] };

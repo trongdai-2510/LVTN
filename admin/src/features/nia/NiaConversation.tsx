@@ -47,6 +47,8 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
   const canSelect = (resource: string) => editableNiaResources(permissions).some(item=>item===resource);
   const proposals=detail.proposals.filter(proposal=>proposal.required_permissions.every(code=>permissions.includes(code)));
   const completed=proposals.filter(proposal=>proposal.status!=='pending');
+  const latestChange=completed.at(-1);
+  const history=completed.slice(0,-1);
   const superseded = new Set<string>();
   const attempts = new Map<string,NiaWorkflow[]>();
   detail.workflows.forEach((flow,index)=>{
@@ -58,7 +60,7 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
     {detail.workflows.filter(flow=>!superseded.has(flow.id)).map((flow) => {
       const canRead = (item: NiaEvidence) => item.required_permissions.every((code) => permissions.includes(code));
       const hidden = flow.evidence.some((item) => !canRead(item));
-      const result = hidden ? { kind: 'insufficient', answer: 'Quyền truy cập đã thay đổi. Hãy tra cứu lại dữ liệu bạn được phép xem.',details:undefined } : flow.result;
+      const result = hidden ? { kind: 'insufficient', answer: 'Quyền truy cập đã thay đổi. Hãy tra cứu lại dữ liệu bạn được phép xem.',details:undefined,next_step:undefined } : flow.result;
       const sources = flow.evidence.filter(canRead);
       const media=hidden?[]:mediaWorkStates(sources);
       const current=flow.id===detail.workflows.at(-1)?.id;
@@ -68,7 +70,7 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
         {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
         {!hidden&&<NiaMediaWorkState states={media} workflowId={flow.id} followUp={flow.result?.follow_up} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
-        {result&&<NiaAnswer answer={result.answer} details={result.details} compact={!flow.needs_refresh&&media.some(state=>mediaQuestionFiles(state).length>0)} detailed={/chi tiết|phân tích/i.test(flow.question)}/>}
+        {result&&<NiaAnswer answer={result.answer} details={result.details} nextStep={current&&!flow.needs_refresh?result.next_step:null} compact={!flow.needs_refresh&&media.some(state=>mediaQuestionFiles(state).length>0)} detailed={/chi tiết|phân tích/i.test(flow.question)}/>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
         {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&flow.error_code!=='NIA_READ_ONLY'&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}
         {attempts.has(flow.id)&&<details className={styles.previousAttempts}><summary>{attempts.get(flow.id)!.length} lần thử trước</summary><ul>{attempts.get(flow.id)!.map(attempt=><li key={attempt.id}>{failureMessage(attempt.error_code??'')}</li>)}</ul></details>}
@@ -82,6 +84,7 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
     })}
     <NiaProposalSelection proposals={detail.proposals.filter(p=>p.required_permissions.every(code=>permissions.includes(code)))} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />
     {proposals.filter(proposal=>proposal.status==='pending').map((proposal) => <NiaProposalCard key={proposal.id} proposal={proposal} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />)}
-    {completed.length>0&&<details className={styles.sources}><summary>Lịch sử thay đổi ({completed.length})</summary>{completed.map(proposal=><NiaProposalCard key={proposal.id} proposal={proposal} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice}/>)}</details>}
+    {latestChange&&<NiaProposalCard proposal={latestChange} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice}/>}
+    {history.length>0&&<details className={styles.sources}><summary>Thay đổi trước đó ({history.length})</summary>{history.map(proposal=><NiaProposalCard key={proposal.id} proposal={proposal} permissions={permissions} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice}/>)}</details>}
   </>;
 }

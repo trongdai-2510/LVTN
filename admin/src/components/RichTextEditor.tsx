@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Extension, Mark, mergeAttributes, Node } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import {DOMParser as ProseMirrorDOMParser} from '@tiptap/pm/model';
+import { DOMParser as ProseMirrorDOMParser } from '@tiptap/pm/model';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { Table } from '@tiptap/extension-table';
@@ -31,6 +31,7 @@ import { extractItems } from '@/features/shared/extract';
 import { apiClient } from '@/lib/api-client';
 import { endpoints } from '@/lib/api-endpoints';
 import { cn } from '@/lib/cn';
+import { isEditorDocumentUnchanged } from './rich-text-document';
 
 interface RichTextEditorProps {
   value: string;
@@ -247,8 +248,9 @@ export function RichTextEditor({
     },
     onUpdate({ editor: ed }) {
       const next = normalizeEditorHtml(ed.getHTML(), ed.isEmpty);
-      const previous=new DOMParser().parseFromString(normalizeEditorHtml(value),'text/html');
-      if(ed.state.doc.eq(ProseMirrorDOMParser.fromSchema(ed.schema).parse(previous.body)))return;
+      const previous = new DOMParser().parseFromString(normalizeEditorHtml(value), 'text/html');
+      const saved = ProseMirrorDOMParser.fromSchema(ed.schema).parse(previous.body);
+      if (isEditorDocumentUnchanged(ed.state.doc, saved)) return;
       onChange(next);
     }
   });
