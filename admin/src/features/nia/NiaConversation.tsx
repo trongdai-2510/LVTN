@@ -62,7 +62,7 @@ export function NiaConversation({ detail, permissions, busy, perform, refresh, o
       const sources = flow.evidence.filter(canRead);
       const media=hidden?[]:mediaWorkStates(sources);
       const current=flow.id===detail.workflows.at(-1)?.id;
-      const canReply=current&&!flow.needs_refresh&&Boolean(result)&&!['running','cancelled','failed'].includes(flow.status);
+      const canReply=current&&flow.context?.read_only!==true&&!flow.needs_refresh&&Boolean(result)&&!['running','cancelled','failed'].includes(flow.status);
       return <article key={flow.id} className={styles.turn}>
         <div className={styles.userMessage}><span className="sr-only">Bạn</span>{!hidden&&flow.work_context&&canReadOperationsSource(permissions,flow.work_context.source_module)&&<strong className={styles.turnWorkTitle}>{flow.work_context.title}</strong>}<p>{questionLabel(flow.question)}</p></div>
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>

@@ -51,8 +51,8 @@ export function requestSearchResult(data: unknown): unknown {
   return {...data,items:data.items.map(row=>row&&typeof row==='object'?Object.fromEntries(Object.entries(row).filter(([key])=>fields.has(key))):row)};
 }
 const proposalSchema = { type: 'object', additionalProperties: false,
-  properties: { resource: { type: 'string', enum: ['contact', 'quote', 'product', 'media','content'] }, target_id: { type: 'string', format: 'uuid' },
-    operation: { type: 'string', enum: ['status', 'assignment', 'note', 'description', 'analysis','draft'] }, value: { type: ['string', 'integer', 'null'] } }, required: ['resource', 'target_id', 'operation', 'value'] };
+  properties: { resource: { type: 'string', enum: ['contact', 'quote', 'product', 'media'] }, target_id: { type: 'string', format: 'uuid' },
+    operation: { type: 'string', enum: ['status', 'assignment', 'note', 'description', 'analysis'] }, value: { type: ['string', 'integer', 'null'] } }, required: ['resource', 'target_id', 'operation', 'value'] };
 const mediaAnalysisSchema = { type: 'object', additionalProperties: false, properties: { batch_id: { type: 'string', format: 'uuid' }, item_id: { type: 'string', format: 'uuid' } }, required: ['batch_id', 'item_id'] };
 const variantUpdateSchema={type:'object',additionalProperties:false,properties:{variant_id:{type:'string',format:'uuid'},attribute_name:{type:'string',minLength:1,maxLength:128},attribute_value:{type:'string',minLength:1,maxLength:4000},add_if_missing:{type:'boolean'}},required:['variant_id','attribute_name','attribute_value','add_if_missing']};
 const requestMetricsSchema={type:'object',additionalProperties:false,properties:{from:{type:['string','null'],format:'date'},to:{type:['string','null'],format:'date'}},required:['from','to']};

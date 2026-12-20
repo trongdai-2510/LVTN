@@ -31,6 +31,7 @@ import { ImportWorkspaceService } from '../import-workspace/import-workspace.ser
 import { ImportWorkspaceRepository } from '../import-workspace/import-workspace.repository';
 import { PageContentService } from '../page-content/page-content.service';
 import { PageContentRepository } from '../page-content/page-content.repository';
+import type {PageContentRecord} from '../page-content/page-content.types';
 import {ProductRevisionService} from '../product-group/productRevision.service';
 import {hasPrivilegedWorkflowAuthority} from '../../common/workflow/workflow-approval.guard';
 import {pageContentUrl,pageTitleSlug} from '../../../../shared/pageContentUrl.cjs';
@@ -120,20 +121,23 @@ export class NiaActions {
       if(prior){if(prior.conversation_id!==conversationId||prior.fingerprint!==signature)throw aiError('NIA_IDEMPOTENCY_CONFLICT','Mã yêu cầu đã dùng cho nội dung khác.',409);return {...prior.result as Record<string,unknown>,replayed:true};}
       const current=await trx('page_content').where({id}).whereNull('deleted_at').forUpdate().first();
       if(!current)throw aiError('NOT_FOUND','Không tìm thấy trang đang hoạt động.',404);
+      if(new Date(current.updated_at).getTime()!==new Date(args.expected_updated_at as string).getTime())throw aiError('PAGE_CONTENT_VERSION_CONFLICT','Nội dung đã đổi. Đọc lại trang trước khi xác nhận hoặc lưu.',409);
       const privileged=hasPrivilegedWorkflowAuthority(actor);
       const connection={db:trx}as unknown as KnexService;
       const service=new PageContentService(new PageContentRepository(connection),new LogicUserReferenceRepository(connection));
       const changes=Object.fromEntries([...Object.keys(fields),...imageFields].filter(name=>args[name]!==null).map(name=>[name,args[name]]));
+      const alreadyMatchingFields=Object.keys(changes).filter(name=>current[name]===changes[name]);
+      const contentAlreadyMatches=Object.keys(changes).length>0&&alreadyMatchingFields.length===Object.keys(changes).length;
       const keepPublished=current.publish_status==='published'&&privileged;
       const review_status=!privileged?'pending_review':keepPublished||args.publish?'approved':'draft';
       const publish_status=(args.publish||keepPublished)&&privileged?'published':'unpublished';
-      const outcome=await service.updatePageContent(id,{...changes,expected_updated_at:args.expected_updated_at as string,review_status,publish_status},actor);
-      const saved=outcome.page_content,pending='pending_change' in outcome?outcome.pending_change:null;
+      const outcome:{page_content:PageContentRecord;pending_change?:{id:string;status:string}}=contentAlreadyMatches&&!args.publish?{page_content:current}:await service.updatePageContent(id,{...changes,expected_updated_at:args.expected_updated_at as string,review_status,publish_status},actor);
+      const saved=outcome.page_content,pending=outcome.pending_change??null;
       const state=pending?'pending_review':saved.publish_status==='published'?'published':saved.review_status==='pending_review'?'pending_review':'draft';
       const changed_fields=Object.keys(changes).filter(name=>current[name]!==(pending?changes[name]:saved[name as keyof typeof saved]));
       const after=pending?{...current,...changes}:saved;
       const images={before:{featured_image_file_id:current.featured_image_file_id,seo_og_image_file_id:current.seo_og_image_file_id},after:{featured_image_file_id:after.featured_image_file_id,seo_og_image_file_id:after.seo_og_image_file_id}};
-      const result={...(pending?{change_id:pending.id,current_content_unchanged:true}:{}),page_content_id:id,title:saved.title,slug:saved.slug,public_path:saved.content_type==='news'?`/tin-tuc/${saved.slug}`:websitePagePath(saved.slug),state,review_status:pending?'pending_review':saved.review_status,publish_status:saved.publish_status,updated_at:saved.updated_at,changed_fields,images,required_permissions:required};
+      const result={...(pending?{change_id:pending.id,current_content_unchanged:true}:{}),page_content_id:id,title:saved.title,slug:saved.slug,public_path:saved.content_type==='news'?`/tin-tuc/${saved.slug}`:websitePagePath(saved.slug),state,review_status:pending?'pending_review':saved.review_status,publish_status:saved.publish_status,updated_at:saved.updated_at,changed_fields,already_matching_fields:alreadyMatchingFields,no_changes_needed:contentAlreadyMatches&&!args.publish,images,required_permissions:required};
       await trx('nia_action_proposal').insert({id:randomUUID(),conversation_id:conversationId,actor_id:actorId,idempotency_key:key,spec:{resource:'content',target_id:id,operation:'draft',value:saved.content_html??''},fingerprint:signature,required_permissions:JSON.stringify(required),preview:{field:'Trang nội dung',before:current.title,after:`${saved.title}\nĐường dẫn: ${result.public_path}`,warning:state==='published'?'Đã xuất bản lên website.':state==='pending_review'?'Đã gửi Super Admin duyệt.':'Đã lưu bản nháp.'},status:'completed',result,executed_at:trx.fn.now()});
       guard.signal.throwIfAborted();
       return result;
@@ -254,7 +258,6 @@ export class NiaActions {
       const variant=action.spec.resource==='variant'?await prepareVariantAttribute(trx,actorId,action.spec.target_id,action.spec.value as VariantAttributeAction,requestKey):null;
       const target = variant?variant.target:await this.target(trx, action, user);
       if (!target) throw aiError('NOT_FOUND', 'Không tìm thấy bản ghi đang hoạt động.', 404);
-      if (action.spec.resource==='content' && target.publish_status==='published') throw aiError('NIA_ACTION_INVALID','Nội dung đang công bố; hãy mở quy trình biên tập để tạo bản sửa.',409);
       const key = action.spec.operation === 'assignment' ? 'assigned_to' : action.spec.operation === 'description' ? 'short_description' : action.spec.operation==='draft'?'content_html':action.spec.operation;
       const [proposal] = await trx('nia_action_proposal').insert({
         id: randomUUID(), conversation_id: conversationId, actor_id: actorId, idempotency_key: requestKey,
@@ -296,6 +299,7 @@ export class NiaActions {
       let jobId: string | null = null;
       let revisionId: string | null = null;
       let mediaOutcome: Record<string,unknown> = {};
+      let contentOutcome: Record<string,unknown> = {};
       let variantOutcome:Awaited<ReturnType<typeof confirmVariantAttribute>>|null=null;
       if (action.spec.resource === 'import') {
         const service = new ImportWorkspaceService(new ImportWorkspaceRepository(connection),logicUsers);
@@ -306,9 +310,12 @@ export class NiaActions {
           result = await service.applyImportBatch(action.spec.target_id,user,{preview_id:value.preview_id,expected_version:reviewed.version});
         }
       } else if (action.spec.resource === 'content') {
-        if (target.publish_status === 'published') throw aiError('NIA_ACTION_INVALID','Không sửa trực tiếp nội dung đang công bố.',409);
         const service = new PageContentService(new PageContentRepository(connection),logicUsers);
-        result = await service.updatePageContent(action.spec.target_id,{content_html:String(action.spec.value),review_status:'draft',publish_status:'unpublished',expected_updated_at:new Date(target.updated_at).toISOString()},user);
+        const privileged=hasPrivilegedWorkflowAuthority(user),keepPublished=privileged&&target.publish_status==='published';
+        const saved=await service.updatePageContent(action.spec.target_id,{content_html:String(action.spec.value),review_status:privileged?keepPublished?'approved':'draft':'pending_review',publish_status:keepPublished?'published':'unpublished',expected_updated_at:new Date(target.updated_at).toISOString()},user);
+        const pending='pending_change' in saved?saved.pending_change:null,page=saved.page_content;
+        result=saved;
+        contentOutcome={page_content_id:page.id,state:pending?'pending_review':page.publish_status==='published'?'published':'draft',review_status:pending?'pending_review':page.review_status,publish_status:page.publish_status,public_path:page.content_type==='news'?`/tin-tuc/${page.slug}`:websitePagePath(page.slug),...(pending?{change_id:pending.id,current_content_unchanged:true}:{})};
       } else if(action.spec.resource==='variant'){
         variantOutcome=await confirmVariantAttribute(trx,actorId,action.spec.target_id,proposal.preview);
         result=variantOutcome;revisionId=variantOutcome.revision_id??null;
@@ -345,7 +352,7 @@ export class NiaActions {
         else result = await service.createInternalNote(action.spec.target_id, { note_text: String(action.spec.value), request_key: proposal.id }, user);
       }
       // Do not retain complete customer/contact payloads in NIA action history.
-      const outcome = { target_id: action.spec.target_id, operation: action.spec.operation, committed: true,...(batchRunId?{batch_run_id:uuid(batchRunId)}:{}), ...(jobId ? { job_id: jobId, state: 'queued' } : {}), ...(revisionId ? { revision_id: revisionId, state: 'pending_review' } : {}),...(variantOutcome??{}),...mediaOutcome };
+      const outcome = { target_id: action.spec.target_id, operation: action.spec.operation, committed: true,...(batchRunId?{batch_run_id:uuid(batchRunId)}:{}), ...(jobId ? { job_id: jobId, state: 'queued' } : {}), ...(revisionId ? { revision_id: revisionId, state: 'pending_review' } : {}),...(variantOutcome??{}),...mediaOutcome,...contentOutcome };
       if (!result) throw aiError('NIA_COMMIT_UNVERIFIED', 'Service không trả kết quả nghiệp vụ.');
       await trx('audit_log').insert({ id: randomUUID(), entity_type: action.table, entity_id: action.spec.target_id,
         actor_id: actorId, action: 'update', old_value: JSON.stringify({ proposal_id: id, fingerprint: proposal.fingerprint }),

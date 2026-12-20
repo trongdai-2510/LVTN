@@ -9,7 +9,7 @@ import { discoverTool, domainForTool, parsePlan, planTool, taskLimits, toolDomai
 import type { AiCall, AiResponse } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
 import {workSources} from '../operations/operationsRules';
-import {isWholeWorkRequest,workCoverageGaps,workMissingInformation,mediaMissingReply,mediaCompletedReply} from './nia.work-coverage';
+import {isWholeWorkRequest,isWholeWorkContext,workCoverageGaps,workMissingInformation,mediaMissingReply,mediaCompletedReply} from './nia.work-coverage';
 import {bindMediaReply,type MediaReply,type SavedMediaReply} from './nia.media-reply';
 
 export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];details?:string;follow_up?:{item_id:string;question:string} }
@@ -201,6 +201,7 @@ export class NiaService implements OnModuleDestroy {
     const cp: Checkpoint = flow.checkpoint ?? {};
     const input = cp.input ?? [];
     const evidence = cp.evidence ?? [];
+    const wholeWork=isWholeWorkContext(flow.context,flow.question);
     const domains = new Set<ToolDomain>(cp.domains ?? []);
     let pending = cp.pending ?? [];
     let calls = cp.calls ?? 0, rounds = cp.rounds ?? 0, apiCalls = cp.api_calls ?? 0;
@@ -321,13 +322,14 @@ export class NiaService implements OnModuleDestroy {
           return {workflow_id:flow.id,status,replayed:false};
         }
         const fullCatalog = this.tools.catalog(actor).filter(tool=>flow.context.read_only!==true||tool.effect==='read');
+        const coverageGaps=wholeWork&&fullCatalog.some(tool=>tool.name==='operations_work')?workCoverageGaps(evidence,{readOnly:flow.context.read_only===true}):[];
         const catalog = replyOnly?[]:[...fullCatalog.filter(tool=>domains.has(domainForTool(tool.name)) || ['navigation_find','permission_explain','prepare_action','action_apply'].includes(tool.name)),discoverTool,planTool];
         if (!pending.length) {
           if (JSON.stringify(input).length > 100000) throw aiError('NIA_CONTEXT_LIMIT','Nguồn dữ liệu quá lớn cho một nhiệm vụ. Hãy tách phần còn lại thành yêu cầu mới.');
           if(usage.input_tokens+usage.output_tokens >= tokenCap)throw aiError('NIA_BUDGET_EXCEEDED','Lượt xử lý đã đạt hạn mức token; tiến độ được giữ để tiếp tục.');
           const remaining = tokenCap-usage.input_tokens-usage.output_tokens;
           const callSignal=AbortSignal.any([signal,AbortSignal.timeout(Math.max(1,limits.durationMs-(Date.now()-startedAt)))]);
-          const requireToolCall=!replyOnly&&['dashboard','operations'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)&&workCoverageGaps(evidence).length>0;
+          const requireToolCall=!replyOnly&&coverageGaps.length>0;
           let response:AiResponse;
           try{
             response = await this.ai.respond({input,tools:catalog,signal:callSignal,actorId,workflowId:flow.id,requireToolCall,remainingTokens:remaining,maxOutputTokens:Math.min(4000,remaining),
@@ -348,12 +350,12 @@ export class NiaService implements OnModuleDestroy {
           if(requireToolCall&&!response.calls.length)throw aiError('AI_TOOL_CALL_MISSING','Dịch vụ AI không trả lời gọi công cụ bắt buộc; chưa kiểm tra xong công việc.',502);
           if (!response.calls.length) {
             if (!response.result) throw aiError('AI_MALFORMED','AI chưa trả kết quả hợp lệ.',502);
-            const gaps=['dashboard','operations'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)?workCoverageGaps(evidence):[];
+            const gaps=coverageGaps;
             if(gaps.length){
               if(replyOnly){replyOnly=false;await checkpoint();throw aiError('NIA_WORK_REMAINING','Nguồn hiện tại còn công việc chưa kiểm tra; cần tiếp tục kiểm tra dữ liệu.');}
               const signature=JSON.stringify(gaps);if(signature!==previousCoverage){coverageReviews=0;previousCoverage=signature;}
               if(++coverageReviews>3||rounds>=roundCeiling)throw aiError('NIA_WORK_REMAINING','Còn công việc chưa kiểm tra đầy đủ; tiến độ được giữ để tiếp tục.');
-              input.push({role:'user',content:JSON.stringify({type:'work_coverage_check',gaps,instruction:'Chưa được kết luận mọi tệp đều thiếu thông tin. Hoàn tất kiểm tra từng công việc nêu trên, xử lý phần đủ căn cứ rồi mới báo phần thiếu. Nếu chưa thấy công cụ media, gọi tools_discover với domains=["media"]; công cụ chưa mở không có nghĩa là thiếu quyền. Không yêu cầu người dùng cấp lại quyền hoặc giao lại việc đã giao.'})});
+              input.push({role:'user',content:JSON.stringify({type:'work_coverage_check',gaps,instruction:flow.context.read_only===true?'Chỉ kiểm tra, không thay đổi dữ liệu. Đọc đủ danh sách và nguồn chi tiết của từng việc còn thiếu; báo bước cần làm tiếp, không coi việc đã được thực hiện. Mở nhóm công cụ đọc tương ứng qua tools_discover nếu cần.':'Hoàn tất kiểm tra nguồn chi tiết của từng công việc nêu trên, xử lý phần đủ căn cứ rồi mới báo phần thiếu. Mở nhóm công cụ tương ứng qua tools_discover; công cụ chưa mở không có nghĩa là thiếu quyền. Không yêu cầu người dùng cấp lại quyền hoặc giao lại việc đã giao.'})});
               await checkpoint();continue;
             }
             if(!replyOnly&&!completionReviewed&&plan?.steps.some(step=>step.status==='pending')&&rounds<roundCeiling) {
@@ -382,7 +384,7 @@ export class NiaService implements OnModuleDestroy {
             replyOnly=false;
             await checkpoint();
             const proposalPending = await this.connection.db('nia_tool_execution as e').join('nia_action_proposal as p','e.proposal_id','p.id').where('e.workflow_id',flow.id).where('p.status','pending').first('p.id');
-            const missing=['dashboard','operations','media'].includes(String(flow.context.resource))&&isWholeWorkRequest(flow.question)?workMissingInformation(evidence):[];
+            const missing=flow.context.read_only!==true&&(wholeWork||flow.context.resource==='media'&&isWholeWorkRequest(flow.question))?workMissingInformation(evidence):[];
             const result:StoredResult={...response.result,...(missing.length?{kind:'insufficient' as const}:{})};
             if(cp.media_reply&&!cp.media_reply.selection){
               const stillOpen=evidence.some(source=>source.tool_name==='media_batch'&&(source.data as {items?:Array<{id:string;status:string}>}).items?.some(item=>item.id===cp.media_reply!.request.item_id&&!['applied','skipped'].includes(item.status)));
@@ -512,6 +514,11 @@ export class NiaService implements OnModuleDestroy {
             pending.push(next);input.push({type:'function_call',call_id:next.call_id,name:next.name,arguments:JSON.stringify(next.arguments)});
           }
           await checkpoint();
+        }
+        if(flow.profile==='quick'&&rounds>=roundCeiling&&evidence.length){
+          limits=taskLimits('extended');flow.profile='extended';
+          roundCeiling=initialRounds+limits.rounds;tokenCap=limits.tokens*(flow.resume_count+1);
+          await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id}).update({profile:'extended'});
         }
       }
       throw aiError('NIA_TOOL_LIMIT','Nhiệm vụ đã đạt số vòng cho phép.');
