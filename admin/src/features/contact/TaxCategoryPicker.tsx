@@ -1,6 +1,6 @@
 'use client';
 import { Fragment, useState } from 'react';
-import { downloadExportFile } from '@/lib/exportFile';
+import { downloadExportFile, exportDate, type ExportTable } from '@/lib/exportFile';
 import css from './sales.module.css';
 
 export type Category = {
@@ -31,6 +31,70 @@ const normalize = (v: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replaceAll('đ', 'd');
+const remaining = (c: Category) => (c.tax_id ? 0 : c.size - c.exceptions);
+
+function taxCoverage(categories: Category[], groups: ProductGroup[]) {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const pending = groups.filter((g) => !g.fixed_id && !byId.get(g.category_id)?.tax_id);
+  return { byId, pending };
+}
+
+export function taxExportTables(categories: Category[], groups: ProductGroup[], rules: Rule[]): ExportTable[] {
+  const { byId, pending } = taxCoverage(categories, groups);
+  const byRule = new Map(rules.map((t) => [t.id, t]));
+  return [
+    ...(pending.length
+      ? [
+          {
+            title: 'Chưa gán thuế',
+            rows: pending.map((g) => ({
+              'Danh mục cha': byId.get(g.category_id)?.parent,
+              'Danh mục con': byId.get(g.category_id)?.name,
+              'Nhóm sản phẩm': g.name,
+              'Mã hàng đại diện': g.model_code,
+              'Mã phân loại đối chiếu': '',
+              'Thuế suất xác nhận (%)': '',
+              'Căn cứ xác nhận': '',
+              'ID nhóm': g.id,
+            })),
+          },
+        ]
+      : []),
+    {
+      title: 'Danh mục',
+      rows: categories.map((c) => ({
+        'Danh mục cha': c.parent,
+        'Danh mục con': c.name,
+        'Số nhóm sản phẩm': c.size,
+        'Số nhóm có thuế riêng': c.exceptions,
+        'Số nhóm chưa gán': remaining(c),
+        'Mức theo danh mục': c.tax_id && byRule.has(c.tax_id) ? byRule.get(c.tax_id)!.rate / 100 : '',
+        'Thuế suất đề xuất (%)': '',
+        'Căn cứ xác nhận': '',
+      })),
+    },
+    {
+      title: 'Sản phẩm',
+      rows: groups.map((g) => {
+        const c = byId.get(g.category_id);
+        const t = byRule.get(g.fixed_id ?? c?.tax_id ?? -1);
+        return {
+          'Danh mục': c?.parent,
+          'Danh mục con': c?.name,
+          'Mã hàng đại diện': g.model_code,
+          'Nhóm sản phẩm': g.name,
+          'Nguồn thuế': g.fixed_id ? 'Gán riêng' : t ? 'Theo danh mục' : 'Chưa gán',
+          'GTGT hiện tại': t ? t.rate / 100 : '',
+          'Hết hiệu lực': exportDate(t?.ends),
+          'Mã phân loại đối chiếu': '',
+          'Thuế suất xác nhận (%)': '',
+          'Căn cứ xác nhận': '',
+        };
+      }),
+    },
+  ];
+}
+
 export function TaxCategoryPicker({
   categories,
   groups,
@@ -50,70 +114,17 @@ export function TaxCategoryPicker({
     [error, notify] = useState(''),
     [pendingOnly, setPendingOnly] = useState(false),
     [expanded, setExpanded] = useState('');
-  const byId = new Map(categories.map((c) => [c.id, c]));
-  const pending = groups.filter((g) => !g.fixed_id && !byId.get(g.category_id)?.tax_id);
-  const remaining = (c: Category) => (c.tax_id ? 0 : c.size - c.exceptions);
+  const { pending } = taxCoverage(categories, groups);
   async function download() {
     exportBusy(true);
     notify('');
     const title = 'Rà soát thuế GTGT';
     try {
-      const byRule = new Map(rules.map((t) => [t.id, t]));
       await downloadExportFile({
         title,
         format: 'xlsx',
         filename: 'Song Thanh - ' + title,
-        tables: [
-          ...(pending.length
-            ? [
-                {
-                  title: 'Chưa gán thuế',
-                  rows: pending.map((g) => ({
-                    'Danh mục cha': byId.get(g.category_id)?.parent,
-                    'Danh mục con': byId.get(g.category_id)?.name,
-                    'Nhóm sản phẩm': g.name,
-                    'Mã hàng đại diện': g.model_code,
-                    'Mã phân loại đối chiếu': '',
-                    'Thuế suất xác nhận (%)': '',
-                    'Căn cứ xác nhận': '',
-                    'ID nhóm': g.id,
-                  })),
-                },
-              ]
-            : []),
-          {
-            title: 'Danh mục',
-            rows: categories.map((c) => ({
-              'Danh mục cha': c.parent,
-              'Danh mục con': c.name,
-              'Số nhóm sản phẩm': c.size,
-              'Số nhóm có thuế riêng': c.exceptions,
-              'Số nhóm chưa gán': remaining(c),
-              'Mức theo danh mục': c.tax_id ? desc(c.tax_id) : '',
-              'Thuế suất đề xuất (%)': '',
-              'Căn cứ xác nhận': '',
-            })),
-          },
-          {
-            title: 'Sản phẩm',
-            rows: groups.map((g) => {
-              const c = byId.get(g.category_id);
-              const t = byRule.get(g.fixed_id ?? c?.tax_id ?? -1);
-              return {
-                'Danh mục': c?.parent,
-                'Danh mục con': c?.name,
-                'Mã hàng đại diện': g.model_code,
-                'Nhóm sản phẩm': g.name,
-                'Nguồn thuế': g.fixed_id ? 'Gán riêng' : t ? 'Theo danh mục' : 'Chưa gán',
-                'GTGT hiện tại': t ? t.rate + '%' : '',
-                'Hết hiệu lực': t?.ends,
-                'Mã phân loại đối chiếu': '',
-                'Thuế suất xác nhận (%)': '',
-                'Căn cứ xác nhận': '',
-              };
-            }),
-          },
-        ],
+        tables: taxExportTables(categories, groups, rules),
       });
     } catch {
       notify('Không xuất được bảng rà soát. Hãy thử lại.');
@@ -152,8 +163,7 @@ export function TaxCategoryPicker({
       {preview ? (
         <>
           <h3>
-            {target ? 'Áp dụng GTGT ' + target.rate + '%' : 'Bỏ mức theo danh mục'} · {changed.length} danh
-            mục
+            {target ? 'Áp dụng GTGT ' + target.rate + '%' : 'Bỏ mức theo danh mục'} · {changed.length} danh mục
           </h3>
           <div className={css.summary}>
             <div>

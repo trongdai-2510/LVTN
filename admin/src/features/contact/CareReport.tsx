@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { careExportTables } from './careExport';
 import { downloadExportFile } from '@/lib/exportFile';
 import { SalesChart, type Series } from './SalesChart';
 import { useSalesReport } from './useSalesReport';
@@ -403,6 +404,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
   const options = reviewMode ? roster : data?.items ?? [];
   const current = data?.manager ? options.find(r => String(r.staff) === staff) : data?.items[0];
   const rows = current ? [current] : (data?.items ?? []);
+  const exportRows = reviewMode && data?.manager ? roster : rows;
   const total = sumMetrics(rows);
   const count = (key: keyof Values) => val(total, key);
   const awaitingInvoices = awaitingAllInvoices(total);
@@ -452,60 +454,12 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
     setError('');
     setExporting(true);
     try {
-      const title = 'Kết quả chăm sóc ' + month;
+      const title = (reviewMode ? 'Đánh giá nhân viên' : 'Kết quả kinh doanh') + ' · ' + month.split('-').reverse().join('/');
       await downloadExportFile({
         title,
         format: 'xlsx',
-        filename: 'Song Thanh - ' + title,
-        tables: [
-          {
-            title,
-            rows: rows.map((r) => {
-              const m = r.metrics;
-              const awaiting = awaitingAllInvoices(m);
-              return {
-                'Nhân viên': r.name,
-                Tháng: month,
-                'Tiếp nhận': val(m, 'received'),
-                'Đã báo giá': val(m, 'quoted'),
-                'Đơn duyệt': val(m, 'won'),
-                'Không chốt': val(m, 'lost'),
-                'Tỷ lệ chốt':
-                  val(m, 'won') + val(m, 'lost') ? val(m, 'won') / (val(m, 'won') + val(m, 'lost')) : '—',
-                'Giá trị đơn đã duyệt': val(m, 'approved_value'),
-                'Doanh số duyệt trước thuế': awaiting ? '—' : val(m, 'revenue') + val(m, 'goods'),
-                'Hàng trả trước thuế': val(m, 'goods'),
-                'Doanh số thuần trước thuế': awaiting ? '—' : val(m, 'revenue'),
-                'GTGT sau điều chỉnh': awaiting ? '—' : val(m, 'tax'),
-                'Đơn chờ đối chiếu hóa đơn': val(m, 'legacy'),
-                'Giá trị đơn chờ đối chiếu': val(m, 'legacy_amount'),
-                'Hoa hồng ban đầu': val(m, 'earned') + val(m, 'reduction'),
-                'Giảm hoa hồng': val(m, 'reduction'),
-                'Hoa hồng sau điều chỉnh': val(m, 'earned'),
-                'Đã chi': val(m, 'paid'),
-                'Đã hoàn khách': val(m, 'refunded'),
-                'Đối trừ đơn mới': val(m, 'offset_value'),
-                'Thu thêm khi đổi': val(m, 'extra_paid'),
-                'Chờ hoàn / đối trừ': val(m, 'refund_due'),
-                'Chênh lệch chờ đối soát': val(m, 'variance'),
-                'Tư vấn xong': val(m, 'resolved'),
-                'Lần trả chứng từ': val(m, 'returned'),
-                'Điểm khách': average(m),
-                'Lượt đánh giá': val(m, 'rated'),
-                'Điểm thấp': val(m, 'low'),
-                'Hẹn đúng giờ': val(m, 'on_time'),
-                'Hẹn có kết quả': val(m, 'completed'),
-                'Lượt sau bán': val(m, 'serviced'),
-                'Giao tiếp với khách': r.reviews[0]?.communication ?? '',
-                'Giữ đúng cam kết': r.reviews[0]?.reliability ?? '',
-                'Giải quyết vấn đề': r.reviews[0]?.resolution ?? '',
-                'Điểm quản lý': r.reviews[0] ? reviewMark(r.reviews[0]) : 'Chưa đánh giá',
-                'Quá hẹn hiện tại': val(m, 'overdue'),
-                'Chưa chi hiện tại': val(m, 'pending'),
-              };
-            }),
-          },
-        ],
+        filename: ['Song Thanh', title.replace('/', '-'), current?.name].filter(Boolean).join(' - '),
+        tables: careExportTables(exportRows, reviewMode),
       });
     } catch {
       setError('Không thể xuất Excel.');
@@ -558,7 +512,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
           )}
           {(!reviewMode || !current || !data?.manager) && <button onClick={() => reload((x) => x + 1)}>Làm mới</button>}
           {data?.manager && !reviewMode && <SalesSettings trigger="Hoa hồng & giá" />}
-          {(!reviewMode || !current) && <button disabled={exporting || !rows.length} className={css.primary} onClick={download}>
+          {(!reviewMode || !current) && <button disabled={exporting || !exportRows.length} className={css.primary} onClick={download}>
             <Download className="h-4 w-4" />
             Xuất Excel
           </button>}

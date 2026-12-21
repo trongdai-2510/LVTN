@@ -1,8 +1,8 @@
 import { extractItems, extractPagination } from '@/features/shared/extract';
 import { apiClient } from '@/lib/api-client';
 import { endpoints } from '@/lib/api-endpoints';
-import { formatDate, formatValue } from '@/lib/formatters';
-import { type ExportCell } from '@/lib/exportFile';
+import { formatValue } from '@/lib/formatters';
+import { exportDate, type ExportCell } from '@/lib/exportFile';
 import { collectExportPages } from './exportPagination';
 import { indexProductDocuments, pairProductVariants } from './productExport';
 import {
@@ -328,7 +328,7 @@ export function productGroupRows(items: ImportRow[], documents: ImportRow[] = []
     'Trạng thái hiển thị': formatValue(item.publish_status),
     'Số biến thể': recordNumber(item, 'variant_count'),
     'Số tài liệu': recordNumber(item, 'document_count'),
-    'Cập nhật lúc': formatDate(item.updated_at)
+    'Cập nhật lúc': exportDate(item.updated_at)
   }));
 }
 
@@ -389,8 +389,8 @@ export function productCatalogRows(
     'Sử dụng (biến thể)': variant ? formatValue(variant.status) : '',
     'Duyệt (biến thể)': variant ? formatValue(variant.review_status) : '',
     'Hiển thị (biến thể)': variant ? formatValue(variant.publish_status) : '',
-    'Cập nhật sản phẩm': formatDate(group.updated_at),
-    'Cập nhật biến thể': variant ? formatDate(variant.updated_at) : ''
+    'Cập nhật sản phẩm': exportDate(group.updated_at),
+    'Cập nhật biến thể': variant ? exportDate(variant.updated_at) : ''
   }));
 }
 
@@ -401,7 +401,7 @@ export function categoryRows(items: ImportRow[]) {
     'Mô tả': recordText(item, 'description'),
     'Trạng thái': formatValue(item.status),
     'Số nhóm sản phẩm': recordNumber(item, 'active_product_group_count'),
-    'Cập nhật lúc': formatDate(item.updated_at)
+    'Cập nhật lúc': exportDate(item.updated_at)
   }));
 }
 
@@ -413,7 +413,7 @@ export function brandRows(items: ImportRow[]) {
     'Mô tả': recordText(item, 'description'),
     'Trạng thái': formatValue(item.status),
     'Số nhóm sản phẩm': recordNumber(item, 'active_product_group_count'),
-    'Cập nhật lúc': formatDate(item.updated_at)
+    'Cập nhật lúc': exportDate(item.updated_at)
   }));
 }
 
@@ -435,12 +435,12 @@ export function customerRows(items: ImportRow[], options: CustomerExportColumnOp
     }
 
     if (options.includeLastInteraction) {
-      row['Tương tác gần nhất'] = formatDate(item.last_interaction_at);
+      row['Tương tác gần nhất'] = exportDate(item.last_interaction_at);
     }
 
     if (options.includeSystemInfo) {
-      row['Tạo lúc'] = formatDate(item.created_at);
-      row['Cập nhật lúc'] = formatDate(item.updated_at);
+      row['Tạo lúc'] = exportDate(item.created_at);
+      row['Cập nhật lúc'] = exportDate(item.updated_at);
     }
 
     return row;
@@ -457,7 +457,7 @@ export function technicalDocumentRows(items: ImportRow[]) {
     'Phiên bản': recordText(item, 'version'),
     'Công khai': item.is_public ? 'Có' : 'Không',
     'Trạng thái': formatValue(item.status),
-    'Cập nhật lúc': formatDate(item.updated_at)
+    'Cập nhật lúc': exportDate(item.updated_at)
   }));
 }
 

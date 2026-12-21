@@ -433,6 +433,7 @@ export function ImportWorkspacePage() {
           : [];
         const tables: ExportTable[] = [{
           title: 'Sản phẩm',
+          headerFirst: exportPurpose === 'roundtrip',
           rows: includeVariants
             ? productCatalogRows(groups, variants, documents, includeSpecs, includeDocuments)
             : productGroupRows(groups, documents, includeDocuments)
@@ -483,8 +484,8 @@ export function ImportWorkspacePage() {
           title: 'Xuất danh mục và thương hiệu Song Thanh',
           format: 'xlsx',
           tables: [
-            { title: 'Danh mục', rows: categoryRows(statusFilteredCategories) },
-            { title: 'Thương hiệu', rows: brandRows(statusFilteredBrands) }
+            { title: 'Danh mục', headerFirst: exportPurpose === 'roundtrip', rows: categoryRows(statusFilteredCategories) },
+            { title: 'Thương hiệu', headerFirst: exportPurpose === 'roundtrip', rows: brandRows(statusFilteredBrands) }
           ]
         });
         setExportActionMessage(
@@ -512,7 +513,7 @@ export function ImportWorkspacePage() {
           filename: chosenExportFilename(),
           title: 'Xuất tài liệu kỹ thuật Song Thanh',
           format: exportFormat === 'csv' ? 'csv' : 'xlsx',
-          tables: [{ title: 'Tài liệu kỹ thuật', rows: technicalDocumentRows(documents) }]
+          tables: [{ title: 'Tài liệu kỹ thuật', headerFirst: exportPurpose === 'roundtrip', rows: technicalDocumentRows(documents) }]
         });
         setExportActionMessage(
           `Đã tải file ${exportFormat === 'csv' ? 'CSV' : 'Excel'} với ${documents.length} tài liệu kỹ thuật.`

@@ -1,6 +1,7 @@
 import { extractItems, extractPagination } from '@/features/shared/extract';
 import { apiClient } from '@/lib/api-client';
-import { formatDate, formatValue } from '@/lib/formatters';
+import { exportDate } from '@/lib/exportFile';
+import { formatValue } from '@/lib/formatters';
 
 type CustomerRecord = Record<string, unknown>;
 
@@ -83,10 +84,10 @@ export function customerExportRows(items: CustomerRecord[]) {
     'Số liên hệ': recordNumber(item, 'contact_count'),
     'Số báo giá': recordNumber(item, 'quote_count'),
     'Nguồn gần nhất': formatValue(item.last_interaction_kind),
-    'Tương tác gần nhất': formatDate(item.last_interaction_at),
+    'Tương tác gần nhất': exportDate(item.last_interaction_at),
     'Trạng thái hồ sơ': item.deleted_at ? 'Đã lưu trữ' : 'Đang hoạt động',
-    'Tạo lúc': formatDate(item.created_at),
-    'Cập nhật lúc': formatDate(item.updated_at)
+    'Tạo lúc': exportDate(item.created_at),
+    'Cập nhật lúc': exportDate(item.updated_at)
   }));
 }
 
