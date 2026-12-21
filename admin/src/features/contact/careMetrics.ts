@@ -34,7 +34,7 @@ export const labels = {
   goods: 'Hàng trả trước thuế',
   tax: 'GTGT sau điều chỉnh',
   reduction: 'Giảm hoa hồng',
-  legacy: 'Đơn cũ chưa tách thuế',
+  legacy: 'Đơn chờ đối chiếu hóa đơn',
 };
 export type Key = keyof typeof labels;
 export type Values = Partial<Record<Key | 'approved_value' | 'on_time' | 'stars' | 'legacy_amount', number | string>>;
@@ -76,6 +76,5 @@ export function sumMetrics(rows: Pick<Staff, 'metrics'>[]) {
   }
   return total;
 }
-export const showNet = (m: Values, unavailable = 'Chưa tách thuế') =>
-  val(m, 'legacy') > 0 && val(m, 'legacy') === val(m, 'won') && !val(m, 'goods')
-    ? unavailable : amount(val(m, 'revenue'));
+export const awaitingAllInvoices = (m: Values) =>
+  val(m, 'legacy') > 0 && val(m, 'legacy') === val(m, 'won') && !val(m, 'goods');

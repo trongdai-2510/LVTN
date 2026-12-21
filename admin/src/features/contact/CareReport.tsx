@@ -12,7 +12,7 @@ import css from './careReport.module.css';
 import { CareStage, stageKey } from './CareStage';
 
 import {
-  endpoint, criteria, labels, val, currentMonth, amount, average, ratio, reviewMark, closeRate, sumMetrics, showNet,
+  endpoint, criteria, labels, val, currentMonth, amount, average, ratio, reviewMark, closeRate, sumMetrics, awaitingAllInvoices,
   type Key, type Values, type Staff, type Report, type Review,
 } from './careMetrics';
 
@@ -264,6 +264,9 @@ function Drilldown({
       ) : (
         <>
           {!data.items.length && <p>Không có phiếu.</p>}
+          {metric === 'legacy' && data.items.length > 0 && (
+            <p>Đơn đã duyệt vẫn được tính hoa hồng. Doanh số thuần sẽ cập nhật khi có tiền hàng và thuế GTGT trên hóa đơn.</p>
+          )}
           {data.items.map((r) => (
             <Link className={css.detail} key={r.source + r.id} href={'/' + r.source + 's/' + r.id}>
               <div className={css.bar}>
@@ -299,7 +302,8 @@ function Drilldown({
               )}
               {['won', 'legacy'].includes(metric) && (
                 <p>
-                  {amount(Number(r.amount) + Number(r.tax_amount ?? 0))} · {r.tax_amount == null ? 'Chưa tách thuế' : 'Đã gồm thuế'}
+                  {amount(Number(r.amount) + Number(r.tax_amount ?? 0))}
+                  {metric === 'won' && (r.tax_amount == null ? ' · Chờ đối chiếu hóa đơn' : ' · Đã gồm thuế')}
                 </p>
               )}
               {metric === 'revenue' && <p>{amount(Number(r.turnover))}</p>}
@@ -338,7 +342,7 @@ function Drilldown({
               )}
               {metric === 'returned' && <p>{r.returned} lần trả</p>}
               {metric === 'serviced' && <p>{r.serviced} lượt hỗ trợ</p>}
-              {['won', 'earned', 'revenue'].includes(metric) && r.approved_at && (
+              {['won', 'legacy', 'earned', 'revenue'].includes(metric) && r.approved_at && (
                 <small>Duyệt ngày {displayDate(r.approved_at)}</small>
               )}
               {metric === 'paid' && r.paid_at && <small>Ghi phiếu chi {displayDate(r.paid_at)}</small>}
@@ -401,6 +405,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
   const rows = current ? [current] : (data?.items ?? []);
   const total = sumMetrics(rows);
   const count = (key: keyof Values) => val(total, key);
+  const awaitingInvoices = awaitingAllInvoices(total);
   function tile(k: Key) {
     let value = String(count(k)),
       note = '';
@@ -430,17 +435,13 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
       note = count('on_time') + ' / ' + count('completed') + ' hẹn đã ghi kết quả';
     }
     if (k === 'won') note = 'Tỷ lệ chốt ' + closeRate(total);
-    if (k === 'legacy' && count(k)) value += ' đơn · ' + amount(count('legacy_amount'));
-    if (k === 'revenue' && count('legacy')) {
-      value = showNet(total);
-      if (count('legacy') < count('won')) note = 'Đã đối chiếu ' + (count('won') - count('legacy')) + ' / ' + count('won') + ' đơn';
-    }
+    const canOpen = !!count(k) || (k === 'revenue' && (!!count('goods') || count('won') > count('legacy')));
     return (
-      <button type="button" key={k} data-metric={k} disabled={!count(k) && !(k === 'revenue' && (count('goods') || count('won') > count('legacy')))} onClick={() => open(k)}>
+      <button type="button" key={k} data-metric={k} disabled={!canOpen} onClick={() => open(k)}>
         <span>
           {labels[k]}
           {(k === 'paid' || k === 'earned') && ' · ' + month.slice(5) + '/' + month.slice(0, 4)}
-          {!!count(k) && <i aria-hidden="true">↗</i>}
+          {canOpen && <i aria-hidden="true">↗</i>}
         </span>
         <strong>{value}</strong>
         {!!note && <small>{note}</small>}
@@ -461,6 +462,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
             title,
             rows: rows.map((r) => {
               const m = r.metrics;
+              const awaiting = awaitingAllInvoices(m);
               return {
                 'Nhân viên': r.name,
                 Tháng: month,
@@ -471,12 +473,12 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
                 'Tỷ lệ chốt':
                   val(m, 'won') + val(m, 'lost') ? val(m, 'won') / (val(m, 'won') + val(m, 'lost')) : '—',
                 'Giá trị đơn đã duyệt': val(m, 'approved_value'),
-                'Doanh số duyệt trước thuế': val(m, 'revenue') + val(m, 'goods'),
+                'Doanh số duyệt trước thuế': awaiting ? '—' : val(m, 'revenue') + val(m, 'goods'),
                 'Hàng trả trước thuế': val(m, 'goods'),
-                'Doanh số thuần trước thuế': val(m, 'revenue'),
-                'GTGT sau điều chỉnh': val(m, 'tax'),
-                'Đơn cũ chưa tách thuế': val(m, 'legacy'),
-                'Số tiền đơn cũ chưa tách thuế': val(m, 'legacy_amount'),
+                'Doanh số thuần trước thuế': awaiting ? '—' : val(m, 'revenue'),
+                'GTGT sau điều chỉnh': awaiting ? '—' : val(m, 'tax'),
+                'Đơn chờ đối chiếu hóa đơn': val(m, 'legacy'),
+                'Giá trị đơn chờ đối chiếu': val(m, 'legacy_amount'),
                 'Hoa hồng ban đầu': val(m, 'earned') + val(m, 'reduction'),
                 'Giảm hoa hồng': val(m, 'reduction'),
                 'Hoa hồng sau điều chỉnh': val(m, 'earned'),
@@ -576,23 +578,30 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
       {!data && !error && <p>Đang tổng hợp…</p>}
       {data && !reviewMode && (
         <>
-          {count('legacy') > 0 && <div className={css.invoice}>
-            <span><b>{count('legacy')} đơn chưa tách thuế</b> · {amount(count('legacy_amount'))}</span>
-            <button onClick={() => open('legacy')}>{data.manager ? 'Đối chiếu hóa đơn' : 'Xem đơn'} →</button>
-          </div>}
-          <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
+          <div className={css.tiles}>
+            <div className={css.orderValue}>
+              <span>Giá trị đơn đã duyệt</span>
+              <strong>{amount(count('approved_value'))}</strong>
+              <small>Trước đổi trả</small>
+            </div>
+            {(['won', 'rated', 'completed'] as Key[]).map(tile)}
+          </div>
           <div className={css.financials}>
             <section>
               <div className={css.bar}>
                 <h3>Tiền hàng và thuế</h3>
                 {data.manager && <Link href="/dashboard?report=tax">Tra thuế GTGT →</Link>}
               </div>
-              <button disabled={!count('won')} onClick={() => open('won')}>
-                <span>Giá trị đơn trước đổi trả</span><strong>{amount(count('approved_value'))}</strong>
-              </button>
-              {tile('goods')}
-              {count('won') && count('won') === count('legacy') && !count('goods') ?
-                <p>Thuế GTGT <strong>Chờ hóa đơn</strong></p> : tile('tax')}
+              {!awaitingInvoices && <>{tile('revenue')}{tile('goods')}{tile('tax')}</>}
+              {count('legacy') > 0 && (
+                <button type="button" className={css.invoice} onClick={() => open('legacy')}>
+                  <span>
+                    {count('legacy')} đơn chưa tính vào doanh số thuần
+                    <small>{data.manager ? 'Đối chiếu hóa đơn' : 'Xem đơn'} ↗</small>
+                  </span>
+                  <strong>{amount(count('legacy_amount'))}</strong>
+                </button>
+              )}
             </section>
             <section>
               <div className={css.bar}>

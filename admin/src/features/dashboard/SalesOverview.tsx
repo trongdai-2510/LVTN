@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Star } from '@/components/icons';
 import { useSalesReport } from '../contact/useSalesReport';
 import {
-  amount, average, closeRate, reviewMark, showNet, sumMetrics, val,
+  amount, average, awaitingAllInvoices, closeRate, reviewMark, sumMetrics, val,
   type Report, type Staff, type Review,
 } from '../contact/careMetrics';
 import { SalesChart, shiftPeriod, type Series } from '../contact/SalesChart';
@@ -45,10 +45,10 @@ export function SalesOverview({ today, refresh }: { today: string; refresh: numb
           <div><dt>Giá trị đơn đã duyệt</dt><dd>{amount(val(totals,'approved_value'))}</dd>
             <small>{won} đơn · Trước đổi trả</small></div>
           <div><dt>Doanh số thuần trước thuế</dt>
-            <dd>{showNet(totals, 'Chờ tách thuế')}</dd>
+            <dd>{awaitingAllInvoices(totals) ? '—' : amount(val(totals,'revenue'))}</dd>
             {val(totals,'legacy') > 0 ? (
               <Link href={report + '&detail=legacy'} className={css.verify}>
-                {manager ? 'Đối chiếu' : 'Xem'} {val(totals,'legacy')} đơn · {amount(val(totals,'legacy_amount'))}<ArrowRight size={14}/>
+                {val(totals,'legacy')} đơn chờ đối chiếu hóa đơn <ArrowRight size={14}/>
               </Link>
             ) : <small>Đã trừ hàng trả</small>}
           </div>

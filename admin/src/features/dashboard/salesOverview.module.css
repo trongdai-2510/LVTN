@@ -99,5 +99,5 @@
 .person progress { appearance: none; border: 0; border-radius: 4px; overflow: hidden; }
 .person progress::-webkit-progress-bar { background: #e3ecf4; }
 .person progress::-webkit-progress-value { background: #008675; }
-.overview .verify {width:fit-content;min-height:28px;margin:0;color:#945008;font-size:13px}
+.overview .verify {width:fit-content;min-height:28px;margin:0;font-size:13px}
 @media(max-width:600px){.overview .verify {width:100%;min-height:44px}}
