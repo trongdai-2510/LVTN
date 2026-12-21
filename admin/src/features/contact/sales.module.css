@@ -487,7 +487,7 @@
 }
 .metrics {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 .dialog .metrics button {
   padding: 6px;
@@ -519,12 +519,20 @@
   font-size: 14px;
   gap: 4px;
 }
+.scheduled summary {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.dialog .roll .unclassified {
+  color: #92400e;
+}
 .scheduled {
   color: #076048;
   border-color: #078768;
   background: #effaf6;
 }
 @media (max-width: 580px) {
+  .metrics { grid-template-columns: repeat(2, 1fr); }
   .dialog {
     padding: 14px;
   }

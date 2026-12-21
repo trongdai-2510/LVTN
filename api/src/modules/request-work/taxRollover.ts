@@ -7,6 +7,9 @@ type Rule = {
   id: number;
   name: string;
   rate: number;
+  scheduled_id: number | null;
+  scheduled_rate: number | null;
+  scheduled_basis: string | null;
   groups: string[];
   categories: string[];
 };
@@ -36,6 +39,7 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
   const source = date(input.source),
     ends = date(input.ends);
   const apply = input.kind === 'period_apply';
+  const revise = input.revise === true;
   if (apply) await trx.raw('lock table product_category, product_group, product_variant in share mode');
   const {
     rows: [{ today, starts }],
@@ -45,15 +49,18 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
     [source],
   );
   if (ends < starts) invalid('Ngày cuối kỳ phải từ ' + starts.split('-').reverse().join('/') + '.');
+  if (revise && starts <= today) invalid('Không thể sửa kỳ thuế đã có hiệu lực.');
   const { rows: rules }: { rows: Rule[] } = await trx.raw(
     `
-    select t.id,t.rate,t.name,
-      array(select g.group_id from sales_tax_group g where g.tax_id=t.id order by 1) as groups,
+    select t.id,t.rate,t.name,n.id scheduled_id,n.rate scheduled_rate,n.basis scheduled_basis,
+      array(select g.group_id from sales_tax_group g where g.tax_id=coalesce(n.id,t.id) order by 1) as groups,
       array(select a.category_id from sales_tax_category a join product_category c on c.id=a.category_id
-        where a.tax_id=t.id and a.removed_at is null and c.deleted_at is null order by 1) as categories
-    from sales_tax t where t.ends=? and t.starts<=? and not exists(select 1 from sales_tax n where n.previous_id=t.id)
+        where a.tax_id=coalesce(n.id,t.id) and a.removed_at is null and c.deleted_at is null order by 1) as categories
+    from sales_tax t left join sales_tax n on n.previous_id=t.id
+    where t.ends=? and t.starts<=?
+      and (case when ? then n.starts=? and n.ends=? else n.id is null end)
     order by t.id`,
-    [source, today],
+    [source, today, revise, starts, ends],
   );
   if (!rules.length) invalid('Kỳ này đã chuyển hoặc không còn quy định để kế thừa.');
   const submitted = input.rates;
@@ -66,6 +73,8 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
     invalid('Danh sách quy định đã thay đổi. Mở lại kỳ thuế.');
   const rates = new Map(
     rules.map((rule) => {
+      if (revise && (input.baseline as Record<string, number> | undefined)?.[rule.id] !== rule.scheduled_rate)
+        invalid('Lịch thuế đã thay đổi. Mở lại để kiểm tra.');
       const rate = (submitted as Record<string, number>)[rule.id];
       if (![0, 5, 8, 10].includes(rate)) invalid('Kiểm tra thuế suất kỳ mới.');
       return [rule.id, rate];
@@ -74,16 +83,18 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
   const fixed = new Map(rules.flatMap((r) => r.groups.map((id) => [id, r.id] as const)));
   const byCategory = new Map(rules.flatMap((r) => r.categories.map((id) => [id, r.id] as const)));
   const { rows: overlaps } = await trx.raw(
-    `select t.name,t.rate,t.starts<=? as effective,g.group_id,a.category_id from sales_tax t
+    `select t.id,t.name,t.rate,t.starts<=? as effective,g.group_id,a.category_id from sales_tax t
     left join sales_tax_group g on g.tax_id=t.id
     left join sales_tax_category a on a.tax_id=t.id and a.removed_at is null
     where t.starts<=? and t.ends>=?`,
     [starts, ends, starts],
   );
   const names = new Set(rules.map((r) => r.name));
+  const editing = new Set(rules.map((r) => r.scheduled_id));
   const existingGroups = new Map<string, number>();
   const existingCategories = new Map<string, number>();
   for (const row of overlaps) {
+    if (editing.has(row.id)) continue;
     if (names.has(row.name) || fixed.has(row.group_id) || byCategory.has(row.category_id))
       invalid('Trùng kỳ đã thiết lập cho ' + row.name + '. Kiểm tra lịch sử áp dụng.');
     if (row.effective && row.group_id) existingGroups.set(row.group_id, row.rate);
@@ -114,7 +125,7 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
     where f.stage='quoted' and f.order_ref is null and q.deleted_at is null and c.deleted_at is null
     order by e.id`);
   const quotes = open
-    .filter((q) => q.lines.some((l) => l.tax_id && rates.has(l.tax_id)))
+    .filter((q) => Array.isArray(q.lines) && q.lines.some((l) => l.tax_id && rates.has(l.tax_id)))
     .map((q) => {
       let total = 0,
         next = 0,
@@ -128,7 +139,7 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
       return { id: q.id, request: q.request, source: q.source, total, next: missing ? null : next };
     });
   const snapshot = createHash('sha256')
-    .update(JSON.stringify([source, starts, ends, rules, [...rates], products, [...inherited], quotes]))
+    .update(JSON.stringify([source, starts, ends, rules, [...rates], products, [...inherited], [...effectiveRates], quotes]))
     .digest('hex');
   if (!apply)
     return {
@@ -136,6 +147,7 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
       ends,
       snapshot,
       quotes,
+      missing: products.filter((p) => !effectiveRates.has(p.id)).map((p) => ({ id: p.id, models: p.models })),
       items: products.flatMap((p) => {
         const from = inherited.get(p.id);
         return from ? [{ id: p.id, from, models: p.models, category: !fixed.has(p.id) }] : [];
@@ -145,7 +157,21 @@ export async function rollover(trx: Knex.Transaction, user: string, input: Recor
   const basis = field(input.basis, 'Nhập căn cứ cho kỳ mới.', 300);
   for (const r of rules) {
     const rate = rates.get(r.id)!;
-    const name = rate === r.rate ? r.name : 'GTGT ' + rate + '% · Kế thừa quy định #' + r.id;
+    const name = rate === r.rate ? r.name : ('GTGT ' + rate + '% · #' + r.id + ' · ' + r.name).slice(0, 100);
+    if (revise) {
+      if (r.scheduled_rate === rate) continue;
+      const updated = await trx('sales_tax')
+        .where({ id: r.scheduled_id, previous_id: r.id, starts, ends })
+        .whereRaw("starts > (clock_timestamp() at time zone 'Asia/Ho_Chi_Minh')::date")
+        .update({ name, basis, rate });
+      if (!updated) invalid('Kỳ thuế đã thay đổi hoặc bắt đầu áp dụng.');
+      await trx('audit_log').insert({
+        entity_type: 'sales_tax', entity_id: String(r.scheduled_id), actor_id: user, action: 'update',
+        old_value: JSON.stringify({ rate: r.scheduled_rate, basis: r.scheduled_basis }),
+        new_value: JSON.stringify({ rate, basis }), changed_fields: ['rate', 'basis'],
+      });
+      continue;
+    }
     const [tax] = await trx('sales_tax')
       .insert({ previous_id: r.id, starts, ends, name, basis, rate, created_by: user })
       .returning('id');

@@ -40,10 +40,18 @@ function facts(sources: string[]) {
     .map(
       (source) => `
     select p.id, '${source}'::text as source, p.full_name, p.assigned_to, p.status,
-      p.created_at, f.id as fid, f.stage, f.amount, f.tax_amount,f.order_ref, f.commission,coalesce(f.paid_amount,f.commission) as paid_value,coalesce(f.net_commission,f.commission) as due_value,
+      p.created_at, f.id as fid, f.stage,
+      coalesce((allocation.details->>'net')::bigint, f.amount) as amount,
+      coalesce(f.tax_amount,(allocation.details->>'tax')::bigint) as tax_amount,
+      f.order_ref, f.commission,coalesce(f.paid_amount,f.commission) as paid_value,coalesce(f.net_commission,f.commission) as due_value,
       f.paid_at, f.score, f.feedback, f.rated_at, f.service_kind, f.appointment,
       coalesce(f.beneficiary,p.assigned_to,0) as staff
     from ${source}_request p left join request_followup f on f.${source}_id=p.id
+    left join lateral (
+      select details from request_followup_entry
+      where followup_id=f.id and f.tax_amount is null and f.order_ref is not null and action='allocate_tax'
+      order by id desc limit 1
+    ) allocation on true
     where not coalesce(f.is_demo,false) and p.deleted_at is null and p.status not in ('spam','invalid')`,
     )
     .join(' union all ');

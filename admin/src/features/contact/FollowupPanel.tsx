@@ -7,7 +7,7 @@ import { SalesSettings, type Tax } from './SalesSettings';
 import { PriceInput } from '@/components/form/PriceInput';
 import { MaterialField } from './MaterialField';
 import { adminPath } from '@/lib/admin-navigation';
-import { Clock } from '@/components/icons';
+import { ChevronDown, Clock } from '@/components/icons';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { RequestWriteGate } from './requestWriteGate';
 import { CareStage, stageLabels, stageKey } from './CareStage';
@@ -48,6 +48,7 @@ const commands: Record<string, string[]> = {
   callback: ['close_callback', 'schedule'],
 };
 const actions: Record<string, string> = {
+  allocate_tax: 'Đã đối chiếu thuế theo hóa đơn',
   price_accept: 'Duyệt giá',
   price_reject: 'Trả lại giá',
   consult: 'Ghi nhận tư vấn',
@@ -153,6 +154,7 @@ type State = {
   policyReady: boolean;
   is_demo?: boolean;
   tax_amount?: string;
+  legacyTax?: { reference?: string; net: number; tax: number };
   payout_after?: string;
   paid_amount?: string;
   net_commission?: string;
@@ -188,6 +190,48 @@ type State = {
   callback?: boolean;
 };
 const money = (amount: number | string) => Number(amount).toLocaleString('vi-VN') + ' đ';
+
+function LegacyInvoice({ total, disabled, save }: {
+  total: number;
+  disabled: boolean;
+  save: (form: FormData) => Promise<void>;
+}) {
+  const [net, setNet] = useState('');
+  const [tax, setTax] = useState('');
+  const [error, setError] = useState('');
+  const diff = total - Number(net) - Number(tax);
+  const complete = Number(net) > 0 && tax !== '';
+  return (
+    <details className="group border-y border-border py-2">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-2 font-semibold text-primary">
+        Đối chiếu hóa đơn · {money(total)}
+        <ChevronDown size={16} className="group-open:rotate-180 motion-safe:transition-transform" />
+      </summary>
+      <form onSubmit={async e => {
+        e.preventDefault();
+        if (!complete || diff || disabled) return;
+        const form = new FormData(e.currentTarget);
+        form.set('net',net);
+        form.set('tax',tax);
+        setError('');
+        try { await save(form); }
+        catch (e) { setError(e instanceof ApiClientError ? e.serverMessage : 'Không thể lưu. Mở lại đơn để kiểm tra.'); }
+      }}>
+        <fieldset disabled={disabled} className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <label>Ký hiệu và số hóa đơn<input name="reference" required maxLength={100} /></label>
+          <ProofField title="Ảnh hóa đơn" required />
+          <label>Tiền hàng trước thuế (đ)<PriceInput required max={1e12} formatOnBlur value={net} onChange={setNet} /></label>
+          <label>Thuế GTGT (đ)<PriceInput required max={1e12} formatOnBlur value={tax} onChange={setTax} /></label>
+          <p role="status" className="sm:col-span-2">{complete && diff !== 0
+            ? (diff > 0 ? 'Thiếu ' : 'Vượt ') + money(Math.abs(diff)) + ' so với tổng đơn.'
+            : 'Doanh số cập nhật vào tháng duyệt đơn. Hoa hồng giữ nguyên.'}</p>
+          {error && <p role="alert" className="text-rose-700 sm:col-span-2">{error}</p>}
+          <button type="submit" disabled={!complete || !!diff}>Xác nhận tiền hàng và thuế</button>
+        </fieldset>
+      </form>
+    </details>
+  );
+}
 const date = (value: string) =>
   new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
 function difference(line: Line) {
@@ -838,7 +882,10 @@ export function FollowupPanel({
                   <small>
                     {data.tax_amount != null
                       ? money(data.amount!) + ' tiền hàng + ' + money(data.tax_amount) + ' GTGT'
-                      : 'Đơn cũ · chưa tách thuế'}
+                      : data.legacyTax
+                        ? money(data.legacyTax.net) + ' tiền hàng + ' + money(data.legacyTax.tax) +
+                          ' GTGT' + (data.legacyTax.reference ? ' · Hóa đơn ' + data.legacyTax.reference : '')
+                        : 'Đơn cũ · chưa tách thuế'}
                   </small>
                   {orderEntry?.details.kind && (
                     <small>
@@ -912,6 +959,25 @@ export function FollowupPanel({
                 </div>
               )}
             </dl>
+            {data.manager && data.order_ref && !data.is_demo && !archived &&
+              data.tax_amount == null && !data.legacyTax && ['won', 'aftercare'].includes(data.stage) && (
+              <LegacyInvoice key={data.version} total={Number(data.amount)} disabled={stale || busy || writeGate.busy}
+                save={async form => {
+                  if (!writeGate.begin()) return;
+                  setBusy(true);
+                  try {
+                    form.set('action','allocate_tax');
+                    form.set('version',String(data.version));
+                    await apiClient.postForm(path, form);
+                    setData(await load());
+                    setNotice('Đã cập nhật doanh số tháng duyệt đơn. Hoa hồng giữ nguyên.');
+                    await refresh();
+                  } finally {
+                    setBusy(false);
+                    writeGate.end();
+                  }
+                }} />
+            )}
             {data.order_ref && orderEntry?.details.lines?.length ? (
               <OrderLines requestedQuantity={requestedQuantity} lines={orderEntry.details.lines} />
             ) : null}
@@ -1195,7 +1261,10 @@ export function FollowupPanel({
                         <label>
                           Thuế GTGT
                           {l.rate != null ? (
-                            <span className={styles.taxValue}>{l.rate}%</span>
+                            <span className={styles.taxValue}>
+                              <b>{l.rate}%</b>
+                              <small className="ml-2">{taxFor(l)?.common ? 'Theo danh mục' : 'Theo sản phẩm'}</small>
+                            </span>
                           ) : (
                             <span className={styles.taxMissing}>
                               {!l.group

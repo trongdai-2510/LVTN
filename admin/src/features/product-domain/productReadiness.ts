@@ -174,7 +174,7 @@ export function evaluateProductReadiness(
 
   const activeVariants = countValue(dependencies.active_variants);
   const publicPriceSummary = optionalRecord(productGroup.public_price_summary);
-  const publicVariants = optionalCountValue(publicPriceSummary?.public_variant_count);
+  const publicVariants = optionalCountValue(publicPriceSummary?.public_variant_count ?? productGroup.published_variant_count);
   if (activeVariants === 0) {
     issues.push(
       issue('product_variant_missing', 'warning', 'quality', 'variant', 'variants', 'Chưa có biến thể',

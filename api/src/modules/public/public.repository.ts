@@ -3164,7 +3164,6 @@ export class PublicRepository {
     if (!Array.isArray(input.items) || input.items.length === 0) throw requestError('VALIDATION_ERROR', 'Báo giá cần ít nhất một sản phẩm. Vui lòng dùng Liên hệ nếu cần tư vấn chung.');
     return this.knexService.db.transaction(async (trx) => {
       const { ip_address: _ip, user_agent: _agent, items, ...fields } = input;
-      await preventDuplicatePublicSubmission(trx, 'quote_request', fields, items);
       const productGroupIds = Array.from(
         new Set(input.items.map((item) => item.product_group_id))
       ).sort();
@@ -3238,13 +3237,17 @@ export class PublicRepository {
         }
       }
 
-      for (const item of input.items) {
-        if (!item.product_variant_id || item.expected_public_price === undefined) continue;
-        const actual = publicPriceAmountAtRequest(lockedVariantMap.get(item.product_variant_id));
-        if (actual !== item.expected_public_price) {
+      // Compare the exact rows we will store, including the locked price snapshot.
+      const itemRows = items.map(({ expected_public_price, ...item }) => {
+        const actual = publicPriceAmountAtRequest(
+          item.product_variant_id ? lockedVariantMap.get(item.product_variant_id) : null
+        );
+        if (item.product_variant_id && expected_public_price !== undefined && actual !== expected_public_price) {
           throw requestError('PUBLIC_PRICE_CHANGED', 'Giá tham khảo đã thay đổi. Vui lòng chọn lại mã sản phẩm trước khi gửi.', 409);
         }
-      }
+        return { ...item, public_price_amount_at_request: actual };
+      });
+      await preventDuplicatePublicSubmission(trx, 'quote_request', fields, itemRows);
 
       const customerMatch = await this.resolveCustomerProfile(trx, {
         full_name: input.full_name,
@@ -3287,18 +3290,9 @@ export class PublicRepository {
       if (input.items.length > 0) {
         createdItems = (await trx(QUOTE_ITEM_TABLE)
           .insert(
-            input.items.map((item) => ({
+            itemRows.map((item) => ({
               quote_request_id: quoteRequest.id,
-              product_group_id: item.product_group_id,
-              product_variant_id: item.product_variant_id,
-              quantity: item.quantity,
-              quantity_raw: item.quantity_raw,
-              quantity_unit: item.quantity_unit,
-              quantity_state: item.quantity_state,
-              public_price_amount_at_request: publicPriceAmountAtRequest(
-                item.product_variant_id ? lockedVariantMap.get(item.product_variant_id) : null
-              ),
-              notes: item.notes,
+              ...item,
             })),
           )
           .returning([

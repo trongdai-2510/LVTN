@@ -287,3 +287,15 @@ a {
     overflow: hidden;
   }
 }
+@keyframes feedback-in {
+  from { opacity: 0; translate: 0 8px; scale: 0.985; }
+  to { opacity: 1; translate: 0; scale: 1; }
+}
+@keyframes backdrop-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .modal-shade, dialog[open]::backdrop { animation: backdrop-in 140ms ease-out; }
+  dialog[open],
+  .modal-shade > [role="dialog"],
+  [aria-label="Thông báo thao tác"] > div,
+  #admin-notifications-panel { animation: feedback-in 200ms cubic-bezier(.2,.8,.2,1); }
+}

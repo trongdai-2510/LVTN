@@ -21,6 +21,7 @@ export type Tax = { common: boolean; id: number; name: string; rate: number; gro
 type Data = {
   current?: number;
   today: string;
+  scheduled: { starts: string; covered: number; missing: number }[];
   categories: Category[];
   history: Policy[];
   taxes: (Tax & {
@@ -116,7 +117,7 @@ export function SalesSettings({
       if (body)
         message(
           body.kind === 'period_apply'
-            ? 'Đã chuyển phân loại sang kỳ kết thúc ngày ' + displayDate(String(body.ends)) + '.'
+            ? (body.revise ? 'Đã cập nhật lịch thuế đến ' : 'Đã chuyển phân loại sang kỳ kết thúc ngày ') + displayDate(String(body.ends)) + '.'
             : body.kind === 'categories'
               ? 'Đã cập nhật thuế cho ' + (body.categories as unknown[]).length + ' danh mục.'
               : body.kind === 'groups'
@@ -217,6 +218,7 @@ export function SalesSettings({
         {data && tab === 'period' && !newPeriod && (
           <TaxRollover
             key={loaded}
+            coverage={data.scheduled}
             taxes={data.taxes}
             groups={data.groups}
             today={today}

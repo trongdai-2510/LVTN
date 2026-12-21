@@ -250,16 +250,20 @@ export class ProductGroupRepository {
 
     const typedRows = rows as ProductGroupAdminRecord[];
     const ids = typedRows.map((row) => row.id);
-    const [variantCounts, documentCounts, technicalSpecCounts] = await Promise.all([
+    const [variantCounts, documentCounts, technicalSpecCounts, publishedCounts] = await Promise.all([
       this.countMap(PRODUCT_VARIANT_TABLE, 'product_group_id', ids),
       this.countMap(TECHNICAL_DOCUMENT_TABLE, 'product_group_id', ids),
-      this.technicalSpecCountMap(ids)
+      this.technicalSpecCountMap(ids),
+      this.countMap(PRODUCT_VARIANT_TABLE, 'product_group_id', ids, {
+        status: 'active', review_status: 'approved', publish_status: 'published'
+      })
     ]);
 
     return {
       items: typedRows.map((row) => ({
         ...normalizeCategoryPath(row),
         variant_count: variantCounts.get(row.id) ?? 0,
+        published_variant_count: publishedCounts.get(row.id) ?? 0,
         document_count: documentCounts.get(row.id) ?? 0,
         technical_spec_count: technicalSpecCounts.get(row.id) ?? 0,
         search_match: searchMatches.get(row.id) ?? null
@@ -1100,12 +1104,13 @@ export class ProductGroupRepository {
     };
   }
 
-  private async countMap(tableName: string, columnName: string, ids: string[]): Promise<Map<string, number>> {
+  private async countMap(tableName: string, columnName: string, ids: string[], filters: Record<string,string> = {}): Promise<Map<string, number>> {
     if (ids.length === 0) {
       return new Map();
     }
     const rows = (await this.knexService.db(tableName)
       .select(columnName)
+      .where(filters)
       .whereIn(columnName, ids)
       .whereNull('deleted_at')
       .groupBy(columnName)

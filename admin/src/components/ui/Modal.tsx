@@ -104,7 +104,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6"
+      className="modal-shade fixed inset-0 z-50 flex overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6"
       onMouseDown={(event) => {
         if (!closeDisabled && event.target === event.currentTarget) {
           onClose();

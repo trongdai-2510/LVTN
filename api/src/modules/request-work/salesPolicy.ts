@@ -198,6 +198,24 @@ export async function salesSettings(
     );
   return {
     history,
+    scheduled: (await trx.raw(`
+      with dates as (
+        select distinct starts as day from sales_tax
+        where previous_id is not null and starts > (now() at time zone 'Asia/Ho_Chi_Minh')::date
+      ), rules as (
+        select d.day,t.id from dates d join sales_tax t on d.day between t.starts and t.ends
+      ), covered as (
+        select r.day,s.group_id from rules r join sales_tax_group s on s.tax_id=r.id
+        union
+        select r.day,g.id from rules r join sales_tax_category a on a.tax_id=r.id
+          join product_category c on c.id=a.category_id and c.deleted_at is null
+          join product_group g on g.category_id=c.id where a.removed_at is null
+      )
+      select d.day::text as starts,count(x.group_id)::int as covered,
+        (count(g.id)-count(x.group_id))::int as missing
+      from dates d left join product_group g on g.deleted_at is null
+      left join covered x on x.day=d.day and x.group_id=g.id group by d.day order by d.day
+    `)).rows,
     today: (await trx.raw("select (now() at time zone 'Asia/Ho_Chi_Minh')::date::text as day")).rows[0].day,
     taxes,
     categories: await categoryList(trx),

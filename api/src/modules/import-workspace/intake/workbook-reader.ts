@@ -266,7 +266,7 @@ async function parseXlsxWorkbook(
   try {
     zip = await JSZip.loadAsync(readFileSync(path));
   } catch {
-    throw validationError('source_workbook_path is not a readable .xlsx file.', { field: 'source_workbook_path' });
+    throw validationError('Không đọc được tệp Excel. Kiểm tra tệp và lưu lại ở định dạng .xlsx.', { field: 'source_workbook_path' });
   }
   assertZipBudget(zip);
   const embeddedImageCount = Object.keys(zip.files).filter((entry) =>
@@ -292,7 +292,7 @@ async function parseXlsxWorkbook(
   const parsedRows = parseWorksheetRows(worksheetXml, sharedStrings);
   const headerRow = parsedRows.find((row) => row.row_number === 1);
   if (!headerRow || headerRow.cells.size === 0) {
-    throw validationError('source_workbook_path is missing a usable header row at row 1.', { field: 'source_workbook_path' });
+    throw validationError('Dòng đầu tiên của bảng tính cần có tên các cột.', { field: 'source_workbook_path' });
   }
 
   const headerColumns = Array.from(headerRow.cells.keys()).sort((left, right) => columnLettersToNumber(left) - columnLettersToNumber(right));

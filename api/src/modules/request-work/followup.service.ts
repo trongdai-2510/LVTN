@@ -217,6 +217,7 @@ export class FollowupService {
         ? await trx('request_followup_entry as e')
             .leftJoin('admin_user as u', 'u.id', 'e.actor_id')
             .where('e.followup_id', row.id)
+            .modify(q => { if (!manager) q.whereNot('e.action', 'allocate_tax'); })
             .orderBy('e.id', 'desc')
             .limit(100)
             .select('e.id', 'action', 'details', 'e.created_at', 'u.display_name as actor')
@@ -238,6 +239,12 @@ export class FollowupService {
         recipient,
         publicSite: customerSite(config.sender, recipient),
         ledger: await ledger(trx, row, manager),
+        legacyTax: row?.order_ref && row.tax_amount == null
+          ? (await trx('request_followup_entry').where({ followup_id: row.id, action: 'allocate_tax' })
+              .orderBy('id', 'desc').first(manager ? 'details' : trx.raw(
+                "jsonb_build_object('net',details->'net','tax',details->'tax') as details"
+              )))?.details
+          : undefined,
         taxes: !row?.order_ref ? await activeTaxes(trx) : [],
         actor_id: actor.id,
         policyReady: !!row?.order_ref || !!(await currentPolicy(trx)),
@@ -468,12 +475,13 @@ export class FollowupService {
   async proof(source: RequestSource, id: string, user: string, entry: string) {
     if (!/^\d{1,18}$/.test(entry)) throw unavailable();
     return this.connection.db.transaction(async (trx) => {
-      await this.access(trx, source, id, user, false);
+      const { manager } = await this.access(trx, source, id, user, false);
       const data = await trx('request_followup_proof as p')
         .join('request_followup_entry as e', 'e.id', 'p.entry_id')
         .join('request_followup as f', 'f.id', 'e.followup_id')
         .where('f.' + source + '_id', id)
         .where('e.id', entry)
+        .modify(q => { if (!manager) q.whereNot('e.action', 'allocate_tax'); })
         .first('p.image');
       if (!data) throw unavailable();
       return { image: 'data:image/jpeg;base64,' + data.image.toString('base64') };
@@ -527,6 +535,28 @@ export class FollowupService {
         };
         const isReturn = action.startsWith('return_');
         switch (action) {
+          case 'allocate_tax': {
+            if (!manager) throw requestError('SALES_DENIED', 'Chỉ Super Admin được đối chiếu thuế.', 403);
+            allow('won', 'aftercare');
+            if (row.tax_amount != null || !row.order_ref || row.is_demo ||
+                !(await trx('request_followup_entry').where({followup_id: row.id, action: 'approve'}).first('id')) ||
+                await trx('request_followup_entry').where({followup_id: row.id, action}).first('id'))
+              throw conflict();
+            if (!upload?.length) invalid('Đính kèm ảnh hóa đơn để đối chiếu.');
+            const dong = (value: unknown, min: number) => {
+              if (typeof value !== 'string' || !/^\d{1,13}$/.test(value)) invalid('Nhập số tiền theo đồng.');
+              return integer(Number(value), min, 1e12);
+            };
+            const net = dong(input.net, 1), tax = dong(input.tax, 0);
+            if (net + tax !== Number(row.amount) || tax > Math.ceil(net / 10))
+              invalid('Kiểm tra tiền hàng, thuế GTGT và tổng thanh toán trên hóa đơn.');
+            details.reference = field(input.reference, 'Nhập ký hiệu và số hóa đơn.', 100);
+            details.net = net;
+            details.tax = tax;
+            details.note = 'Hóa đơn ' + details.reference + ' · ' + net.toLocaleString('vi-VN') +
+              ' đ tiền hàng · ' + tax.toLocaleString('vi-VN') + ' đ GTGT';
+            break;
+          }
           case 'price_accept':
           case 'price_reject': {
             allow('quoted');
@@ -926,7 +956,7 @@ export class FollowupService {
         if (
           upload?.length &&
           ((isReturn && action !== 'return_invoice') ||
-            ['order', 'submit', 'lost', 'resolved', 'finish_aftercare'].includes(action))
+            ['allocate_tax', 'order', 'submit', 'lost', 'resolved', 'finish_aftercare'].includes(action))
         ) {
           details.proof = true;
           const format = await sharp(upload, { limitInputPixels: 16000000 })
@@ -953,7 +983,7 @@ export class FollowupService {
           update.share_hash = null;
           update.share_until = null;
         }
-        if (!isReturn && !['invite', 'payout', 'share_quote'].includes(action)) {
+        if (!isReturn && !['allocate_tax', 'invite', 'payout', 'share_quote'].includes(action)) {
           const status = closed ? 'done' : 'in_progress';
           if (parent.status !== status) {
             await trx(source + '_request')

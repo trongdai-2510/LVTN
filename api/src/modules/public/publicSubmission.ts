@@ -13,7 +13,11 @@ function canonical(value: unknown): string {
 }
 
 type SubmissionFields = Record<string, string | null | Array<{ label: string; value: string }>>;
-type SubmissionItem = Record<string, string | number | null>;
+const quoteColumns = [
+  'product_group_id', 'product_variant_id', 'quantity', 'quantity_raw',
+  'quantity_unit', 'quantity_state', 'notes', 'public_price_amount_at_request',
+] as const;
+type SubmissionItem = Record<typeof quoteColumns[number], string | number | null>;
 
 // No schema change or process-local cache: serialize identical submissions
 // across API workers in the same transaction as the existing business write.
@@ -23,7 +27,8 @@ export async function preventDuplicatePublicSubmission(
   fields: SubmissionFields,
   items?: SubmissionItem[]
 ): Promise<void> {
-  const signature = createHash('sha256').update(canonical({ table, fields, items: items?.map(canonical).sort() })).digest('hex');
+  const sortedItems = items?.map(canonical).sort();
+  const signature = createHash('sha256').update(canonical({ table, fields, items: sortedItems })).digest('hex');
   await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`public-submission:${signature}`]);
   const query = trx(table).select('id').whereNull('deleted_at')
     .where('created_at', '>=', trx.raw("CURRENT_TIMESTAMP - INTERVAL '60 seconds'"));
@@ -33,12 +38,12 @@ export async function preventDuplicatePublicSubmission(
   }
   const candidates = await query;
   for (const candidate of candidates) {
-    if (items) {
-      const rows = await trx(QUOTE_ITEM_TABLE).where({ quote_request_id: candidate.id }).whereNull('deleted_at').select(Object.keys(items[0] ?? {
-        product_group_id: null, product_variant_id: null, quantity: null, quantity_raw: null,
-        quantity_unit: null, quantity_state: null, notes: null
-      }));
-      if (canonical(rows.map(canonical).sort()) !== canonical(items.map(canonical).sort())) continue;
+    if (sortedItems) {
+      const rows = await trx(QUOTE_ITEM_TABLE)
+        .where({ quote_request_id: candidate.id })
+        .whereNull('deleted_at')
+        .select(...quoteColumns);
+      if (canonical(rows.map(canonical).sort()) !== canonical(sortedItems)) continue;
     }
     throw new AppError({ code: 'PUBLIC_REQUEST_DUPLICATE', statusCode: 409,
       message: 'Yêu cầu này đã được tiếp nhận. Vui lòng đợi một phút trước khi gửi lại cùng nội dung.' });

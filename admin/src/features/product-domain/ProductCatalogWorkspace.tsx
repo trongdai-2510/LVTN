@@ -160,7 +160,7 @@ export function ProductCatalogWorkspace({
                         href={`${detailHref(rowId, currentListHref)}&view=variants`}
                         className="inline-flex min-h-9 flex-col justify-center rounded-sm px-1 font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                       >
-                        <span>{count(row.variant_count)} biến thể</span>
+                        <span>{variantVisibility(row, readiness.isPublic)}</span>
                         <span className="text-[11px] font-normal text-muted-foreground">{count(row.document_count)} tài liệu</span>
                       </Link>
                     </td>
@@ -246,7 +246,7 @@ export function ProductCatalogWorkspace({
                 <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 text-[12px]">
                   <Meta label="Danh mục" value={row.category_level_2_name || row.category_level_1_name} />
                   <Meta label="Thương hiệu" value={row.brand_name || 'Chưa chọn'} />
-                  <Meta label="Biến thể" value={count(row.variant_count)} />
+                  <Meta label="Biến thể" value={variantVisibility(row, readiness.isPublic)} />
                   <Meta label="Tài liệu" value={count(row.document_count)} />
                 </dl>
                 <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
@@ -327,6 +327,13 @@ function Meta({ label, value }: { label: string; value: unknown }) {
   );
 }
 
+
+function variantVisibility(row: RecordMap, visible: boolean) {
+  const published = count(row.published_variant_count);
+  if (!visible && published) return published + ' mã ẩn theo nhóm';
+  if (visible && !published) return 'Chỉ hiện nhóm · Kiểm tra mã';
+  return (visible ? published : 0) + '/' + count(row.variant_count) + ' mã hiển thị';
+}
 
 function productReadiness(row: RecordMap): ProductReadiness {
   return evaluateProductReadiness(row, {

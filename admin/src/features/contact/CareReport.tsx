@@ -5,7 +5,7 @@ import { apiClient, ApiClientError } from '@/lib/api-client';
 import { downloadExportFile } from '@/lib/exportFile';
 import { SalesChart, type Series } from './SalesChart';
 import { useSalesReport } from './useSalesReport';
-import { LegacySalesPreview } from './LegacySalesPreview';
+import { useSearchParams } from 'next/navigation';
 import { SalesSettings } from './SalesSettings';
 import { Download, X } from '@/components/icons';
 import css from './careReport.module.css';
@@ -383,7 +383,9 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
   useEffect(() => { onMonthChange?.(month); }, [month, onMonthChange]);
   const reportRef = useRef<HTMLElement>(null);
   const { data, error, setError } = useSalesReport<Report>(month, revision, reviewMode ? 'reviews' : 'report', reportRef);
-  const [metric, open] = useState<Key>();
+  const params = useSearchParams();
+  const [metric, open] = useState<Key | undefined>(() =>
+    !reviewMode && params.get('detail') === 'legacy' ? 'legacy' : undefined);
   const [exporting, setExporting] = useState(false);
   useEffect(() => {
     const refresh = () => reload((x) => x + 1);
@@ -585,7 +587,6 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
           </div>
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
           <div className={css.strip}>{(['goods', 'tax', 'reduction', 'legacy'] as Key[]).map(tile)}</div>
-          {count('legacy') === 1 && <LegacySalesPreview key={month + staff} value={count('legacy_amount')} revenue={count('revenue')}/>}
           {!!(count('refunded') || count('offset_value') || count('extra_paid')) && (
             <div className={css.strip}>
               {tile('refunded')}

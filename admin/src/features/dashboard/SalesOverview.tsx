@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Star } from '@/components/icons';
 import { useSalesReport } from '../contact/useSalesReport';
-import { LegacySalesPreview } from '../contact/LegacySalesPreview';
 import {
   amount, average, closeRate, reviewMark, showNet, sumMetrics, val,
   type Report, type Staff, type Review,
@@ -52,7 +51,11 @@ export function SalesOverview({ today, refresh }: { today: string; refresh: numb
           <div><dt>Hoa hồng sau điều chỉnh</dt><dd>{amount(val(totals,'earned'))}</dd>
             <small>Đã chi trong tháng · {amount(val(totals,'paid'))}</small></div>
         </dl>
-        {val(totals,'legacy') === 1 && <LegacySalesPreview key={month} value={val(totals,'legacy_amount')} revenue={val(totals,'revenue')}/>}
+        {val(totals,'legacy') > 0 && (
+          <Link href={report + '&detail=legacy'} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:underline">
+            Đối chiếu {val(totals,'legacy')} đơn thiếu thuế · {amount(val(totals,'legacy_amount'))} <ArrowRight size={16} />
+          </Link>
+        )}
         <div className={css.charts}>
           <SalesChart metric={metric} choose={choose} items={data.trend} month={month} setMonth={setMonth}/>
           <section className={css.outcomes} aria-label="Kết quả chốt đơn">
