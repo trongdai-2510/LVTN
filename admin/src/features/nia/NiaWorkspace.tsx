@@ -8,7 +8,9 @@ import type { NiaDetail,NiaContext,NiaWorkContext,NiaWorkRequest,NiaMediaReply }
 import { NiaWorkdesk } from './NiaWorkdesk';
 import { NiaConversation } from './NiaConversation';
 import {mediaWorkStates,mediaQuestionFiles} from './NiaMediaWorkState';
-import {workQuestionLabel, workLinks} from '../operations/workGuidance';
+import {mediaBatchLabel} from '../mediaAssistant/mediaBatchLabel';
+import type {MediaBatch} from '../mediaAssistant/mediaAssistantTypes';
+import {mediaReviewRequest, workQuestionLabel, workLinks} from '../operations/workGuidance';
 import {questionLabel,workForTurn} from './niaPresentation';
 import { NiaTaskPanel, type NiaActionTarget } from './NiaTaskPanel';
 import {editableNiaResources} from './niaCapabilities';
@@ -27,7 +29,12 @@ const contentStatuses: Record<string,string> = {
 };
 function latestPosition(container:HTMLElement){
   const step=container.querySelector<HTMLElement>('[data-current-turn] [data-nia-next-step]');
-  if (!step) return container.scrollHeight;
+  if (!step) {
+    const turn = container.querySelector<HTMLElement>('[data-current-turn]:last-child');
+    if (turn && turn.offsetHeight <= container.clientHeight + 24)
+      return container.scrollTop + turn.getBoundingClientRect().top - container.getBoundingClientRect().top - 12;
+    return container.scrollHeight;
+  }
   const turn = step.closest('[data-current-turn]');
   const bounds = container.getBoundingClientRect();
   const target = step.getBoundingClientRect();
@@ -113,16 +120,17 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   const pausePolling = useRef(false);
   const allowed = auth.permissions.includes('ai.use');
   const permissionRevision = [...auth.roles].sort().join('|') + ':' + [...auth.permissions].sort().join('|');
-  const storageKey = `nia-conversation:${auth.user?.id ?? ''}`;
+  const batchScope = context.resource === 'media' && context.id ? ':media:' + context.id : '';
+  const storageKey = `nia-conversation:${auth.user?.id ?? ''}${batchScope}`;
 
   useEffect(() => {
     if (!auth.user?.id) return;
-    const key = `nia-draft:${auth.user.id}`;
+    const key = `nia-draft:${auth.user.id}${batchScope}`;
     try {
       if (draftOwner.current !== key) { draftOwner.current = key; setQuestion(sessionStorage.getItem(key) ?? ''); return; }
       sessionStorage.setItem(key, question);
     } catch { /* Keep the local draft if browser storage is unavailable. */ }
-  }, [auth.user?.id, question]);
+  }, [auth.user?.id, question, batchScope]);
 
   useEffect(() => {
     if (!visible) { focusOnOpen.current = true; return; }
@@ -253,18 +261,24 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     event.preventDefault();
     await sendQuestion(question, true, requestContext.current ?? (needsReply || currentWork ? latestFlow?.context : undefined));
   }
-  async function sendQuestion(submitted: string, clearDraft = true, messageContext:NiaContext = requestContext.current??{...(context.id?context:detail?.workflows.at(-1)?.context??context),read_only:false},profile='extended',workTitle?:string,restoreToComposer=true,mediaReply?:NiaMediaReply) {
+  async function sendQuestion(submitted: string, clearDraft = true, messageContext:NiaContext & {media_summary?:true} = requestContext.current??{...(context.id?context:detail?.workflows.at(-1)?.context??context),read_only:false},profile='extended',workTarget?:NiaWorkContext,restoreToComposer=true,mediaReply?:NiaMediaReply) {
     if (!submitted.trim() || busy || activeWorkflow || loading || performing.current) return false;
+    if (messageContext.media_summary && !workTarget) {
+      messageContext = {...messageContext};
+      delete messageContext.media_summary;
+    }
     setDeskOpen(false);
     followLatest.current = true;
     scrollIntent.current=false;
     setSubmittedQuestion(submitted);
-    setSubmittedWork(workTitle ? work ?? null : messageContext?.id && messageContext.id === latestFlow?.context?.id && messageContext.work_id === latestFlow.context.work_id ? currentWork : null);
+    const sameRecord = messageContext.id && messageContext.id === latestFlow?.context?.id &&
+      messageContext.work_id === latestFlow.context.work_id;
+    setSubmittedWork(workTarget ?? (sameRecord ? currentWork : null));
     if (clearDraft) setQuestion('');
     let restoreDraft = true;
     const accepted=await perform(async () => {
       const previous=detail?.workflows.at(-1)?.context;
-      const id = await ensureConversation(workTitle??submitted.trim().slice(0,100),!!workTitle&&(previous?.resource!==messageContext.resource||previous?.id!==messageContext.id||previous?.work_id!==messageContext.work_id||previous?.work_source!==messageContext.work_source));
+      const id = await ensureConversation(workTarget?.title??submitted.trim().slice(0,100),!!workTarget&&(previous?.resource!==messageContext.resource||previous?.id!==messageContext.id||previous?.work_id!==messageContext.work_id||previous?.work_source!==messageContext.work_source));
       const signature = JSON.stringify({ question: submitted, context: messageContext, profile,...(mediaReply?{media_reply:mediaReply}:{}) });
       if (messageRetry.current?.signature !== signature) messageRetry.current = { signature, key: crypto.randomUUID() };
       const response = await apiClient.post<{ status: string }>(`${root}/conversations/${id}/messages`, { question: submitted, context: messageContext, profile, request_key: messageRetry.current.key,...(mediaReply?{media_reply:mediaReply}:{}) });
@@ -286,7 +300,14 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
     }
     return accepted;
   }
-  useEffect(()=>{if(!request||request.key===handledWorkRequest.current||!visible||loading||busy||activeWorkflow||!allowed)return;handledWorkRequest.current=request.key;onRequestHandled?.();void sendQuestion(request.question,false,request.context,'extended',request.work.title);},[request,visible,loading,busy,activeWorkflow,allowed]);
+  useEffect(()=>{if(!request||request.key===handledWorkRequest.current||!visible||loading||busy||activeWorkflow||!allowed)return;handledWorkRequest.current=request.key;onRequestHandled?.();void sendQuestion(request.question,false,request.context,'extended',request.work);},[request,visible,loading,busy,activeWorkflow,allowed]);
+  function reviewBatch(batch: MediaBatch) {
+    const target: NiaWorkContext = {
+      title: mediaBatchLabel(batch), source_module: 'media', source_record_id: batch.id,
+      route: '/media?batch_id=' + encodeURIComponent(batch.id)
+    };
+    void sendQuestion(mediaReviewRequest, false, {resource:'media', id:batch.id, read_only:true, media_summary:true}, 'extended', target);
+  }
   function startNew() { setDeskOpen(false);if (selected) drafts.current[selected] = question; setSelected(''); setDetail(null); setQuestion(''); setError(''); setNotice(''); messageRetry.current = null; requestContext.current=null;sessionStorage.removeItem(storageKey); questionInput.current?.focus(); }
   function selectConversation(id: string) {
     setDeskOpen(false);
@@ -320,7 +341,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
   if (!allowed) return <p role="alert">Bạn chưa được cấp quyền sử dụng trợ lý.</p>;
   return <section className={`${styles.workspace} ${compact ? styles.compact : ''}`} aria-label="Không gian NIA" data-desk={deskOpen}>
     {!compact&&<nav className={styles.mobileDeskTabs} aria-label="Chế độ trợ lý"><button type="button" aria-pressed={deskOpen} onClick={()=>setDeskOpen(true)}>Cùng làm việc</button><button type="button" aria-pressed={!deskOpen} onClick={()=>setDeskOpen(false)}>Trao đổi</button></nav>}
-    {!compact&&<aside className={styles.deskRail}><NiaWorkdesk workTitle={deskTitle} onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/></aside>}
+    {!compact&&<aside className={styles.deskRail}><NiaWorkdesk workTitle={deskTitle} onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onReviewBatch={reviewBatch}/></aside>}
     <div className={styles.chatMain}>
       <header className={styles.header}>
         <div className={styles.identity}><AssistantMascot state="idle" size={38} paused /><div className={styles.identityText}>{compact ? <h2>NIA</h2> : <h1>NIA</h1>}<span className={styles.connection} data-live={health?.configured !== false && health?.live_requests_enabled || undefined}>{connectionError ? 'Chưa kết nối hệ thống' : busy||activeWorkflow||sending ? 'Đang xử lý công việc' : !health ? 'Đang kết nối' : health.configured === false ? 'Thiếu cấu hình AI' : health.live_requests_enabled ? 'Sẵn sàng' : 'Chưa kết nối AI'}</span></div></div>
@@ -336,7 +357,7 @@ export function NiaWorkspace({ compact = false, context = {}, onClose, visible =
       {!activeWork&&context.resource === 'media' && context.id && <Link className={styles.contextLink} href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Đang xem lượt ảnh này</Link>}
       <div ref={timeline} className={styles.timeline} onWheel={()=>{scrollIntent.current=true;}} onTouchMove={()=>{scrollIntent.current=true;}} onPointerDown={()=>{scrollIntent.current=true;}} onKeyDown={event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key))scrollIntent.current=true;}} onScroll={event => { if (showingDesk) return; const container=event.currentTarget,away=container.scrollHeight-container.clientHeight-container.scrollTop>80;if(scrollIntent.current)followLatest.current=!away||Math.abs(container.scrollTop-latestPosition(container))<24;setScrollAway(away&&!currentStepVisible(container)); }} aria-label={showingDesk ? "Cùng làm việc" : "Lịch sử công việc"} aria-busy={busy || loading} tabIndex={0}><div className={styles.timelineInner}>
         {loading && <div className={styles.loading} role="status"><span /><span /><span /><span className="sr-only">Đang tải cuộc trò chuyện…</span></div>}
-        {compact&&deskOpen?<NiaWorkdesk workTitle={deskTitle} onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onAsk={text=>void sendQuestion(text)}/>:<>
+        {compact&&deskOpen?<NiaWorkdesk workTitle={deskTitle} onNavigate={compact?onClose:undefined} context={context} permissions={auth.permissions} onLookup={()=>openTask('lookup')} onUpdate={()=>openTask('update')} onReviewBatch={reviewBatch}/>:<>
         {!hasContent&&!loading&&!sending&&<div className={styles.conversationEmpty}><AssistantMascot state="idle" size={56} label="Robot Songbot, trợ lý NIA"/><h2>Trao đổi về việc cần làm</h2><p>{context.id?'NIA sẽ dùng nội dung đang mở khi bạn gửi yêu cầu.':'Mô tả việc bạn muốn làm hoặc chọn một thao tác cùng NIA.'}</p></div>}
         {detail && <NiaConversation currentWork={currentWork} onRespond={respond} detail={detail} permissions={auth.permissions} busy={busy||activeWorkflow||sending} perform={perform} refresh={refresh} onNotice={setNotice} onRetry={(text, source) => void sendQuestion(text, false, source ?? context)} onReply={(text,source,reply)=>sendQuestion(text,false,source??context,'extended',undefined,false,reply)} onSelect={(resource, id, label) => openTask('update',false,{resource,record:{id,label}})} />}
         {sending && detail?.workflows.at(-1)?.question !== submittedQuestion && <div className={styles.userMessage}><p>{workQuestionLabel(questionLabel(submittedQuestion!), activeWork)}</p></div>}

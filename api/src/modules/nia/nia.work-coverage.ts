@@ -60,6 +60,26 @@ export function workMissingInformation(sources:Source[]){
   return [...batches.values()].filter(batch=>batch.count>0);
 }
 
+// A finished batch can be summarized directly from the authorized media read.
+export function finishedBatchSummary(data: unknown, batchId: string) {
+  const batch = object(data);
+  const counts = object(batch.counts);
+  const results = object(batch.outcomes);
+  if (object(batch.batch).id !== batchId || counts.unfinished !== 0) return null;
+  const totals = [results.added, results.duplicates, counts.skipped, results.needs_review, results.unknown];
+  if (!totals.every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
+      totals.reduce<number>((sum,n) => sum + Number(n), 0) !== counts.total) return null;
+  const names = Array.isArray(results.duplicate_filenames) ? results.duplicate_filenames.filter(name => typeof name === 'string') : [];
+  return [
+    `Đã xử lý ${counts.total} tệp trong lượt này. Gán mới ${results.added} tệp, ${results.duplicates} tệp trùng.`,
+    counts.skipped && `Đã bỏ qua ${counts.skipped} tệp.`,
+    results.needs_review && `Có ${results.needs_review} tệp cần kiểm tra bản sửa.`,
+    results.unknown && `Chưa có kết quả gán chi tiết cho ${results.unknown} tệp.`,
+    names.length && `Tệp trùng: ${names.slice(0, 3).join(', ')}${Number(results.duplicates)>3 ? '…' : '.'}`,
+    !results.needs_review && !results.unknown && 'Không còn tệp cần xử lý.'
+  ].filter(Boolean).join('\n');
+}
+
 export function mediaCompletedReply(sources:(Source&{evidence_id?:string})[]){
   const actions=sources.filter(source=>source.tool_name==='media_apply_matches');
   if(!actions.length||workMissingInformation(sources).length)return null;

@@ -3,7 +3,7 @@ const root = path.resolve(__dirname, '../..');
 process.env.TS_NODE_PROJECT = path.join(root, 'api/tsconfig.json');
 require(path.join(root, 'api/node_modules/ts-node/register'));
 const { workCoverageGaps, isWholeWorkContext } = require(path.join(root, 'api/src/modules/nia/nia.work-coverage'));
-const { mediaCompletedReply, mediaMissingReply } = require(path.join(root, 'api/src/modules/nia/nia.work-coverage'));
+const { mediaCompletedReply, mediaMissingReply, finishedBatchSummary } = require(path.join(root, 'api/src/modules/nia/nia.work-coverage'));
 const { mediaModelCodes, mediaLinkMatchesModel, hasCompetingMediaTarget } = require(path.join(root, 'api/src/modules/nia/nia.media-link'));
 const { importedModelForVariant } = require(path.join(root, 'api/src/modules/nia/nia.media-sources'));
 const { isDuplicateMedia } = require(path.join(root, 'admin/src/features/mediaAssistant/mediaAssistantTypes'));
@@ -117,7 +117,7 @@ assert.equal(proposalTurn({ id: 'p', workflow_id: 'repeat', result: pageResult }
 assert.equal(questionLabel('Tìm thông tin: Đèn MPE'), 'Đèn MPE');
 console.log('PASS: a lookup never inherits a previous page receipt, even for ambiguous legacy saves');
 
-const { askNiaForWork, workQuestionLabel, mediaAssignmentRequest } = require(path.join(root, 'admin/src/features/operations/workGuidance'));
+const { askNiaForWork, workQuestionLabel, mediaAssignmentRequest, mediaReviewRequest } = require(path.join(root, 'admin/src/features/operations/workGuidance'));
 const previousWindow = global.window;
 const permissions = ['page_content.read', 'import.read', 'file.read', 'product_group.read', 'product_variant.read', 'service.read', 'project.read', 'contact.read', 'quote.read'];
 try {
@@ -140,7 +140,9 @@ try {
     assert.ok(!question.includes(item.title));
     assert.ok(workQuestionLabel(question, work).includes(item.title));
     assert.equal(workQuestionLabel('Giữ nguyên câu tự nhập', work), 'Giữ nguyên câu tự nhập');
-    if (source_module === 'media') assert.ok(workQuestionLabel(mediaAssignmentRequest, work).includes(item.title));
+    if (source_module === 'media') {
+      for (const action of [mediaAssignmentRequest, mediaReviewRequest]) assert.ok(workQuestionLabel(action, work).includes(item.title));
+    }
     if (source_module === 'page_content') {
       assert.ok(workQuestionLabel('Rà soát nội dung này, kiểm tra phần còn thiếu và chuẩn bị thay đổi có nguồn rõ ràng.', work).includes(item.title));
     }
@@ -150,3 +152,35 @@ try {
   else global.window = previousWindow;
 }
 console.log('PASS: NIA names the selected task across eight sources without relabeling free text or exposing unrelated records');
+
+const { mediaBatchSource, requestedMediaFile } = require(path.join(root, 'api/src/modules/nia/nia.media-context'));
+const savedFile = (name, ...results) => ({ id: name, original_filename: name, status: 'applied', applied_result: results });
+const processedBatch = { batch: {id:'test-batch'}, items: [
+  savedFile('first.png', { added: false }), savedFile('second.png', { duplicate: true }),
+  savedFile('new.png', { added: false }, { added: true }),
+  savedFile('approved.png', { revision_id: 'r1', review_status: 'published', added: false }),
+  savedFile('pending.png', { revision_id: 'r2', review_status: 'pending_review' }),
+  savedFile('unknown.png'), { status: 'skipped', original_filename: 'skip.png' }
+] };
+const summary = mediaBatchSource(processedBatch, null, 20, 1, 'unfinished');
+assert.equal(summary.items.length, 0);
+assert.equal(requestedMediaFile('Tệp mat-truoc.png là gán mới hay trùng?'), 'mat-truoc.png');
+assert.equal(requestedMediaFile('So sánh a.png và b.webp'), undefined);
+assert.equal(requestedMediaFile('Tổng kết lượt này.'), undefined);
+assert.equal(summary.file_results.find(item=>item.filename==='first.png').outcome,'duplicate');
+assert.equal(summary.file_results.find(item=>item.filename==='new.png').outcome,'added');
+assert.match(finishedBatchSummary(summary,'test-batch'), /Gán mới 2 tệp, 2 tệp trùng/);
+assert.doesNotMatch(finishedBatchSummary(summary,'test-batch'), /Không còn tệp cần xử lý/);
+assert.equal(finishedBatchSummary(summary,'another'),null);
+assert.equal(finishedBatchSummary({...summary, counts:{...summary.counts,unfinished:1}},'test-batch'),null);
+assert.equal(finishedBatchSummary({...summary, counts:{...summary.counts,total:8}},'test-batch'),null);
+const allDuplicates = mediaBatchSource({batch:processedBatch.batch,items:processedBatch.items.slice(0,2)}, null, 1, 1, 'unfinished');
+assert.match(finishedBatchSummary(allDuplicates,'test-batch'), /Gán mới 0 tệp, 2 tệp trùng[\s\S]*first.png, second.png/);
+assert.equal(summary.counts.total, 7);
+assert.deepEqual(summary.outcomes, { added: 2, duplicates: 2, duplicate_filenames:['first.png','second.png'], needs_review:1, unknown:1 });
+assert.equal(summary.outcomes.duplicates, processedBatch.items.filter(isDuplicateMedia).length);
+assert.equal(mediaBatchSource(processedBatch, null, 1, 2, 'duplicates').items[0].original_filename,'second.png');
+assert.equal(mediaBatchSource(processedBatch, null, 2, 1, 'all').pagination.next_page, 2);
+assert.equal(mediaBatchSource(processedBatch, 'new.png', 20, 1, 'all').outcomes.duplicates,2);
+assert.equal(mediaBatchSource(processedBatch).outcomes, undefined);
+console.log('PASS: completed media batches distinguish new files, duplicates, revisions and skipped items across pages');

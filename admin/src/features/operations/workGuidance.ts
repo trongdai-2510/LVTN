@@ -19,6 +19,7 @@ const requests:Record<WorkSource,string>={
   service:'Kiểm tra nội dung dịch vụ này và chuẩn bị các phần cần hoàn thiện theo dữ liệu hiện có.'
 };
 
+export const mediaReviewRequest = 'Kiểm tra cả lượt tệp, báo số gán mới, số trùng và số còn vướng. Chỉ ra tệp cần xử lý nếu có. Chỉ kiểm tra, không thay đổi dữ liệu.';
 export const mediaAssignmentRequest = 'Gán ảnh và tài liệu còn lại trong lượt này vào đúng sản phẩm. Không thêm tệp trùng, giữ nguyên ảnh chính. Hỏi tôi từng tệp thiếu mã hoặc có nhiều mã.';
 
 export const workLinks: Record<WorkSource,string> = {
@@ -29,6 +30,10 @@ export const workLinks: Record<WorkSource,string> = {
 export function workQuestionLabel(question: string, work?: Pick<WorkReference,'source_module'|'title'> | null) {
   if (!work?.title) return question;
   const title = '“' + work.title + '”';
+  if (work.source_module === 'media' && question === mediaReviewRequest)
+    return `Kiểm tra lượt ${title}. Có bao nhiêu tệp gán mới, trùng hoặc còn vướng?`;
+  if (work.source_module === 'media' && question === 'Xem lượt tệp đang mở, chỉ ra các tệp chưa xác định được sản phẩm và việc tôi cần làm tiếp theo.')
+    return `Kiểm tra lượt ${title} và chỉ ra các tệp chưa xác định được sản phẩm.`;
   if (work.source_module === 'media' && question === mediaAssignmentRequest)
     return `Gán các tệp còn lại trong lượt ${title}. Bỏ qua tệp trùng, giữ ảnh chính và hỏi mình từng tệp chưa rõ mã.`;
   if (work.source_module === 'page_content' && question === previousPageRequest)

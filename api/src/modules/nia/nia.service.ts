@@ -9,7 +9,8 @@ import { discoverTool, domainForTool, parsePlan, planTool, taskLimits, toolDomai
 import type { AiCall, AiResponse } from './ai.provider';
 import { isProposalTool, NiaTools, type Evidence } from './nia.tools';
 import {workSources} from '../operations/operationsRules';
-import {isWholeWorkRequest,isWholeWorkContext,workCoverageGaps,workMissingInformation,mediaMissingReply,mediaCompletedReply} from './nia.work-coverage';
+import {isWholeWorkRequest,isWholeWorkContext,workCoverageGaps,workMissingInformation,mediaMissingReply,mediaCompletedReply,finishedBatchSummary} from './nia.work-coverage';
+import {requestedMediaFile} from './nia.media-context';
 import {bindMediaReply,type MediaReply,type SavedMediaReply} from './nia.media-reply';
 
 export interface StoredResult { kind: 'draft' | 'insufficient' | 'source'; answer: string; source_ids: string[];next_step?:string|null;details?:string;follow_up?:{item_id:string;question:string} }
@@ -142,7 +143,10 @@ export class NiaService implements OnModuleDestroy {
         return {workflow_id:replay.id,replayed:true,status:replay.status};
       }
     }
-    if (!context || Object.keys(context).some(key => !['resource','id','work_source','work_id','read_only'].includes(key))||context.read_only!=null&&typeof context.read_only!=='boolean') throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
+    if (!context || Object.keys(context).some(key => !['resource','id','work_source','work_id','read_only','media_summary'].includes(key))||context.read_only!=null&&typeof context.read_only!=='boolean') throw aiError('VALIDATION_ERROR','Ngữ cảnh không hợp lệ.',400);
+    if (context.media_summary !== undefined && (context.media_summary !== true || context.resource !== 'media' ||
+        !context.id || context.read_only !== true || context.work_source != null || context.work_id != null))
+      throw aiError('VALIDATION_ERROR','Chỉ tổng kết một lượt tệp ở chế độ xem.',400);
     if(context.read_only===true&&mediaReply)throw aiError('NIA_READ_ONLY','Yêu cầu tra cứu không được gán hoặc cập nhật tệp.',400);
     if(context.work_source!=null||context.work_id!=null){
       if(!workSources.includes(context.work_source as typeof workSources[number]))throw aiError('VALIDATION_ERROR','Nguồn công việc chưa hợp lệ.',400);
@@ -271,7 +275,8 @@ export class NiaService implements OnModuleDestroy {
         for (const item of history.workflows.filter(item=>item.id!==flow.id && ['completed','awaiting_confirmation','partial'].includes(item.status) && !item.needs_refresh).slice(-4)) {
           input.push({role:'user',content:item.question},{role:'assistant',content:JSON.stringify(item.result)});
           for (const source of item.evidence) {
-            if (source.kind !== 'draft') evidence.push(source);
+            // A prior action is history, not a receipt for this request.
+            if (source.kind !== 'draft' && source.tool_name !== 'media_apply_matches') evidence.push(source);
           }
         }
         if (evidence.length) input.push({role:'user',content:JSON.stringify({type:'authorized_recent_sources',sources:evidence})});
@@ -290,9 +295,26 @@ export class NiaService implements OnModuleDestroy {
           const contextTools: Record<string,string> = {product:'product_detail',variant:'variant_specs',quote:'quote_items',contact:'contact_detail',customer:'customer_profile',import:'import_preview',file:'file_metadata',content:'content_get_draft',media:'media_batch',project:'project_detail',service:'service_detail',operations:'operations_overview',dashboard:'operations_overview'};
           const name = contextTools[String(context.resource)];
           if (name && (context.id || ['operations','dashboard'].includes(String(context.resource)))) {
-            const source = await this.boundedTool(name,context.id?{id:context.id}:{},actorId,flow.conversation_id,signal);
+            const params: Record<string, unknown> = context.id ? {id:context.id} : {};
+            if (name === 'media_batch') {
+              const filename = context.read_only === true && !context.media_summary ? requestedMediaFile(flow.question) : undefined;
+              params.view = filename ? 'all' : 'unfinished';
+              if (filename) params.q = filename;
+            }
+            const source = await this.boundedTool(name,params,actorId,flow.conversation_id,signal);
             evidence.push(source); domains.add(domainForTool(name));
             await recordExecution({id:source.evidence_id,workflow_id:flow.id,tool_name:name,arguments:source.arguments,required_permissions:JSON.stringify(source.required_permissions),fingerprint:source.fingerprint,status:'completed',output:source,call_id:'page_context'});
+            if (context.media_summary === true && name === 'media_batch') {
+              const summary = finishedBatchSummary(source.data, String(context.id));
+              if (summary) {
+                await verify();
+                const result: StoredResult = {kind:'source', answer:summary, source_ids:[source.evidence_id]};
+                const saved = await this.connection.db('nia_workflow').where({id:flow.id,status:'running',lease_id:flow.lease_id})
+                  .update({status:'completed',result,error_code:null,usage,finished_at:this.connection.db.fn.now()});
+                if (!saved) throw aiError('AI_CANCELLED','Lượt chạy đã dừng hoặc đã được thay thế.');
+                return {workflow_id:flow.id,status:'completed',replayed:false};
+              }
+            }
             input.push({role:'user',content:JSON.stringify({type:'authorized_page_context',source})});
           }
         }

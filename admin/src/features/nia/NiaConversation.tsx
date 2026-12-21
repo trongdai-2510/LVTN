@@ -99,6 +99,8 @@ export function NiaConversation({ currentWork, detail, permissions, busy, perfor
       const current=flow.id===detail.workflows.at(-1)?.id;
       const canReply=current&&flow.context?.read_only!==true&&!flow.needs_refresh&&Boolean(result)&&!['running','cancelled','failed'].includes(flow.status);
       const work = current ? currentWork : workForTurn(flow, permissions);
+      const showMedia = !(current && work?.source_module === 'media' && media.length === 1 &&
+        media[0].id === flow.context?.id && media[0].counts.unfinished === 0 && result && !media[0].processed);
       const question = workQuestionLabel(questionLabel(flow.question), work);
       const nextStep = current && !hidden && !flow.needs_refresh && !['running','failed','cancelled','paused'].includes(flow.status) ? result?.next_step : null;
       return <article key={flow.id} className={styles.turn} data-current-turn={current || undefined}>
@@ -106,8 +108,10 @@ export function NiaConversation({ currentWork, detail, permissions, busy, perfor
         <div className={styles.replyIdentity}><strong>NIA</strong>{result?.answer.startsWith('Mock NIA') && <span className={styles.badge}>Phản hồi thử nghiệm</span>}</div>
         {!hidden && flow.status === 'running' && <NiaCurrentActivity flow={flow} permissions={permissions} />}
         {!hidden && <NiaProgress flow={flow} busy={busy} perform={perform} refresh={refresh} onNotice={onNotice} />}
-        {!hidden&&<NiaMediaWorkState states={media} workflowId={flow.id} followUp={flow.result?.follow_up} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
+        {!hidden&&showMedia&&<NiaMediaWorkState states={media} workflowId={flow.id} followUp={flow.result?.follow_up} context={flow.context} preferredFile={flow.question.match(/^Thông tin bổ sung cho tệp ([^\n:]+):/)?.[1]} canReply={canReply} busy={busy} onReply={onReply}/>}
         {result&&<NiaAnswer answer={result.answer} details={result.details} nextStep={nextStep} onRespond={!busy && nextStep ? () => onRespond(flow) : undefined} compact={!flow.needs_refresh&&media.some(state=>mediaQuestionFiles(state).length>0)} detailed={/chi tiết|phân tích/i.test(flow.question)}/>}
+        {!current && result?.next_step && !hidden && !flow.needs_refresh && !media.length &&
+          <p className={styles.meta}>{result.next_step}</p>}
         {(flow.needs_refresh || hidden) && <p className={styles.warning}>Thông tin cần được tra cứu lại trước khi sử dụng.</p>}
         {flow.status==='cancelled'?<p className={styles.meta}>Yêu cầu đã kết thúc. Các thay đổi đã lưu được giữ lại.</p>:flow.error_code && <p role="alert" className={styles.error}>{failureMessage(flow.error_code)}{!flow.resumable&&flow.error_code!=='NIA_READ_ONLY'&&<button type="button" disabled={busy} className={styles.retryMessage} onClick={() => onRetry(flow.question, flow.context)}>Gửi lại câu này</button>}</p>}
         {attempts.has(flow.id)&&<details className={styles.previousAttempts}><summary>{attempts.get(flow.id)!.length} lần thử trước</summary><ul>{attempts.get(flow.id)!.map(attempt=><li key={attempt.id}>{failureMessage(attempt.error_code??'')}</li>)}</ul></details>}

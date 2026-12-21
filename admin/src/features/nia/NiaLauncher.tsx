@@ -59,7 +59,7 @@ export function NiaLauncher({ permissions }: { permissions: string[] }) {
       <span className={styles.launcherLabel}>NIA</span>
     </button>
     {opened && createPortal(<div id="nia-quick-panel" hidden={!open} ref={panel} tabIndex={-1} role="dialog" aria-label="NIA hỗ trợ nhanh" className={styles.panel}>
-      <Workspace key={pathname} compact visible={open} onClose={close} request={workRequest} work={work} onRequestHandled={()=>setWorkRequest(undefined)} context={workContext??(match ? { resource: mapping[match[1]], id: match[2] } : mediaBatchId ? { resource: 'media', id: mediaBatchId } : pathname.endsWith('/work')?{resource:'operations'}:pathname.endsWith('/dashboard')?{resource:'dashboard'}:{})} />
+      <Workspace key={pathname.endsWith('/media') ? `${pathname}:${mediaBatchId}` : pathname} compact visible={open} onClose={close} request={workRequest} work={work} onRequestHandled={()=>setWorkRequest(undefined)} context={workContext??(match ? { resource: mapping[match[1]], id: match[2] } : mediaBatchId ? { resource: 'media', id: mediaBatchId } : pathname.endsWith('/work')?{resource:'operations'}:pathname.endsWith('/dashboard')?{resource:'dashboard'}:{})} />
     </div>, document.body)}
   </>;
 }

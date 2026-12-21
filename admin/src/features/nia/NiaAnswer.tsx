@@ -25,10 +25,11 @@ export function NiaAnswer({ answer, details, nextStep, onRespond, compact = fals
   const last = sentences.at(-1)!;
   const showOutcome = nextStep && /^(?:Mình |NIA )?(?:chưa|đã|không thể) /iu.test(last);
   const preview = showOutcome ? last : sentences[0];
-  const fold = !detailed && text.length > threshold && preview.length < text.length && preview.length <= 300;
+  const cutsQuote = (part: string) => /[“”«»"]/.test(part.replace(/“[^”]*”|«[^»]*»|"[^"]*"/gu, ''));
+  const fold = !detailed && !cutsQuote(preview) && text.length > threshold && preview.length < text.length && preview.length <= 300;
   const summary = fold ? preview : text;
   const headline = !fold && !detailed && sentences.length > 1 && sentences[0].length >= 20 &&
-    sentences[0].length <= 140 && !sentences[0].includes('\n') ? sentences[0] : '';
+    sentences[0].length <= 140 && !sentences[0].includes('\n') && !cutsQuote(sentences[0]) ? sentences[0] : '';
   const rest = showOutcome ? text.slice(0, -preview.length) : text.slice(preview.length);
   const more = [fold && rest.trim(), !detailed && separateDetails].filter(Boolean);
 

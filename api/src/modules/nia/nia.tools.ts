@@ -27,7 +27,7 @@ import {operationsReportFilter} from '../operations/operationsReporting';
 import {workSources} from '../operations/operationsRules';
 import {sourceReadPermissions} from '../operations/operationsPolicy';
 import {productReportFilter} from '../dashboard/productReporting';
-import {mediaBatchSource} from './nia.media-context';
+import {batchViews,mediaBatchSource} from './nia.media-context';
 import {revisionSource} from './nia.revision-context';
 import {workInstructions} from '../operations/operationsGuide';
 
@@ -35,7 +35,7 @@ const readSchema = { type: 'object', additionalProperties: false,
   properties: { q: { type: ['string', 'null'], maxLength: 120 }, id: { type: ['string', 'null'], format: 'uuid' }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 20 } }, required: ['q', 'id', 'limit'] };
 const searchSchema = { type: 'object', additionalProperties: false,
   properties: { q: readSchema.properties.q, limit: readSchema.properties.limit }, required: ['q', 'limit'] };
-const mediaBatchSchema={...readSchema,properties:{...readSchema.properties,page:{type:'integer',minimum:1,maximum:1000}},required:[...readSchema.required,'page']};
+const mediaBatchSchema={...readSchema,properties:{...readSchema.properties,page:{type:'integer',minimum:1,maximum:1000},view:{type:'string',enum:batchViews}},required:[...readSchema.required,'page','view']};
 const mediaMatchesSchema={type:'object',additionalProperties:false,properties:{batch_id:{type:'string',format:'uuid'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['batch_id','request_quote']};
 const pageDraftSchema={type:'object',additionalProperties:false,properties:{title:{type:'string',minLength:1,maxLength:255},slug:{type:'string',maxLength:2048},excerpt:{type:'string',maxLength:2000},content_html:{type:'string',maxLength:12000},request_quote:{type:'string',minLength:3,maxLength:500}},required:['title','slug','excerpt','content_html','request_quote']};
 const pageSaveSchema={type:'object',additionalProperties:false,properties:{id:{type:'string',format:'uuid'},expected_updated_at:{type:'string',format:'date-time'},title:{type:['string','null'],maxLength:255},excerpt:{type:['string','null'],maxLength:2000},content_html:{type:['string','null'],maxLength:24000},seo_title:{type:['string','null'],maxLength:255},seo_description:{type:['string','null'],maxLength:512},featured_image_file_id:{type:['string','null'],format:'uuid'},seo_og_image_file_id:{type:['string','null'],format:'uuid'},publish:{type:'boolean'},request_quote:{type:'string',minLength:3,maxLength:500}},required:['id','expected_updated_at','title','excerpt','content_html','seo_title','seo_description','featured_image_file_id','seo_og_image_file_id','publish','request_quote']};
@@ -114,7 +114,7 @@ const definitions = [
   ['file_list', ['file.read'], 'Đọc metadata tệp; không tải nội dung và không phân tích AI.'],
   ['file_metadata', ['file.read'], 'Đọc metadata một file được chọn.'],
   ['media_batches', ['file.read', 'product_group.read', 'product_variant.read'], 'Đọc các đợt media được cấp quyền; không tự phân tích.'],
-  ['media_batch', ['file.read', 'product_group.read', 'product_variant.read'], 'Đọc ứng viên, quyết định và kết quả phân tích đã lưu của một đợt.'],
+  ['media_batch', ['file.read', 'product_group.read', 'product_variant.read'], 'Đọc kết quả lượt ảnh và PDF. view=unfinished xem tệp còn vướng, duplicates xem tệp trùng, all xem toàn bộ. q chỉ lọc tên tệp. outcomes tính trên cả lượt.'],
   ['media_prepare_analysis', ['file.read', 'product_group.read', 'product_variant.read'], 'Chuẩn bị đề xuất phân tích đúng một file đã chọn. Chưa tạo job hay gọi AI cho đến khi người dùng xác nhận.'],
   ['content_menu_items',['menu.read'],'Đọc các mục menu website đang dùng. q là một phần tên mục hoặc null, limit tối đa 20. header là đầu trang, footer là cuối trang. Dùng id của mục, không dùng menu_id.'],
   ['content_banners',['banner.read'],'Đọc banner đang dùng. q là một phần tiêu đề hoặc null, limit tối đa 20. hero là trang chủ. image_only chỉ hiển thị ảnh.'],
@@ -249,7 +249,7 @@ export class NiaTools {
       const report=await this.dashboard.requestReport(actorId,input);
       data={range:report.range,module:report.modules[0]??null,definitions:report.definitions};
     } else {
-      if (Object.keys(args).some((key) => !['id', 'q', 'limit',...(name==='media_batch'?['page']:[])].includes(key)) || (args.q != null && (typeof args.q !== 'string' || args.q.length > 120)) || (args.limit != null && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 20))) throw aiError('VALIDATION_ERROR', 'Tham số công cụ không hợp lệ.', 400);
+      if (Object.keys(args).some((key) => !['id', 'q', 'limit',...(name==='media_batch'?['page','view']:[])].includes(key)) || (args.q != null && (typeof args.q !== 'string' || args.q.length > 120)) || (args.limit != null && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 20))) throw aiError('VALIDATION_ERROR', 'Tham số công cụ không hợp lệ.', 400);
       if(name==='media_batch'&&args.page!==undefined&&(!Number.isInteger(args.page)||Number(args.page)<1||Number(args.page)>1000))throw aiError('VALIDATION_ERROR','Trang tệp chưa hợp lệ.',400);
       const q = typeof args.q === 'string' ? args.q.trim() : undefined;
       const limit = Number(args.limit ?? 5);
@@ -311,7 +311,9 @@ export class NiaTools {
         case 'media_batches': data = await this.media.listBatches(actor); break;
         case 'media_batch': {
           const detail = await this.media.getBatch(requireId(), actor);
-          const batch = mediaBatchSource(detail,q,args.limit==null?20:limit,Number(args.page??1));
+          const view = batchViews.find(value => value === args.view);
+          if (args.view !== undefined && !view) throw aiError('VALIDATION_ERROR','Bộ lọc tệp chưa hợp lệ.',400);
+          const batch = mediaBatchSource(detail,q,args.limit==null?20:limit,Number(args.page??1),view);
           if (detail.batch.import_batch_id) required.push('import.read');
           const item = batch.matched_items === 1 ? batch.items[0] : undefined;
           if (item && ['unmatched','pending','suggested'].includes(item.status)) {
