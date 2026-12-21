@@ -279,7 +279,7 @@ export class MediaIntakeService {
     return { answer, products: [...new Map(products.map((item) => [item.id, item])).values()].slice(0, 5), model: 'project-data' };
   }
 
-  async confirmItem(batchId: string, itemId: string, rawDecision: unknown, user: CurrentUser | null) {
+  async confirmItem(batchId: string, itemId: string, rawDecision: unknown, user: CurrentUser | null, options: { requireImageReview?: boolean } = {}) {
     if(!user)throw new AppError({code:ErrorCodes.PERMISSION_DENIED,message:'Cần đăng nhập để xác nhận media.',statusCode:HttpStatus.FORBIDDEN});
     const detail = await this.getBatch(batchId, user);
     const id = requireUuid(itemId, 'item_id');
@@ -288,7 +288,7 @@ export class MediaIntakeService {
     const decision = normalizeMediaDecision(rawDecision, item.mime_type);
     this.assertMutationAccess(user, decision);
     const actorId = await this.logicUsers.requireLogicUserId(user);
-    await this.repository.confirmItem({ batchId: detail.batch.id, itemId: id, decision, actorId,adminActorId:user.id });
+    await this.repository.confirmItem({ batchId: detail.batch.id, itemId: id, decision, actorId, adminActorId: user.id, requireImageReview: options.requireImageReview });
     return this.getBatch(detail.batch.id, user);
   }
 

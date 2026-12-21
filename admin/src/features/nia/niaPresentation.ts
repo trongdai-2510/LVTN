@@ -2,6 +2,15 @@ import {canReadOperationsSource} from '../operations/operations.types';
 import {mediaBatchLabel} from '../mediaAssistant/mediaBatchLabel';
 import type { NiaProposal, NiaWorkflow, NiaWorkContext } from './nia.types';
 
+export const NIA_PAGE_SAVED = 'nia-page-saved';
+export const NIA_OPEN_PAGE = 'nia-open-page';
+
+export function newerPageSave(result: NiaProposal['result'], id: string, version: string) {
+  return result?.page_content_id === id && !result.no_changes_needed &&
+    result.state !== 'pending_review' && result.review_status !== 'rejected' &&
+    Date.parse(result.updated_at ?? '') > Date.parse(version);
+}
+
 export type NiaResource = 'product' | 'variant' | 'contact' | 'quote' | 'customer' | 'import' | 'file' | 'content' | 'media' | 'audit' | 'project' | 'service';
 export type NiaRecord = { id: string; label: string; secondary?: string };
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
+import { NIA_OPEN_PAGE } from './niaPresentation';
 import dynamic from 'next/dynamic';
 import { AssistantMascot } from '@/features/mediaAssistant/AssistantMascot';
 import { MEDIA_BATCH_SELECTED_EVENT, MEDIA_BATCH_SELECTION_KEY } from '@/features/mediaAssistant/mediaAssistantTypes';
@@ -46,7 +47,11 @@ export function NiaLauncher({ permissions }: { permissions: string[] }) {
       }
     }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener(NIA_OPEN_PAGE, close);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener(NIA_OPEN_PAGE, close);
+    };
   }, [open]);
   if (!permissions.includes('ai.use') || pathname.endsWith('/nia')) return null;
   const match = pathname.match(/\/(product-groups|product-variants|quotes|contacts|customers|import|files|page-contents)\/([0-9a-f-]{36})(?:\/|$)/i);

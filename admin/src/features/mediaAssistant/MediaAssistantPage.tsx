@@ -443,7 +443,7 @@ export function MediaAssistantPage() {
         <div className="min-w-0"><h2 ref={batchHeading} tabIndex={-1} className="scroll-mt-24 break-words font-semibold text-text focus:outline-none">{mediaBatchLabel(detail.batch)}</h2></div>
         <div className="flex flex-wrap gap-2">
           {canDelegate && detail.items.some(item => ['pending', 'suggested', 'unmatched'].includes(item.status) && (item.mime_type.startsWith('image/') ? canAttachImage : canAttachDocument)) && ['open', 'partially_applied'].includes(detail.batch.status) &&
-            <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">{canPublish ? 'Ảnh khớp có thể hiện ngay trên website.' : 'Ảnh của sản phẩm đã xuất bản sẽ chờ duyệt.'}</span>
+            <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">{canPublish ? 'Ảnh khớp có thể hiện ngay trên website.' : 'Ảnh do NIA gán sẽ chờ Super Admin duyệt.'}</span>
             <button type="button" disabled={busy || restoringBatch || jobs.some(job => ['queued', 'running'].includes(job.status))}
               onClick={() => window.dispatchEvent(new CustomEvent('nia-work-request', { detail: {
                 key: crypto.randomUUID(), context: { resource: 'media', id: detail.batch.id },

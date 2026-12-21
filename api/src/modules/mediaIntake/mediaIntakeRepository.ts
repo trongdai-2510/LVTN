@@ -331,7 +331,7 @@ export class MediaIntakeRepository {
     });
   }
 
-  async confirmItem(input: { batchId: string; itemId: string; decision: MediaDecision; actorId: number;adminActorId:string }): Promise<void> {
+  async confirmItem(input: { batchId: string; itemId: string; decision: MediaDecision; actorId: number; adminActorId: string; requireImageReview?: boolean }): Promise<void> {
     await this.knexService.db.transaction(async (trx) => {
       const actor=await mediaActor(trx,input.adminActorId,input.decision);
       if(Number(actor.logic_user_id)!==input.actorId)mediaSourceConflict('Tham chiếu người xác nhận không còn hợp lệ.');
@@ -344,7 +344,7 @@ export class MediaIntakeRepository {
       const file=await trx('file_metadata').where({id:item.file_id}).first('mime_type','deleted_at');
       if(!file||file.deleted_at)throw mediaConflict('File nguồn đã bị lưu trữ.');
       const decision=normalizeMediaDecision(input.decision,file.mime_type);
-      const confirmation=await prepareMediaConfirmation(trx,decision,item.file_id,actor.id);
+      const confirmation=await prepareMediaConfirmation(trx,decision,item.file_id,actor.id,input.requireImageReview);
       await trx('media_intake_item').where({ id: input.itemId }).update({
         decision: JSON.stringify({...decision,confirmation}), status: decision.mode === 'skip' ? 'skipped' : 'confirmed',
         confirmed_by: input.actorId, confirmed_at: trx.fn.now(), error_message: null, updated_at: trx.fn.now()

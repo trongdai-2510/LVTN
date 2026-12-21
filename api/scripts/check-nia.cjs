@@ -156,6 +156,47 @@ require('./check-nia-coverage.cjs');
                     console.log('PASS: ' + resource + ' requires a fresh read and explicit edit, preserves links and images and rejects stale changes');
                 }
                 await trx('admin_role_permission').where({admin_role_id:role}).whereIn('admin_permission_id',websitePermissions).delete();
+                // Draft galleries need review for ordinary NIA writers, even before first publication.
+                const { ProductRevisionService } = require(path.join(root, 'api/src/modules/product-group/productRevision.service'));
+                const galleries = new ProductRevisionService(connection);
+                const mediaPermissions = await trx('admin_permission').whereIn('code',
+                    ['product_group.read', 'product_group.update', 'product_variant.read', 'file.read']).select('id');
+                await trx('admin_role_permission').insert(mediaPermissions.map(p => ({ admin_role_id: role, admin_permission_id: p.id }))).onConflict().ignore();
+                const categoryId = randomUUID(), groupId = randomUUID(), batchId = randomUUID(), itemId = randomUUID(), photoId = randomUUID();
+                const parentId = randomUUID();
+                await trx('product_category').insert({ id: parentId, name: 'QA', slug: parentId });
+                await trx('product_category').insert({ id: categoryId, parent_id: parentId, name: 'Phụ kiện', slug: categoryId });
+                await trx('product_group').insert({ id: groupId, name: 'Co nối', slug: groupId, category_id: categoryId, model_code: 'QA-20', publish_status: 'unpublished' });
+                await trx('file_metadata').insert({ id: photoId, original_filename: 'QA-20.png', stored_path: photoId, file_size: 1, mime_type: 'image/png', storage_location: 'local', purpose: 'product_image' });
+                await trx('media_intake_batch').insert({ id: batchId, batch_name: 'QA ảnh', status: 'open' });
+                await trx('media_intake_item').insert({ id: itemId, batch_id: batchId, file_id: photoId, source_path: 'QA-20.png', status: 'suggested' });
+                const link = await actions.prepare(draftConversation, actor, {
+                    resource: 'media', target_id: itemId, operation: 'link',
+                    value: { batch_id: batchId, product_group_id: groupId, product_variant_id: null, kind: 'image' }
+                }, randomUUID());
+                const gallery = () => trx('product_image').where({ product_group_id: groupId, file_id: photoId }).whereNull('deleted_at');
+                const { result: receipt } = await actions.confirm(link.id, actor);
+                assert.equal(receipt.state, 'pending_review');
+                assert.ok(receipt.revision_id);
+                assert.equal((await actions.confirm(link.id, actor)).result.revision_id, receipt.revision_id);
+                assert.equal((await gallery()).length, 0);
+                const reviewQueue = await app.get(OperationsWork).list(admin.id, { view: 'available', source: 'product_revision' });
+                assert.ok(reviewQueue.items.some(item => item.source_record_id === receipt.revision_id));
+                await assert.rejects(galleries.decide(groupId, receipt.revision_id, actor, 'publish'), { code: 'AUTH_FORBIDDEN' });
+                await galleries.decide(groupId, receipt.revision_id, admin.id, 'publish');
+                assert.equal((await gallery()).length, 1);
+                assert.equal((await trx('product_group').where({ id: groupId }).first()).publish_status, 'unpublished');
+                const duplicateItem = randomUUID(), duplicateBatch = randomUUID();
+                await trx('media_intake_batch').insert({ id: duplicateBatch, batch_name: 'QA trùng', status: 'open' });
+                await trx('media_intake_item').insert({ id: duplicateItem, batch_id: duplicateBatch, file_id: photoId, source_path: 'QA-20.png', status: 'suggested' });
+                const retryLink = await actions.prepare(conversationId, admin.id, {
+                    resource: 'media', target_id: duplicateItem, operation: 'link',
+                    value: { batch_id: duplicateBatch, product_group_id: groupId, product_variant_id: null, kind: 'image' }
+                }, randomUUID());
+                const duplicateReceipt = await actions.confirm(retryLink.id, admin.id);
+                assert.equal(duplicateReceipt.result.duplicate, true);
+                assert.equal((await gallery()).length, 1);
+                console.log('PASS: draft gallery edits wait for approval, preserve publication and skip duplicate images');
                 const mediaChat = await service.create(admin.id,'QA media recovery');
                 const mediaResponses = [
                     {name:'tools_discover',arguments:{domains:['media']}},

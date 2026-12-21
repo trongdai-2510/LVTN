@@ -1,9 +1,19 @@
+import { useEffect } from 'react';
+import { NIA_OPEN_PAGE, NIA_PAGE_SAVED } from './niaPresentation';
 import Link from 'next/link';
 import type { NiaProposal } from './nia.types';
 import styles from './nia.module.css';
 
 export function NiaPageResult({ proposal }: { proposal: NiaProposal }) {
   const result = proposal.result!;
+  const { page_content_id, updated_at, state, review_status, no_changes_needed } = result;
+  useEffect(() => {
+    if (!page_content_id || !updated_at) return;
+    window.dispatchEvent(new CustomEvent(NIA_PAGE_SAVED, {
+      detail: { page_content_id, updated_at, state, review_status, no_changes_needed }
+    }));
+  }, [page_content_id, updated_at, state, review_status, no_changes_needed]);
+
   const published = result.state === 'published';
   const rejected = result.review_status === 'rejected' || result.state === 'rejected';
   const pending = result.state === 'pending_review' && !rejected;
@@ -29,7 +39,7 @@ export function NiaPageResult({ proposal }: { proposal: NiaProposal }) {
     <p className={styles.proposalTarget}>{pageTitle}</p>
     <p className={styles.meta}>{description}</p>
     <div className={styles.pageResultActions}>
-      <Link href={`/page-contents/${result.page_content_id}`}>Mở trang để kiểm tra</Link>
+      <Link href={`/page-contents/${result.page_content_id}`} onNavigate={() => window.dispatchEvent(new Event(NIA_OPEN_PAGE))}>Mở trang để kiểm tra</Link>
       {published && result.public_path && <a href={`${website}${result.public_path}`} target="_blank" rel="noopener noreferrer">Xem trên website</a>}
     </div>
   </article>;

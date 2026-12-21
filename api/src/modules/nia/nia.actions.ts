@@ -419,7 +419,9 @@ export class NiaActions {
         if (action.spec.operation === 'link') {
           const value = action.spec.value as MediaLink;
           const attachment = value.kind==='image'?{kind:'image',product_group_id:value.product_group_id,product_variant_id:value.product_variant_id,set_thumbnail:false}:{kind:'document',product_group_id:value.product_group_id,product_variant_id:value.product_variant_id,document_type:'other',is_public:false};
-          await media.confirmItem(value.batch_id,action.spec.target_id,{mode:'attach',attachments:[attachment]},user);
+          await media.confirmItem(value.batch_id,action.spec.target_id,{mode:'attach',attachments:[attachment]},user, {
+            requireImageReview: !hasPrivilegedWorkflowAuthority(user)
+          });
           const applied = await media.applyBatch(value.batch_id,user,{item_ids:[action.spec.target_id]});
           if (applied.errors.length || applied.applied+applied.pending_review!==1) throw aiError('NIA_COMMIT_UNVERIFIED','Chưa gán được tệp; không ghi nhận thành công.',409);
           result={applied:applied.applied,pending_review:applied.pending_review};

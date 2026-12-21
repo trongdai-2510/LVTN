@@ -39,7 +39,7 @@ export async function lockMediaProducts(trx:Knex.Transaction,decision:MediaDecis
   const file=files.find(file=>file.id===fileId);if(!file||file.deleted_at)mediaSourceConflict('File nguồn không còn hoạt động.');
   return{groups,sources,file,files};
 }
-export async function prepareMediaConfirmation(trx:Knex.Transaction,decision:MediaDecision,fileId:string,actorId:string):Promise<MediaConfirmation>{
+export async function prepareMediaConfirmation(trx:Knex.Transaction,decision:MediaDecision,fileId:string,actorId:string,requireImageReview=false):Promise<MediaConfirmation>{
   const {groups,sources,file,files}=await lockMediaProducts(trx,decision,fileId),previews:MediaImagePreview[]=[];
   normalizeMediaDecision(decision,String(file.mime_type));
   const repository=new ProductGroupRepository({db:trx}as unknown as KnexService);
@@ -63,7 +63,7 @@ export async function prepareMediaConfirmation(trx:Knex.Transaction,decision:Med
     const thumbnail=attachment.set_thumbnail&&!group.thumbnail_file_id?effectiveFileId:undefined;
     const edit=existing&&!thumbnail?null:parseProductChildEdit({kind:'gallery.replace',images,...(thumbnail?{thumbnail_file_id:thumbnail}:{})});
     if(edit)await repository.lockGalleryInputs(group.id,[...new Set(images.flatMap(image=>image.product_variant_id?[image.product_variant_id]:[]))],images.map(image=>image.file_id),actorId);
-    previews.push({group_id:group.id,fingerprint:productChildFingerprint(source),edit,existing_record_id:existing?String(existing.id):null,requires_review:group.review_status==='approved'&&group.publish_status==='published'&&edit!==null,...(duplicate?{duplicate_file:duplicate}:{})});
+    previews.push({group_id:group.id,fingerprint:productChildFingerprint(source),edit,existing_record_id:existing?String(existing.id):null,requires_review:edit!==null&&(requireImageReview||group.review_status==='approved'&&group.publish_status==='published'),...(duplicate?{duplicate_file:duplicate}:{})});
   }
   return{version:1,file_fingerprint:productChildFingerprint(file),image_previews:previews};
 }
@@ -82,7 +82,7 @@ export async function applyConfirmedImage(trx:Knex.Transaction,actor:CurrentUser
   if(edit.kind!=='gallery.replace'||!edit.images?.some(image=>image.file_id===effectiveFileId&&image.product_variant_id===attachment.product_variant_id))mediaSourceConflict('Bản xem trước gán ảnh không khớp quyết định. Hãy xác nhận lại.');
   const repository=new ProductGroupRepository({db:trx}as unknown as KnexService);
   await repository.lockGalleryInputs(attachment.product_group_id,[...new Set(edit.images!.flatMap(image=>image.product_variant_id?[image.product_variant_id]:[]))],edit.images!.map(image=>image.file_id),actor.id);
-  const outcome=await mutateProductChild(trx,{group_id:attachment.product_group_id,actor_id:actor.id,edit,expected_fingerprint:preview.fingerprint},async current=>{
+  const outcome=await mutateProductChild(trx,{group_id:attachment.product_group_id,actor_id:actor.id,edit,expected_fingerprint:preview.fingerprint,require_review:preview.requires_review},async current=>{
     const bound={db:current}as unknown as KnexService,products=new ProductGroupRepository(bound);
     const images=await products.replaceProductImages(attachment.product_group_id,edit.images!,false);
     if(edit.thumbnail_file_id)await new ProductGroupService(products).updateProductGroup(attachment.product_group_id,{thumbnail_file_id:edit.thumbnail_file_id},actor);

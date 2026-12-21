@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { NIA_OPEN_PAGE } from './niaPresentation';
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { NiaProposal } from './nia.types';
@@ -51,6 +52,8 @@ export function NiaProposalCard({ proposal, permissions, busy, perform, refresh,
 
   const before=proposal.preview.before && typeof proposal.preview.before==='object'?proposal.preview.before as Record<string,unknown>:{};
   const mediaFile=before.file && typeof before.file==='object'?before.file as Record<string,unknown>:{};
+  const mediaLink = resource === 'media' && proposal.spec.operation === 'link';
+  const sendForReview = mediaLink && !auth.roles.includes('super_admin') && String(mediaFile.mime_type).startsWith('image/');
   const mediaGroup=before.group && typeof before.group==='object'?before.group as Record<string,unknown>:{};
   const mediaVariant=before.variant && typeof before.variant==='object'?before.variant as Record<string,unknown>:{};
   const productHref=resultProductId?`/product-groups/${resultProductId}${proposal.result?.revision_id?`?revision=${proposal.result.revision_id}`:''}`:'';
@@ -78,19 +81,24 @@ export function NiaProposalCard({ proposal, permissions, busy, perform, refresh,
 
   if(resource==='content'&&proposal.status==='completed'&&proposal.result?.page_content_id&&permissions.includes('page_content.read'))return <NiaPageResult proposal={proposal}/>;
   return <article className={styles.proposal} aria-label="Đề xuất thay đổi">
-    <div className={styles.proposalHeading}><h2>{duplicate?'Tệp đã có trên sản phẩm':proposal.status==='pending'?'Xem trước thay đổi':'Kết quả thay đổi'}</h2><span className={styles.badge}>{duplicate?'Không thêm lại':published?(resource==='content'?'Đã xuất bản':'Đã công bố'):awaitingReview?'Chờ duyệt':resource==='content'&&proposal.result?.review_status==='rejected'?'Đã từ chối':proposal.status === 'completed' ? 'Đã lưu' : proposal.status === 'cancelled' ? 'Đã hủy' : 'Chờ xác nhận'}</span></div>
+    <div className={styles.proposalHeading}><h2>{duplicate?'Tệp đã có trên sản phẩm':proposal.status==='pending'?'Xem trước thay đổi':'Kết quả thay đổi'}</h2><span className={styles.badge}>{duplicate?'Không thêm lại':published?(mediaLink?'Đã gán':resource==='content'?'Đã xuất bản':'Đã công bố'):awaitingReview?'Chờ duyệt':proposal.result?.review_status==='rejected'?'Đã từ chối':proposal.status === 'completed' ? 'Đã lưu' : proposal.status === 'cancelled' ? 'Đã hủy' : 'Chờ xác nhận'}</span></div>
     {resource!=='media' && <p className={styles.proposalTarget}>{websiteLabel || target || proposal.preview.model_code || (loading ? 'Đang tải thông tin…' : resources[resource as NiaResource]?.label ?? 'Nội dung đã chọn')}</p>}
     {resource!=='media'&&resource!=='menu_item'&&<p className={styles.proposalField}>{resource === 'variant' ? proposal.preview.field : fieldLabel(proposal.preview.field)}</p>}
     {resource==='media' && proposal.spec.operation==='link' ? <div className={styles.diff}><div><strong>{proposal.status==='completed'?'Tên tệp':'Tệp cần gán'}</strong><p>{String(mediaFile.original_filename??'Tệp đã chọn')}</p></div><div><strong>Sản phẩm đích</strong><p>{String(mediaGroup.name??'Sản phẩm đã chọn')}{mediaVariant.model_code?` · ${mediaVariant.model_code}`:''}</p></div></div> : resource==='import' && proposal.spec.operation==='conflict' ? <div className={styles.diff}><div><strong>Dữ liệu hiện tại</strong><p>{displayValue(before.existing_data)}</p></div><div><strong>Quyết định</strong><p>{proposal.preview.after&&typeof proposal.preview.after==='object'&&'decision' in proposal.preview.after&&proposal.preview.after.decision==='skip'?'Bỏ qua dòng xung đột':'Giữ dữ liệu hiện tại'}</p></div></div> : resource==='import' && proposal.spec.operation==='apply' && proposal.preview.before && typeof proposal.preview.before==='object' && 'fields' in proposal.preview.before && Array.isArray(proposal.preview.before.fields)
       ? <NiaImportDiff fields={proposal.preview.before.fields} />
       : <div className={styles.diff}><div><strong>{proposal.status==='completed'?'Trước khi sửa':'Hiện tại'}</strong><p>{value(proposal.preview.before)}</p></div><div><strong>{proposal.status==='completed'?'Đã lưu':'Sau thay đổi'}</strong><p>{value(proposal.preview.after)}</p></div></div>}
-    {proposal.status==='pending' && <p className={styles.warning}>{publishOnConfirm ? 'Xác nhận sẽ lưu và công bố thay đổi lên website.' : resource==='media'&&proposal.spec.operation==='link'?'Gán tệp vào sản phẩm đã chọn. Nếu sản phẩm đang công bố, thay đổi sẽ được lưu thành bản sửa để duyệt.':proposal.preview.warning}</p>}
+    {proposal.status==='pending' && <p className={styles.warning}>{publishOnConfirm ? 'Xác nhận sẽ lưu và công bố thay đổi lên website.' : sendForReview?'Ảnh sẽ được gán sau khi Super Admin duyệt.':mediaLink?'Gán tệp vào sản phẩm đã chọn. PDF được giữ riêng tư.':proposal.preview.warning}</p>}
     {(error || readable && !canRead) && <p role="alert" className={styles.error}>Chưa xác minh được nội dung đang sửa. Hãy mở lại bản ghi trước khi xác nhận.</p>}
     {proposal.status === 'pending' && <><p className={styles.meta}>Có thể xác nhận đến {new Date(proposal.expires_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p><div className={styles.actions}>
-      <button type="button" className={styles.primary} disabled={busy || loading || error || readable && !canRead} onClick={() => run(confirm)}>{publishOnConfirm ? 'Xác nhận và công bố' : 'Xác nhận thay đổi'}</button>
+      <button type="button" className={styles.primary} disabled={busy || loading || error || readable && !canRead} onClick={() => run(confirm)}>{publishOnConfirm ? 'Xác nhận và công bố' : sendForReview ? 'Gửi Super Admin duyệt' : 'Xác nhận thay đổi'}</button>
       <button type="button" disabled={busy} onClick={() => run(async () => { await apiClient.post(`/song-thanh/nia/actions/${proposal.id}/cancel`); await refresh(); })}>Hủy đề xuất</button>
     </div></>}
-    {resource!=='content'&&(proposal.result?.state === 'pending_review'||published) && <p className={styles.reviewResult}>{published ? 'Bản sửa đã được công bố.' : proposal.result?.review_status === 'rejected' ? 'Thay đổi này đã được bỏ. Mở sản phẩm để chỉnh và gửi lại.' : canPublish ? 'Bản sửa chưa công bố.' : 'Đã gửi bản sửa chờ Super Admin duyệt.'}{productHref&&permissions.includes('product_group.read') ? <Link href={productHref}>Xem bản sửa</Link> : resource === 'variant' && <Link href={`/product-variants/${proposal.spec.target_id}`}>Xem model</Link>}</p>}
+    {mediaLink && proposal.result?.state === 'applied' && productHref && permissions.includes('product_group.read') && (
+      <div className={styles.pageResultActions}>
+        <Link href={productHref} onNavigate={() => window.dispatchEvent(new Event(NIA_OPEN_PAGE))}>Xem sản phẩm</Link>
+      </div>
+    )}
+    {resource!=='content'&&(proposal.result?.state === 'pending_review'||published) && <p className={styles.reviewResult}>{published ? (mediaLink ? 'Tệp đã được gán vào sản phẩm.' : 'Bản sửa đã được công bố.') : proposal.result?.review_status === 'rejected' ? 'Thay đổi này đã được bỏ. Mở sản phẩm để chỉnh và gửi lại.' : canPublish ? 'Bản sửa chưa công bố.' : 'Đã gửi bản sửa chờ Super Admin duyệt.'}{productHref&&permissions.includes('product_group.read') ? <Link href={productHref} onNavigate={() => window.dispatchEvent(new Event(NIA_OPEN_PAGE))}>Xem bản sửa</Link> : resource === 'variant' && <Link href={`/product-variants/${proposal.spec.target_id}`}>Xem model</Link>}</p>}
     {actionError&&<p role="alert" className={styles.error}>{actionError}</p>}
     {awaitingReview&&canPublish&&resultProductId&&proposal.result?.revision_id&&<div className={styles.actions}><button type="button" className={styles.primary} disabled={busy} onClick={()=>run(async()=>{try{await publishProductRevision(resultProductId,proposal.result!.revision_id!);onNotice('Đã công bố bản sửa.');}finally{await refresh();}})}>Công bố bản sửa</button></div>}
   </article>;

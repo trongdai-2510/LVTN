@@ -91,6 +91,7 @@ export async function mutateProductChild<T>(db: Knex, input: {
     actor_id: string;
     edit: ProductChildEdit;
     expected_fingerprint?: string;
+    require_review?: boolean;
 }, apply: (trx: Knex.Transaction, edit: ProductChildEdit, source: ProductChildSource) => Promise<T>): Promise<{
     kind: 'applied';
     result: T;
@@ -109,7 +110,9 @@ export async function mutateProductChild<T>(db: Knex, input: {
         assertEditTargets(source, edit);
         if((edit.kind==='highlight.create'&&source.rows.length>=500)||(edit.kind==='attribute.create'&&source.rows.length>=5000))throw revisionError('PRODUCT_CHILD_REVISION_LIMIT','Phạm vi đã đạt giới hạn thông số. Hãy lưu trữ dòng không còn dùng trước khi thêm.',413);
         await assertHighlightSource(trx,input.group_id,edit,true);
-        const fingerprint = productChildFingerprint(source), requiresReview = scope === 'variant' || scope === 'attributes' || scope === 'highlights' && source.variant !== null ? isPublished(source.variant) : isPublished(source.group);
+        const fingerprint = productChildFingerprint(source);
+        const targetsVariant = scope === 'variant' || scope === 'attributes' || scope === 'highlights' && source.variant !== null;
+        const requiresReview = input.require_review || isPublished(targetsVariant ? source.variant : source.group);
         if ((requiresReview || input.expected_fingerprint !== undefined) && input.expected_fingerprint !== fingerprint)
             throw revisionError('PRODUCT_REVISION_STALE', 'Dữ liệu đã thay đổi hoặc thiếu phiên bản xem trước. Hãy tải lại trước khi lưu bản sửa.', 409);
         // Reserve space for the normalized command and new raw-row metadata.

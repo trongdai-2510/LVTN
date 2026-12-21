@@ -105,8 +105,14 @@ assert.equal(taskIsCurrent(pdfTask, { items: [{ ...pdf, local_analysis: { model:
 assert.equal(taskIsCurrent(pdfTask, { items: [] }), false);
 console.log('PASS: PDF tasks target products directly and reject changed or missing file evidence');
 
-const { proposalTurn, questionLabel, workForTurn } = require(path.join(root, 'admin/src/features/nia/niaPresentation'));
+const { proposalTurn, questionLabel, workForTurn, newerPageSave } = require(path.join(root, 'admin/src/features/nia/niaPresentation'));
 const pageResult = { page_content_id: 'page-1', updated_at: '2026-12-20T14:00:00Z' };
+const oldVersion = '2026-12-20T13:00:00Z';
+assert.equal(newerPageSave(pageResult, 'page-1', oldVersion), true);
+assert.equal(newerPageSave(pageResult, 'page-2', oldVersion), false);
+assert.equal(newerPageSave(pageResult, 'page-1', pageResult.updated_at), false);
+assert.equal(newerPageSave({ ...pageResult, state: 'pending_review' }, 'page-1', oldVersion), false);
+assert.equal(newerPageSave({ ...pageResult, no_changes_needed: true }, 'page-1', oldVersion), false);
 const saveTurn = { id: 'save', evidence: [{ tool_name: 'content_save', data: pageResult }] };
 const lookupTurn = { id: 'lookup', evidence: [{ tool_name: 'product_search', data: {} }] };
 const turns = [saveTurn, lookupTurn];

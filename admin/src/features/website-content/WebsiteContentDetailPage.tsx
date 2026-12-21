@@ -1,6 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { NIA_PAGE_SAVED, newerPageSave } from '../nia/niaPresentation';
+import type { NiaProposal } from '../nia/nia.types';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ArrowRight, FileImage, FileText, Globe2, Image as ImageIcon, Navigation } from '@/components/icons';
 import { Card } from '@/components/ui/Card';
@@ -96,6 +99,8 @@ export function WebsiteContentDetailPage({
   const [record, setRecord] = useState<RecordMap>({});
   const [form, setForm] = useState<Record<string, string>>({});
   const [baselineForm, setBaselineForm] = useState<Record<string, string>>({});
+  const [niaSave, setNiaSave] = useState<NiaProposal['result']>();
+  const [reloadVersion, setReloadVersion] = useState('');
   const [loading, setLoading] = useState(!isCreate);
   const [saving, setSaving] = useState(false);
   const mutationInFlightRef = useRef(false);
@@ -163,7 +168,7 @@ export function WebsiteContentDetailPage({
     return () => {
       active = false;
     };
-  }, [fields, id, initialTemplateId, isCreate, kind, meta.endpoint]);
+  }, [fields, id, initialTemplateId, isCreate, kind, meta.endpoint, reloadVersion]);
 
   async function save(event: FormEvent, formOverride?: Record<string, string>) {
     event.preventDefault();
@@ -351,6 +356,27 @@ export function WebsiteContentDetailPage({
   }
 
   const isDirty = !loading && !areStringMapsEqual(form, baselineForm);
+  useEffect(() => {
+    if (kind !== 'page-content' || isCreate) return;
+    const onSave = (event: Event) => {
+      const result = (event as CustomEvent<NiaProposal['result']>).detail;
+      if (result?.page_content_id !== id || !result.updated_at) return;
+      setNiaSave(previous => {
+        const version = previous?.page_content_id === id ? previous.updated_at : record.updated_at;
+        return newerPageSave(result, id, String(version)) ? result : previous;
+      });
+    };
+    window.addEventListener(NIA_PAGE_SAVED, onSave);
+    return () => window.removeEventListener(NIA_PAGE_SAVED, onSave);
+  }, [id, isCreate, kind, record.updated_at]);
+
+  const hasNewSave = newerPageSave(niaSave, id, String(record.updated_at ?? ''));
+  useEffect(() => {
+    if (hasNewSave && !isDirty && !saving && !loading && !mutationInFlightRef.current) {
+      setReloadVersion(niaSave?.updated_at ?? '');
+    }
+  }, [hasNewSave, isDirty, saving, loading, niaSave]);
+
   const changedFields = isDirty ? getChangedFormFields(form, baselineForm) : [];
 
   if (loading) return <Skeleton className="h-[560px] w-full" />;
@@ -361,6 +387,12 @@ export function WebsiteContentDetailPage({
     return (
       <>
         <UnsavedChangesGuard when={isDirty && !saving} />
+        {isDirty && hasNewSave && (
+          <div role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-950">
+            NIA vừa lưu bản mới. Phần bạn đang sửa vẫn được giữ ở đây.{' '}
+            <Link className="underline" href={`/page-contents/${id}`} target="_blank" rel="noopener noreferrer">So sánh với bản mới trong thẻ khác</Link>
+          </div>
+        )}
         <PageContentDetailForm
           isCreate={isCreate}
           canSave={canSave}
