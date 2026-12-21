@@ -18,6 +18,7 @@ export type ProductGroup = {
   id: string;
   name: string;
   model_code: string | null;
+  models: string[];
   category_id: string;
   fixed_id: number | null;
 };

@@ -46,16 +46,15 @@ export function SalesOverview({ today, refresh }: { today: string; refresh: numb
             <small>{won} đơn · Trước đổi trả</small></div>
           <div><dt>Doanh số thuần trước thuế</dt>
             <dd>{showNet(totals, 'Chờ tách thuế')}</dd>
-            <small>{val(totals,'legacy') > 0 ? val(totals,'legacy') + ' đơn chưa tách thuế' : 'Đã trừ hàng trả'}</small>
+            {val(totals,'legacy') > 0 ? (
+              <Link href={report + '&detail=legacy'} className={css.verify}>
+                {manager ? 'Đối chiếu' : 'Xem'} {val(totals,'legacy')} đơn · {amount(val(totals,'legacy_amount'))}<ArrowRight size={14}/>
+              </Link>
+            ) : <small>Đã trừ hàng trả</small>}
           </div>
           <div><dt>Hoa hồng sau điều chỉnh</dt><dd>{amount(val(totals,'earned'))}</dd>
             <small>Đã chi trong tháng · {amount(val(totals,'paid'))}</small></div>
         </dl>
-        {val(totals,'legacy') > 0 && (
-          <Link href={report + '&detail=legacy'} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:underline">
-            Đối chiếu {val(totals,'legacy')} đơn thiếu thuế · {amount(val(totals,'legacy_amount'))} <ArrowRight size={16} />
-          </Link>
-        )}
         <div className={css.charts}>
           <SalesChart metric={metric} choose={choose} items={data.trend} month={month} setMonth={setMonth}/>
           <section className={css.outcomes} aria-label="Kết quả chốt đơn">

@@ -2,6 +2,7 @@
 import { CollapsibleSection } from '@/components/ui/CollapsibleSection';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
 import { SalesSettings } from './SalesSettings';
 import { statuses } from './ReturnPanel';
@@ -82,8 +83,15 @@ export function FollowupQueue({
   initial?: string;
   initialStaff?: string;
 }) {
-  const [filter, setFilter] = useState(Object.keys(filters).includes(initial) ? initial : 'active'),
-    [staff, setStaff] = useState(initialStaff);
+  const router = useRouter();
+  const filter = Object.hasOwn(filters, initial) ? initial : 'active';
+  const staff = initialStaff;
+  function changeScope(nextFilter: string, nextStaff = staff) {
+    const params = new URLSearchParams({ care: nextFilter });
+    if (nextStaff) params.set('staff', nextStaff);
+    setOffset(0);
+    router.replace('/work?' + params, { scroll: false });
+  }
   const [term, setTerm] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -95,10 +103,12 @@ export function FollowupQueue({
   }, [term]);
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<Queue | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   useEffect(() => {
     let active = true;
     let sequence = 0;
+    setLoading(true);
     function refresh() {
       const current = ++sequence;
       apiClient
@@ -114,6 +124,7 @@ export function FollowupQueue({
         .then((result) => {
           if (active && sequence === current) {
             setData(result);
+            setLoading(false);
             setError(false);
           }
         })
@@ -138,7 +149,7 @@ export function FollowupQueue({
     };
   }, [offset, filter, staff, compact, search]);
   if (error) return <p role="alert">Không tải được lịch chăm sóc.</p>;
-  if (!data) return null;
+  if (!data) return compact ? null : <p role="status">Đang tải hồ sơ…</p>;
   if (compact) {
     const priorities = [
       'due',
@@ -184,6 +195,8 @@ export function FollowupQueue({
       </nav>
     );
   }
+  const shortcuts = ['active', 'due', 'unassigned', 'review', 'callback', 'scheduled', 'aftercare', 'pending', 'paid', 'closed', 'demo']
+    .filter(k => (data.manager || k !== 'unassigned') && (k === 'active' || data.counts?.[k] > 0));
   return (
     <section className={styles.panel} aria-label="Lịch chăm sóc">
       <div className={styles.head}>
@@ -200,10 +213,7 @@ export function FollowupQueue({
         <select
           aria-label="Lọc lịch chăm sóc"
           value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value);
-            setOffset(0);
-          }}
+          onChange={e => changeScope(e.target.value)}
         >
           {Object.entries(filters)
             .filter(([key]) => key !== 'unassigned' || data.manager)
@@ -217,10 +227,7 @@ export function FollowupQueue({
           <select
             aria-label="Lọc theo nhân viên"
             value={staff}
-            onChange={(e) => {
-              setStaff(e.target.value);
-              setOffset(0);
-            }}
+            onChange={e => changeScope(filter, e.target.value)}
           >
             <option value="">Tất cả nhân viên</option>
             {staff && !data.results.some((r) => String(r.staff) === staff) && (
@@ -235,7 +242,13 @@ export function FollowupQueue({
         )}
       </div>
       <div className={styles.body}>
-        {data.items.map((item) => (
+        {shortcuts.length > 1 && <nav className={styles.shortcuts} aria-label="Lọc nhanh hồ sơ">
+          {shortcuts.map(k => <button type="button" key={k} aria-pressed={k===filter} onClick={() => changeScope(k)}>
+            {filters[k]} <strong>{data.counts?.[k] ?? 0}</strong>
+          </button>)}
+        </nav>}
+        {loading && <p role="status">Đang tải hồ sơ…</p>}
+        {!loading && data.items.map((item) => (
           <Link className={styles.task} key={item.source + item.id} href={'/' + item.source + 's/' + item.id}>
             <div>
               <strong>{item.full_name}</strong>
@@ -297,8 +310,11 @@ export function FollowupQueue({
             )}
           </Link>
         ))}
-        {!data.items.length && <p>Không có hồ sơ trong mục “{filters[filter]}”.</p>}
-        {(offset > 0 || data.more) && (
+        {!loading && !data.items.length && <div className={styles.queueEmpty}>
+          <p>{term ? 'Không tìm thấy khách trong mục “' + filters[filter] + '”.' : filter === 'active' ? 'Không còn hồ sơ đang xử lý.' : 'Chưa có hồ sơ trong mục “' + filters[filter] + '”.'}</p>
+          {(term || staff || filter !== 'active') && <button type="button" onClick={()=>{setTerm('');setSearch('');changeScope('active','');}}>Xóa bộ lọc</button>}
+        </div>}
+        {!loading && (offset > 0 || data.more) && (
           <div className={styles.row}>
             <button disabled={!offset} onClick={() => setOffset(offset - 10)}>
               Trang trước
@@ -312,7 +328,7 @@ export function FollowupQueue({
           <CollapsibleSection
             compact
             title="Kết quả nhân viên và hoa hồng"
-            className="border-t border-border pt-2"
+            className={styles.resultSummary}
           >
             <div className={styles.table}>
               <table>
@@ -346,10 +362,7 @@ export function FollowupQueue({
                 </tbody>
               </table>
             </div>
-            <small>
-              Tính trên hồ sơ đang hoạt động. Chưa chi bao gồm đơn đang cần gọi lại. Chỉ ghi phiếu chi sau khi
-              xử lý xong.
-            </small>
+            <small>Chưa chi bao gồm đơn đang cần gọi lại.</small>
           </CollapsibleSection>
         )}
       </div>

@@ -432,3 +432,13 @@
   .evidence h3,.evidence .goal { grid-column: 1/-1; }
   .evidence button { display: flex; align-items: flex-start; flex-direction: column; }
 }
+.invoice {margin:16px 0 0;background:#fffaeb;border-left:3px solid #d58c21;color:#844506;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:6px 14px;font-size:14px}
+.invoice button {background:none;border:0;color:#814005}
+.financials {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:16px 0;gap:32px;border-top:1px solid var(--border);font-size:14px}
+.financials>section+section {border-left:1px solid var(--border);padding-left:28px}
+.financials .bar {min-height:40px}
+.financials button,.financials p {display:flex;width:100%;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:8px 0;background:transparent;border:0;gap:5px;font-weight:450;color:#415871;text-align:left}
+.financials button strong {color:#162e44;font-weight:640;font-variant-numeric:tabular-nums}
+.financials p strong {color:#915208}
+.financials [data-metric=paid] strong {color:#056954}
+@media(max-width:900px){.financials{grid-template-columns:1fr;gap:12px}.financials>section+section{border:0;padding:0}.invoice{padding:10px}.invoice button{padding-inline:0}.report .tools{width:100%}}

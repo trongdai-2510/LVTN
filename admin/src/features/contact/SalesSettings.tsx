@@ -18,7 +18,7 @@ type Policy = {
   display_name: string;
 };
 export type Tax = { common: boolean; id: number; name: string; rate: number; groups: string[] };
-type Data = {
+export type SalesSettingsData = {
   current?: number;
   today: string;
   scheduled: { starts: string; covered: number; missing: number }[];
@@ -44,7 +44,7 @@ export function SalesSettings({
   trigger,
   requestGroups = [],
 }: {
-  setup?: 'commission' | 'tax' | 'period';
+  setup?: 'commission' | 'tax' | 'period' | 'categories' | 'history';
   trigger?: string;
   requestGroups?: string[];
 }) {
@@ -63,7 +63,7 @@ export function SalesSettings({
     if (changed.current) window.dispatchEvent(new Event('sales-settings-changed'));
     changed.current = false;
   }
-  const [data, setData] = useState<Data>(),
+  const [data, setData] = useState<SalesSettingsData>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [tab, select] = useState('commission'),
@@ -90,7 +90,7 @@ export function SalesSettings({
       ? pending.filter((g) =>
           review
             ? groups.includes(g.id)
-            : [g.name, g.model_code, categories.get(g.category_id)?.name].some((v) =>
+            : [g.name, g.model_code, ...(g.models ?? []), categories.get(g.category_id)?.name].some((v) =>
                 v?.toLowerCase().includes(query.trim().toLowerCase()),
               ),
         )
@@ -102,18 +102,22 @@ export function SalesSettings({
     setError('');
     message('');
     try {
-      const d = body ? await apiClient.post<Data>(endpoint, body) : await apiClient.get<Data>(endpoint);
+      const d = body ? await apiClient.post<SalesSettingsData>(endpoint, body) : await apiClient.get<SalesSettingsData>(endpoint);
       if (request !== loadId.current) return;
       setData(d);
       refresh((v) => v + 1);
       if (body) changed.current = true;
       setTiers(d.history.find((p) => p.id === d.current)?.tiers ?? [{ minimum: 0, bp: 0 }]);
-      choose([]);
+      const focus = !body && setup === 'tax' && requestGroups.length === 1
+        ? d.groups.find(g => g.id === requestGroups[0] && !g.fixed_id &&
+            !d.categories.find(c => c.id === g.category_id)?.tax_id)
+        : undefined;
+      choose(focus ? [focus.id] : []);
       setReview(false);
       setScheduled(false);
       setPreset(0);
       setNewPeriod(false);
-      filter('');
+      filter(focus?.name ?? '');
       if (body)
         message(
           body.kind === 'period_apply'
@@ -386,7 +390,7 @@ export function SalesSettings({
                       <span>Đã chọn {groups.length} nhóm</span>
                       {!!matchingGroups.length && (
                         <button type="button" onClick={() => choose(matchingGroups.map((g) => g.id))}>
-                          Chọn {matchingGroups.length} nhóm trên phiếu
+                          Chọn {matchingGroups.length} nhóm cần xử lý
                         </button>
                       )}
                       {!!groups.length && (

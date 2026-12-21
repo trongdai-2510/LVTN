@@ -135,6 +135,16 @@
   .launcher:hover { transform: none; }
   .launcherLabel { font-size: 11px; padding: 0 6px; }
 }
+@media (max-width: 767px) {
+  .launcher {
+    position:static;
+    width:44px;
+    min-height:44px;
+    padding:0;
+    --songbot-size:38px;
+  }
+  .launcherLabel {display:none}
+}
 @media(prefers-reduced-motion:reduce) { .workspace *,.panel,.launcher { animation:none; transition:none; scroll-behavior:auto; } }
 /* Task desk and contextual conversation */
 .workspace { grid-template-columns:minmax(280px,320px) minmax(0,1fr); min-height:0; height:calc(100dvh - 138px); border-radius:16px; }

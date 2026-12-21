@@ -433,7 +433,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
     if (k === 'legacy' && count(k)) value += ' đơn · ' + amount(count('legacy_amount'));
     if (k === 'revenue' && count('legacy')) {
       value = showNet(total);
-      note = count('legacy') + ' đơn chưa tách thuế · ' + amount(count('legacy_amount'));
+      if (count('legacy') < count('won')) note = 'Đã đối chiếu ' + (count('won') - count('legacy')) + ' / ' + count('won') + ' đơn';
     }
     return (
       <button type="button" key={k} data-metric={k} disabled={!count(k) && !(k === 'revenue' && (count('goods') || count('won') > count('legacy')))} onClick={() => open(k)}>
@@ -555,7 +555,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
             </select>
           )}
           {(!reviewMode || !current || !data?.manager) && <button onClick={() => reload((x) => x + 1)}>Làm mới</button>}
-          {data?.manager && !reviewMode && <SalesSettings />}
+          {data?.manager && !reviewMode && <SalesSettings trigger="Hoa hồng & giá" />}
           {(!reviewMode || !current) && <button disabled={exporting || !rows.length} className={css.primary} onClick={download}>
             <Download className="h-4 w-4" />
             Xuất Excel
@@ -576,17 +576,35 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
       {!data && !error && <p>Đang tổng hợp…</p>}
       {data && !reviewMode && (
         <>
-          <div className={css.salesValue}>
-            <button disabled={!count('won')} onClick={() => open('won')}>
-              Giá trị đơn đã duyệt · Trước đổi trả <b>{amount(count('approved_value'))}</b>
-            </button>
-            {(!data.manager || !current || current.can_review || current.reviews.length > 0) &&
-              <Link href={'/work?performance=' + month + '&tab=reviews' + (current && data.manager ? '&staff=' + current.staff : '')}>
-                {data.manager ? 'Đánh giá nhân viên' : 'Đánh giá của tôi'} →
-              </Link>}
-          </div>
+          {count('legacy') > 0 && <div className={css.invoice}>
+            <span><b>{count('legacy')} đơn chưa tách thuế</b> · {amount(count('legacy_amount'))}</span>
+            <button onClick={() => open('legacy')}>{data.manager ? 'Đối chiếu hóa đơn' : 'Xem đơn'} →</button>
+          </div>}
           <div className={css.tiles}>{(['revenue', 'won', 'rated', 'completed'] as Key[]).map(tile)}</div>
-          <div className={css.strip}>{(['goods', 'tax', 'reduction', 'legacy'] as Key[]).map(tile)}</div>
+          <div className={css.financials}>
+            <section>
+              <div className={css.bar}>
+                <h3>Tiền hàng và thuế</h3>
+                {data.manager && <Link href="/dashboard?report=tax">Tra thuế GTGT →</Link>}
+              </div>
+              <button disabled={!count('won')} onClick={() => open('won')}>
+                <span>Giá trị đơn trước đổi trả</span><strong>{amount(count('approved_value'))}</strong>
+              </button>
+              {tile('goods')}
+              {count('won') && count('won') === count('legacy') && !count('goods') ?
+                <p>Thuế GTGT <strong>Chờ hóa đơn</strong></p> : tile('tax')}
+            </section>
+            <section>
+              <div className={css.bar}>
+                <h3>Hoa hồng</h3>
+                {(!data.manager || !current || current.can_review || current.reviews.length > 0) &&
+                  <Link href={'/work?performance=' + month + '&tab=reviews' + (current && data.manager ? '&staff=' + current.staff : '')}>
+                    {data.manager ? 'Đánh giá nhân viên' : 'Đánh giá của tôi'} →
+                  </Link>}
+              </div>
+              {tile('earned')}{tile('reduction')}{tile('paid')}
+            </section>
+          </div>
           {!!(count('refunded') || count('offset_value') || count('extra_paid')) && (
             <div className={css.strip}>
               {tile('refunded')}
@@ -594,14 +612,11 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
               {tile('extra_paid')}
             </div>
           )}
-          <div className={css.finance}>
-            {tile('earned')}
-            {tile('paid')}
-          </div>
+
           <div className={css.box}>
             <div className={css.bar}>
               <h3>Cần xử lý hiện tại</h3>
-              <Link href="/work?care=demo">Xem đơn thử →</Link>
+
               <Link
                 href={
                   '/work?care=aftercare' + (data.manager && current?.staff ? '&staff=' + current.staff : '')

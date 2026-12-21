@@ -71,7 +71,6 @@ export default function DashboardPage() {
   const todayKey = vietnamTodayKey();
   const currentYear = Number(todayKey.slice(0, 4));
   const currentMonth = Number(todayKey.slice(5, 7));
-  const [view, setView] = useState<'work' | 'reports'>('work');
   const [mode, setMode] = useState<AnalyticsMode>('days');
   const [monthValue, setMonthValue] = useState(`${currentYear}-${pad(currentMonth)}`);
   const [year, setYear] = useState(currentYear);
@@ -179,23 +178,20 @@ export default function DashboardPage() {
     <section className={styles.dashboard}>
       <header className={styles.pageHeader}>
         <div className={styles.pageTitle}><h1>Tổng quan</h1><p className={styles.pageDate}>{formatVietnamDate(todayKey)}</p></div>
-      <div className={styles.pageToolbar}><div className={styles.viewSwitch} role="group" aria-label="Nội dung tổng quan">
-        <button type="button" aria-pressed={view === 'work'} onClick={() => setView('work')}>Tổng quan</button>
-        {hasWorkAccess && <button type="button" aria-pressed={view === 'reports'} onClick={() => setView('reports')}>Báo cáo chi tiết</button>}
-      </div>{lastUpdated && <span className={styles.updatedTime}>Cập nhật {formatTime(lastUpdated)}</span>}</div>
+        {lastUpdated && <span className="ml-auto hidden text-sm text-muted-foreground sm:block">Cập nhật {formatTime(lastUpdated)}</span>}
         <div className={styles.pageActions}>
           <Button type="button" variant="ghost" aria-label="Làm mới" onClick={() => { setPriorityRefresh((value) => value + 1); void Promise.all([loadAnalytics(), loadOperations()]); }} disabled={loading}><RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} /><span className={styles.refreshLabel}>Làm mới</span></Button>
         </div>
       </header>
       {error && <div role="alert" className={styles.pageError}>{error}</div>}
-      {view === 'work' ? <>
+      <DashboardReports refresh={priorityRefresh} overview={<>
         {canSeeSales(auth.roles, permissions) && (
           <SalesOverview key={auth.user?.id + ':' + auth.roles.join() + ':' + permissions.join()} today={todayKey.slice(0,7)} refresh={priorityRefresh}/>
         )}
         <div className={styles.commandLayout}>
           <DashboardPriority refreshKey={priorityRefresh} requestSummary={requestSummary}/>
           {flags.products && <aside className={styles.websiteSnapshot}>
-            <header><span className={styles.eyebrow}>WEBSITE SONG THANH</span><button type="button" onClick={()=>setView('reports')}>Xem báo cáo<ArrowRight size={15}/></button></header>
+            <header><span className={styles.eyebrow}>WEBSITE SONG THANH</span><Link className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary" href="/dashboard?report=website">Xem báo cáo<ArrowRight size={15}/></Link></header>
             <div className="flex flex-wrap gap-x-5 gap-y-1 px-5 py-2 text-sm text-muted-foreground">
               {websiteMetrics.map(metric => <span key={metric.label}>{metric.label} <strong className="text-foreground">
                 {metric.loading ? '…' : metric.value === null ? '—' : formatNumber(metric.value)}
@@ -212,13 +208,13 @@ export default function DashboardPage() {
           </aside>}
         </div>
         {!hasWorkAccess && <div className={styles.noAccess}>Bạn chưa có quyền xem công việc. Liên hệ quản trị viên để được cấp quyền.</div>}
-      </> : <DashboardReports website={<div className={styles.reportingPage}>
+      </>} website={<div className={styles.reportingPage}>
         <section aria-label="Số liệu tổng quan" className={styles.reportMetrics}>{websiteMetrics.map(metric=><div key={metric.label}><span>{metric.label}</span>{metric.loading?<div className="h-7 w-16 animate-pulse rounded bg-slate-100"/>:<strong>{metric.value===null?'—':formatNumber(metric.value)}</strong>}<small>{metric.note}</small></div>)}</section>
         {flags.products&&<section className={styles.websiteReport} aria-labelledby="dashboard-analytics-title" data-dashboard-analytics="true">
           <div className={styles.analyticsHeader}><h2 id="dashboard-analytics-title">Hoạt động website</h2><AnalyticsPeriodControls mode={mode} monthValue={monthValue} year={year} currentYear={currentYear} todayKey={todayKey} onModeChange={setMode} onMonthChange={setMonthValue} onYearChange={setYear}/></div>
           <div className={styles.analyticsGrid}><TrafficPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError} mode={mode} todayKey={todayKey}/><TopProductsPanel analytics={analytics} loading={analyticsLoading} hasError={analyticsError}/></div>
         </section>}
-      </div>}/>}
+      </div>}/>
     </section>
   );
 }

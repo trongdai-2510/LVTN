@@ -233,6 +233,9 @@ export async function salesSettings(
           where v.product_group_id=p.id and v.deleted_at is null and nullif(trim(v.model_code),'') is not null
           order by v.id limit 1
         )) as model_code`),
+        trx.raw(`array(select distinct trim(v.model_code) from product_variant v
+          where v.product_group_id=p.id and v.deleted_at is null and nullif(trim(v.model_code),'') is not null
+          order by 1) as models`),
         trx.raw(
           `(select g.tax_id from sales_tax_group g join sales_tax t on t.id=g.tax_id where g.group_id=p.id and (now() at time zone 'Asia/Ho_Chi_Minh')::date between t.starts and t.ends) as fixed_id`,
         ),

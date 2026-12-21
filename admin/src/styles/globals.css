@@ -273,14 +273,6 @@ a {
   #admin-main-content[data-nia-enabled] { padding-inline-end: 112px; }
 }
 
-@media (max-width: 767px) {
-  #admin-main-content[data-nia-enabled] { padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
-  #admin-main-content[data-nia-enabled] [data-page-actions] { padding-inline-end: 80px; }
-  body:has(#admin-main-content :is(input, textarea, [contenteditable=true]):focus) [data-nia-launcher] {
-    visibility: hidden;
-  }
-}
-
 @media (max-width: 800px) {
   html:has(#nia-quick-panel:not([hidden])),
   body:has(#nia-quick-panel:not([hidden])) {
