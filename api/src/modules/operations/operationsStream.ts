@@ -9,7 +9,7 @@ import { authorizeEffectiveActor } from '../../common/permissions/effective-acce
 import type { AccessTokenPayload } from '../../common/auth/auth.types';
 import { AppError } from '../../common/errors/app-error';
 import { operationsActor } from './operationsSources';
-import { scopedNotifications } from './operationsInbox';
+import { retiredReminder, scopedNotifications } from './operationsInbox';
 
 @Injectable()
 export class OperationsStream {
@@ -26,7 +26,7 @@ export class OperationsStream {
       // Source completion also refreshes saved read cards. Events are scoped to
       // authorized notification sources, never to global business activity.
       const sourceSequence=trx.raw("max((select max(be.sequence) from business_event be where be.source_module=n.source_module and be.source_record_id=n.source_record_id and (be.type<>'interaction_recorded' or (be.source_module='contact' and ?::boolean) or (be.source_module='quote' and ?::boolean))))::text as latest_source_event",[actor.permissions.includes('contact_interaction.read'),actor.permissions.includes('quote_interaction.read')]);
-      const row=await scopedNotifications(trx,actor).select(trx.raw("count(*) filter(where r.read_at is null and r.archived_at is null)::int as unread_count, count(*)::text as visible_count, coalesce(max(n.sequence),0)::text as latest, max(r.read_at) as last_read, max(r.archived_at) as last_archived, max(c.version) as contact_version, max(q.version) as quote_version"),sourceSequence).first();
+      const row=await scopedNotifications(trx,actor).select(trx.raw("count(*) filter(where r.read_at is null and r.archived_at is null and not (?))::int as unread_count, count(*)::text as visible_count, coalesce(max(n.sequence),0)::text as latest, max(r.read_at) as last_read, max(r.archived_at) as last_archived, max(c.version) as contact_version, max(q.version) as quote_version",[retiredReminder(trx)]),sourceSequence).first();
       const reviews = await pendingReviews(trx, effective);
       const revision=createHash('sha256').update(JSON.stringify([row,reviews,actor.permissions,actor.logic_user_id])).digest('hex');
       return {unread_count:Number(row?.unread_count??0) + reviews.length,revision};

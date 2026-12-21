@@ -8,7 +8,7 @@ import type { CurrentUser } from '../../common/auth/auth.types';
 import type { OperationsActor, OperationsSource, NotificationSource } from './operationsPolicy';
 import { revisionBlockedSql,revisionRequiresVariantReadSql,revisionRequiresImportReadSql } from '../product-group/productRevisionSql';
 
-export interface SourceView extends OperationsSource {title:string;route:string;created_at:string;assignee_name:string|null;customer_id:string|null;product_group_id?:string}
+export interface SourceView extends OperationsSource {title:string;route:string;created_at:string;assignee_name:string|null;customer_id:string|null;product_group_id?:string;media_counts?:{total:number;applied:number;failed:number;unmatched:number;skipped:number}}
 type Database = Knex | Knex.Transaction;
 const iso=(value:unknown)=>value instanceof Date?value.toISOString():String(value??'');
 export function operationsActor(user:CurrentUser & {logic_user_id:number|null}):OperationsActor {
@@ -44,7 +44,7 @@ export async function loadSources(db:Database,module:NotificationSource,ids:read
     const query=db('media_intake_batch as b').leftJoin('admin_user as a','a.logic_user_id','b.created_by').whereIn('b.id',[...ids]).orderBy('b.id').select('b.id','b.batch_name','b.status','b.import_batch_id','b.deleted_at','b.created_at',db.raw('b.updated_at::text as version'),'a.id as creator_id');if(lock)query.forShare('b');const rows=await query;
     const attention=await db('business_event').whereIn('media_batch_id',[...ids]).where({type:'media_attention'}).distinctOn('media_batch_id').select('id','media_batch_id').orderBy('media_batch_id').orderBy('sequence','desc');
     const counters=await mediaCountersMany(db,rows.map(row=>row.id));
-    for(const row of rows){const counts=counters.get(row.id);result.set(row.id,{module,id:row.id,exists:true,title:row.batch_name||'Đợt media',status:row.status,deleted_at:row.deleted_at?iso(row.deleted_at):null,assigned_to:null,assignee_name:null,version:row.version,creator_id:row.creator_id??null,created_at:iso(row.created_at),route:`/media?batch_id=${row.id}`,customer_id:null,requires_import_read:!!row.import_batch_id,latest_attention_event_id:attention.find(event=>event.media_batch_id===row.id)?.id??null,blocker_reason:counts?.failed_files?`${counts.failed_files} tệp chưa áp dụng được. Mở đợt media để kiểm tra.`:counts?.unmatched_files?`${counts.unmatched_files} tệp chưa xác định được đích gán.`:null});}
+    for(const row of rows){const counts=counters.get(row.id);result.set(row.id,{module,id:row.id,exists:true,title:row.batch_name||'Đợt media',status:row.status,deleted_at:row.deleted_at?iso(row.deleted_at):null,assigned_to:null,assignee_name:null,version:row.version,creator_id:row.creator_id??null,created_at:iso(row.created_at),route:`/media?batch_id=${row.id}`,customer_id:null,media_counts:counts?{total:counts.total_files,applied:counts.processed_files,failed:counts.failed_files,unmatched:counts.unmatched_files,skipped:counts.skipped_files}:undefined,requires_import_read:!!row.import_batch_id,latest_attention_event_id:attention.find(event=>event.media_batch_id===row.id)?.id??null,blocker_reason:counts?.failed_files?`${counts.failed_files} tệp chưa áp dụng được. Mở đợt media để kiểm tra.`:counts?.unmatched_files?`${counts.unmatched_files} tệp chưa xác định được đích gán.`:null});}
     return result;
   }
   if(['page_content','project','service'].includes(module)){

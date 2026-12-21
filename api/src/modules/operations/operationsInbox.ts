@@ -9,6 +9,55 @@ import { workState, type OperationsActor, type NotificationSource } from './oper
 import { notificationSources, eventTypes } from './operationsRules';
 import {accountSecurityEventTypes,accountSecurityFields} from './accountSecurityPolicy';
 import {restrictRevisionRead} from '../product-group/productRevisionSql';
+import { mediaBlockedSql } from '../mediaIntake/mediaOperations';
+
+// A reminder can expire without the recipient reading or archiving it.
+// Derive that state from the same records used to dispatch it, preserving the audit trail.
+export function retiredReminder(trx: Knex.Transaction) {
+  return trx.raw(`case
+    when n.mandatory then false
+    when n.source_module='media' and n.type='media_attention' then
+      m.deleted_at is not null or m.status in ('applied','archived') or not (?)
+      or n.event_id is distinct from (select id from business_event
+        where media_batch_id=m.id and type='media_attention' order by sequence desc limit 1)
+    when n.source_module in ('contact','quote') and (
+      n.type in ('followup_due','followup_callback') or
+      (n.type='followup_review' and trigger_event.payload->>'action' in ('submit','quote'))
+    ) then c.deleted_at is not null or q.deleted_at is not null or not exists (
+      select 1 from request_followup f where (f.contact_id=c.id or f.quote_id=q.id)
+      and not exists (
+        select 1 from business_event newer
+        where newer.source_module=n.source_module and newer.source_record_id=n.source_record_id
+          and newer.type=n.type and newer.sequence>trigger_event.sequence
+          and (n.type<>'followup_review' or newer.payload->>'action'=trigger_event.payload->>'action')
+      )
+      and case n.type
+        when 'followup_callback' then f.stage='callback'
+        when 'followup_review' then case when trigger_event.payload->>'action'='quote'
+          then f.price_review else f.stage='review' end
+        else f.appointment=(trigger_event.payload->>'appointment')::timestamptz and (
+          select case when trigger_event.payload->>'schedule_entry' is null then e.action='schedule'
+            else e.id::text=trigger_event.payload->>'schedule_entry' end
+          from request_followup_entry e where e.followup_id=f.id
+            and e.action in ('schedule','reschedule','start_aftercare') order by e.id desc limit 1
+        )
+      end
+    )
+    else false end`, [mediaBlockedSql(trx, 'm')]);
+}
+
+// Same file-level rule as isDuplicateMedia in the batch view. Count files, not product links.
+async function duplicateCounts(trx: Knex.Transaction, ids: string[]) {
+  if (!ids.length) return new Map<string, number>();
+  const rows = await trx('media_intake_item').whereIn('batch_id',ids).where('status','applied')
+    .whereRaw(`jsonb_array_length(applied_result)>0 and not exists (
+      select 1 from jsonb_array_elements(applied_result) a
+      where nullif(a->>'revision_id','') is not null
+        or ((a->>'duplicate') is distinct from 'true' and (a->>'added') is distinct from 'false')
+    )`)
+    .groupBy('batch_id').select('batch_id',trx.raw('count(*)::int as duplicates'));
+  return new Map<string,number>(rows.map(row=>[row.batch_id,row.duplicates]));
+}
 
 const invalid = () => new AppError({code:'VALIDATION_ERROR',message:'Bộ lọc hoặc thao tác thông báo chưa hợp lệ.',statusCode:400});
 const missing = () => new AppError({code:'NOT_FOUND',message:'Thông báo không tồn tại hoặc không còn trong phạm vi của bạn.',statusCode:404});
@@ -27,6 +76,7 @@ function filters(input:InboxFilter) {
 export function scopedNotifications(trx:Knex.Transaction, actor:OperationsActor) {
   const permission = (code:string) => actor.permissions.includes(code);
   const q=trx('operations_notification as n').join('operations_notification_recipient as r','r.notification_id','n.id')
+    .leftJoin('business_event as trigger_event','trigger_event.id','n.event_id')
     .leftJoin('contact_request as c',function(){this.on('c.id','=','n.source_record_id').andOnVal('n.source_module','=','contact');})
     .leftJoin('quote_request as q',function(){this.on('q.id','=','n.source_record_id').andOnVal('n.source_module','=','quote');})
     .leftJoin('import_batch as i',function(){this.on('i.id','=','n.source_record_id').andOnVal('n.source_module','=','import');})
@@ -88,25 +138,42 @@ export class OperationsInbox {
       const effective = await authorizeEffectiveActor(trx,actorId,[]);
       const actor = operationsActor(effective);
       const base=()=>scopedNotifications(trx,actor);
-      const badge=await base().whereNull('r.read_at').whereNull('r.archived_at').countDistinct('n.id as total').first();
+      const retired = retiredReminder(trx);
+      const badge=await base().whereNull('r.read_at').whereNull('r.archived_at').whereRaw('not (?)',[retired]).countDistinct('n.id as total').first();
       const query=base();
-      if(filter.archived==='true')query.whereNotNull('r.archived_at');else query.whereNull('r.archived_at');
+      if(filter.archived==='true') query.where(sub=>sub.whereNotNull('r.archived_at').orWhereRaw(retired));
+      else query.whereNull('r.archived_at').whereRaw('not (?)',[retired]);
       if(filter.state==='unread')query.whereNull('r.read_at');if(filter.state==='read')query.whereNotNull('r.read_at');
       if(filter.source)query.where('n.source_module',filter.source);if(filter.priority)query.where('n.priority',filter.priority);
       if(filter.from)query.where('n.created_at','>=',filter.from);if(filter.to)query.where('n.created_at','<=',filter.to);
-      if(filter.before){const cursor=await base().where('n.id',filter.before).first('n.sequence');if(!cursor)throw invalid();query.where('n.sequence','<',cursor.sequence);}
-      const rows=await query.select('n.id','n.source_module','n.source_record_id','n.type','n.priority','n.mandatory','n.created_at','r.read_at','r.archived_at').orderBy('n.sequence','desc').limit(21);
+      const visible=query.select('n.id','n.sequence','n.source_module','n.source_record_id','n.type','n.priority','n.mandatory','n.created_at','r.read_at','r.archived_at',
+        filter.archived==='true' ? trx.raw('(?) as retired',[retired]) : trx.raw('false as retired'),
+        trx.raw("case when n.source_module in ('contact','quote') then trigger_event.payload->>'action' end as action")
+      );
+      // Collapse historical reminders only after applying recipient visibility.
+      // Manually archived messages keep their own read/restore controls.
+      if(filter.archived==='true'){
+        visible.select(trx.raw('case when (?) then n.event_id else n.id end as archive_key',[retired]))
+          .distinctOn('archive_key').orderBy('archive_key').orderBy('n.sequence','desc');
+      }
+      const list=trx.from(visible.as('visible')).select('id','source_module','source_record_id','type','priority',
+        'mandatory','created_at','read_at','archived_at','retired','action');
+      if(filter.before){const cursor=await base().where('n.id',filter.before).first('n.sequence');if(!cursor)throw invalid();list.where('sequence','<',cursor.sequence);}
+      const rows=await list.orderBy('sequence','desc').limit(21);
       const page=rows.slice(0,20), sources=new Map<string,Awaited<ReturnType<typeof loadSources>>>();
       const accountIds=page.filter(row=>row.source_module==='account').map(row=>row.id);
       const securityRows=accountIds.length?await trx('operations_notification as n').join('business_event as e','e.id','n.event_id').whereIn('n.id',accountIds).where({'n.source_module':'account','e.source_module':'account'}).whereRaw('e.source_record_id=n.source_record_id').select('n.id',trx.raw("e.payload->'changed_fields' as changed_fields")):[];
       const securityChanges=new Map(securityRows.map(row=>[row.id,Array.isArray(row.changed_fields)?accountSecurityFields.filter(field=>row.changed_fields.includes(field)):[]]));
       for(const module of notificationSources){const ids=page.filter(row=>row.source_module===module).map(row=>row.source_record_id);if(ids.length)sources.set(module,await loadSources(trx,module,ids));}
       const reviews = await pendingReviews(trx, effective);
+      const duplicates = await duplicateCounts(trx,page.filter(row=>row.source_module==='media').map(row=>row.source_record_id));
       const includeReviews = filter.state !== 'read' && filter.archived !== 'true' &&
         !filter.source && !filter.priority && !filter.from && !filter.to;
       return {pending_reviews: includeReviews ? reviews : [],items:page.flatMap(row=>{
         const source=sources.get(row.source_module)?.get(row.source_record_id);if(!source)return[];
-        return[{...row,title:source.title,route:source.route,source_status:source.status,work_state:workState(source),source_archived:!!source.deleted_at,...(row.source_module==='account'?{security_changes:securityChanges.get(row.id)??[]}: {})}];
+        return[{...row,title:source.title,route:source.route,source_status:source.status,work_state:workState(source),source_archived:!!source.deleted_at,
+          ...(source.media_counts ? {media_counts:{...source.media_counts,duplicates:duplicates.get(source.id)??0}} : {}),
+          ...(row.source_module==='account'?{security_changes:securityChanges.get(row.id)??[]}: {})}];
       }),unread_count:Number(badge?.total??0) + reviews.length,next_cursor:rows.length>20?page.at(-1)!.id:null};
     });
   }
@@ -124,7 +191,7 @@ export class OperationsInbox {
     filters({source});
     return this.connection.db.transaction(async trx=>{
       const actor=operationsActor(await authorizeEffectiveActor(trx,actorId,[]));
-      const query=scopedNotifications(trx,actor).whereNull('r.archived_at').whereNull('r.read_at');if(source)query.where('n.source_module',source);
+      const query=scopedNotifications(trx,actor).whereNull('r.archived_at').whereNull('r.read_at').whereRaw('not (?)',[retiredReminder(trx)]);if(source)query.where('n.source_module',source);
       const count=await trx('operations_notification_recipient').where({admin_user_id:actor.id}).whereIn('notification_id',query.select('n.id')).update({read_at:trx.fn.now()});
       return{updated:count};
     });

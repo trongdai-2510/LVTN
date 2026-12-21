@@ -1,9 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthState } from '@/features/auth/useAuthState';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { Filter, RefreshCw, ArrowRight } from '@/components/icons';
+import { NotificationTabs, type InboxView } from './NotificationTabs';
+import css from './notifications.module.css';
 import { ReviewNotices } from './ReviewNotices';
 import { NotificationCard } from './NotificationCard';
 import {
@@ -22,41 +25,43 @@ export function NotificationInbox() {
 }
 function NotificationInboxContent() {
   const auth = useAuthState();
-  const router = useRouter(),
-    params = useSearchParams(),
-    requestedSource = params.get('source') ?? '';
+  const router = useRouter();
+  const search = useSearchParams().toString();
   const key = auth.user?.id + ':' + auth.permissions.join('|');
   const [moreFilters, setMoreFilters] = useState(false);
-  const [filter, setFilter] = useState({ ...defaultFilter, source: requestedSource });
-  useEffect(() => {
-    setFilter((previous) =>
-      previous.source === requestedSource ? previous : { ...previous, source: requestedSource },
-    );
-  }, [requestedSource]);
+  const filter = useMemo(() => {
+    const params = new URLSearchParams(search);
+    const result = { ...defaultFilter };
+    for (const key of Object.keys(result) as (keyof typeof result)[]) {
+      result[key] = params.get(key) || defaultFilter[key];
+    }
+    return result;
+  }, [search]);
+  const view: InboxView =
+    filter.archived === 'true' ? 'archived' : filter.state === 'unread' ? 'unread' : 'all';
+  function update(changes: Partial<typeof filter>) {
+    setNotice('');
+    const next = new URLSearchParams();
+    for (const [name, value] of Object.entries({ ...filter, ...changes })) {
+      if (value && value !== defaultFilter[name as keyof typeof filter]) next.set(name, value);
+    }
+    router.replace('/notifications' + (next.size ? '?' + next : ''), { scroll: false });
+  }
   const [data, setData] = useState<InboxPage>({ items: [], unread_count: 0, next_cursor: null });
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [preferences, setPreferences] = useState<
     Array<{ source_module: string; event_type: string; enabled: boolean }>
   >([]);
-  const generation = useRef(0),
-    formId = useId();
+  const generation = useRef(0);
   const available = (Object.keys(notificationSourceLabels) as NotificationSource[]).filter((source) =>
     canReadNotificationSource(auth.permissions, source),
   );
-  function selectSource(source: string) {
-    setFilter((previous) => ({ ...previous, source }));
-    const next = new URLSearchParams(params.toString());
-    if (source) next.set('source', source);
-    else next.delete('source');
-    router.replace(`/notifications${next.size ? '?' + next : ''}`, { scroll: false });
-  }
-  const filtered = Object.entries(defaultFilter).some(
-    ([field, value]) => filter[field as keyof typeof filter] !== value,
-  );
-  const hasExtraFilters = Boolean(filter.from || filter.to || filter.archived === 'true');
+  const hasExtraFilters = !!(filter.priority || filter.from || filter.to || filter.state === 'read');
+  const filtered = !!filter.source || hasExtraFilters;
   const sourceLabel = notificationSourceLabels[filter.source as NotificationSource];
   const canMarkAll =
     filter.archived === 'false' &&
@@ -65,13 +70,9 @@ function NotificationInboxContent() {
     !filter.from &&
     !filter.to &&
     (!filter.source || available.includes(filter.source as NotificationSource)) &&
-    data.items.some((item) => !item.read_at);
-  function clearFilters() {
-    setNotice('');
-    setFilter(defaultFilter);
-    setMoreFilters(false);
-    if (requestedSource) selectSource('');
-  }
+    (filter.source
+      ? data.items.some((item) => !item.read_at)
+      : data.unread_count > (data.pending_reviews?.length ?? 0));
   const load = useCallback(
     async (before?: string) => {
       if (!auth.hydrated || !auth.user) return;
@@ -79,6 +80,11 @@ function NotificationInboxContent() {
       setLoading(true);
       setError('');
       try {
+        if (filter.from && filter.to && filter.from > filter.to) {
+          setData({ items: [], unread_count: 0, next_cursor: null });
+          setError('Thời điểm kết thúc phải sau thời điểm bắt đầu.');
+          return;
+        }
         const query = new URLSearchParams();
         for (const [key, value] of Object.entries(filter))
           if (value) query.set(key, key === 'from' || key === 'to' ? new Date(value).toISOString() : value);
@@ -120,13 +126,19 @@ function NotificationInboxContent() {
   useEffect(() => {
     let active = true;
     setPreferences([]);
+    setPrefsLoaded(false);
     if (auth.hydrated && auth.user)
       void apiClient
         .get<{ items: typeof preferences }>(`${operationsRoot}/preferences`)
         .then((result) => {
-          if (active) setPreferences(result.items);
+          if (active) {
+            setPreferences(result.items);
+            setPrefsLoaded(true);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active) setError('Không tải được tùy chọn nhận thông báo.');
+        });
     return () => {
       active = false;
     };
@@ -137,9 +149,8 @@ function NotificationInboxContent() {
     setNotice('');
     try {
       await apiClient.put(`${operationsRoot}/notifications/${id}`, body);
-      await load();
       window.dispatchEvent(new Event('operations-inbox-refresh'));
-      setNotice('Đã cập nhật trạng thái thông báo.');
+      window.dispatchEvent(new Event('operations-inbox-changed'));
     } catch (error) {
       setError(error instanceof ApiClientError ? error.serverMessage : 'Chưa thể lưu. Vui lòng thử lại.');
     } finally {
@@ -155,9 +166,8 @@ function NotificationInboxContent() {
         `${operationsRoot}/notifications/read-all`,
         filter.source ? { source: filter.source } : {},
       );
-      await load();
       window.dispatchEvent(new Event('operations-inbox-refresh'));
-      setNotice('Đã cập nhật trạng thái đọc.');
+      window.dispatchEvent(new Event('operations-inbox-changed'));
     } catch (error) {
       setError(error instanceof ApiClientError ? error.serverMessage : 'Chưa thể lưu.');
     } finally {
@@ -181,200 +191,174 @@ function NotificationInboxContent() {
       setBusy('');
     }
   }
-  const selectClass = 'mt-1 block min-h-10 w-full rounded-lg border border-border bg-panel px-3 text-sm';
   return (
-    <section
-      aria-label="Hộp thông báo"
-      className="mx-auto w-full max-w-5xl space-y-4 pb-24"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Thông báo</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {data.unread_count} thông báo chưa đọc trong hộp thư
-          </p>
-        </div>
-        <Link href="/work" className="text-sm font-medium text-primary underline">
-          Mở công việc
+    <section aria-label="Hộp thông báo" className={css.inbox}>
+      <header className={css.heading}>
+        <h1>Thông báo</h1>
+        <Link href="/work?view=mine">
+          Việc của tôi <ArrowRight size={16} />
         </Link>
-      </div>
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="text-sm">
-            <label htmlFor={formId + '-filter0'}>Trạng thái</label>
-            <select
-              id={formId + '-filter0'}
-              className={selectClass}
-              value={filter.state}
-              onChange={(e) => setFilter({ ...filter, state: e.target.value })}
-            >
-              <option value="all">Tất cả</option>
-              <option value="unread">Chưa đọc</option>
-              <option value="read">Đã đọc</option>
-            </select>
-          </div>
-          <div className="text-sm">
-            <label htmlFor={formId + '-filter1'}>Phân hệ</label>
-            <select
-              id={formId + '-filter1'}
-              className={selectClass}
-              value={filter.source}
-              onChange={(e) => selectSource(e.target.value)}
-            >
-              <option value="">Tất cả</option>
-              {filter.source && !available.includes(filter.source as NotificationSource) ? (
-                <option value={filter.source} disabled>
-                  Phân hệ không còn quyền xem
-                </option>
-              ) : null}
-              {available.map((source) => (
-                <option key={source} value={source}>
-                  {notificationSourceLabels[source]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="text-sm">
-            <label htmlFor={formId + '-filter2'}>Mức ưu tiên</label>
-            <select
-              id={formId + '-filter2'}
-              className={selectClass}
-              value={filter.priority}
-              onChange={(e) => setFilter({ ...filter, priority: e.target.value })}
-            >
-              <option value="">Tất cả</option>
-              <option value="info">Thông tin</option>
-              <option value="action_required">Cần xử lý</option>
-              <option value="critical">Quan trọng</option>
-            </select>
-          </div>
-        </div>
-        <div id={formId + '-extra'} className={moreFilters ? 'grid gap-3 sm:grid-cols-3' : 'hidden'}>
-          <div className="text-sm">
-            <label htmlFor={formId + '-filter3'}>Hộp thư</label>
-            <select
-              id={formId + '-filter3'}
-              className={selectClass}
-              value={filter.archived}
-              onChange={(e) => setFilter({ ...filter, archived: e.target.value })}
-            >
-              <option value="false">Hộp thư đến</option>
-              <option value="true">Đã lưu trữ</option>
-            </select>
-          </div>
-          <label className="text-sm">
-            Từ ngày
-            <input
-              className={selectClass}
-              type="datetime-local"
-              value={filter.from}
-              onChange={(e) => setFilter({ ...filter, from: e.target.value })}
-            />
-          </label>
-          <label className="text-sm">
-            Đến ngày
-            <input
-              className={selectClass}
-              type="datetime-local"
-              value={filter.to}
-              onChange={(e) => setFilter({ ...filter, to: e.target.value })}
-            />
-          </label>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-5 border-t border-border pt-2 text-sm font-medium text-primary">
-          <button
-            type="button"
-            className="min-h-10 hover:underline"
-            disabled={loading}
-            onClick={() => void load()}
+        <button
+          type="button"
+          className={css.refresh}
+          title="Làm mới"
+          aria-label="Làm mới danh sách"
+          disabled={loading}
+          onClick={() => void load()}
+        >
+          <RefreshCw size={17} />
+        </button>
+      </header>
+      <div className={css.list}>
+        <NotificationTabs
+          view={view}
+          unread={data.unread_count}
+          select={(v) => {
+            setMoreFilters(false);
+            update({
+              ...defaultFilter,
+              archived: String(v === 'archived'),
+              state: v === 'unread' ? 'unread' : 'all',
+            });
+          }}
+        />
+        <div className={css.filters}>
+          <select
+            aria-label="Nguồn thông báo"
+            value={filter.source}
+            onChange={(e) => update({ source: e.target.value })}
           >
-            Làm mới
-          </button>
-          <button
-            type="button"
-            aria-controls={formId + '-extra'}
-            aria-expanded={moreFilters}
-            className="min-h-10 hover:underline"
-            onClick={() => setMoreFilters(!moreFilters)}
-          >
-            {moreFilters ? 'Thu gọn' : 'Thời gian và lưu trữ'}{hasExtraFilters && ' · Đang lọc'}
+            <option value="">Tất cả nguồn</option>
+            {filter.source && !available.includes(filter.source as NotificationSource) && (
+              <option disabled value={filter.source}>
+                Nguồn không khả dụng
+              </option>
+            )}
+            {available.map((source) => (
+              <option key={source} value={source}>
+                {notificationSourceLabels[source]}
+              </option>
+            ))}
+          </select>
+          <button type="button" aria-expanded={moreFilters} onClick={() => setMoreFilters(!moreFilters)}>
+            <Filter size={15} />
+            Bộ lọc{hasExtraFilters && ' •'}
           </button>
           {filtered && (
-            <button type="button" className="min-h-10 hover:underline" onClick={clearFilters}>
+            <button
+              type="button"
+              className={css.link}
+              onClick={() => {
+                update({
+                  ...defaultFilter,
+                  archived: filter.archived,
+                  state: view === 'unread' ? 'unread' : 'all',
+                });
+                setMoreFilters(false);
+              }}
+            >
               Xóa bộ lọc
             </button>
           )}
           {canMarkAll && (
             <button
               type="button"
-              className="ml-auto min-h-10 hover:underline disabled:opacity-50"
+              className={css.link}
               disabled={!!busy || loading}
               onClick={() => void markAll()}
             >
-              {sourceLabel ? `Đánh dấu tất cả trong “${sourceLabel}” là đã đọc` : data.pending_reviews?.length ? 'Đánh dấu các thông báo khác là đã đọc' : 'Đánh dấu tất cả là đã đọc'}
+              {sourceLabel
+                ? 'Đánh dấu đã đọc · ' + sourceLabel
+                : data.pending_reviews?.length
+                  ? 'Đánh dấu đã đọc, trừ đánh giá'
+                  : 'Đánh dấu tất cả đã đọc'}
             </button>
           )}
         </div>
-      </div>
-      {error ? (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          {error}{' '}
-          <button type="button" className="underline" onClick={() => void load()}>
-            Thử lại
-          </button>
-        </div>
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-sm text-primary">
-          {notice}
-        </p>
-      ) : null}
-      <section
-        aria-label="Danh sách thông báo"
-        className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-panel"
-      >
-        <ReviewNotices items={data.pending_reviews}/>
-        {data.items.map((item) => (
-          <NotificationCard
-            key={item.id}
-            item={item}
-            busy={!!busy}
-            onChange={(id, body) => void change(id, body)}
-          />
-        ))}
-        {!data.items.length && !data.pending_reviews?.length ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">
-            {loading
-              ? 'Đang tải thông báo…'
-              : error
-                ? 'Chưa tải được thông báo.'
+        {moreFilters && (
+          <div className={css.extra}>
+            {view === 'all' && (
+              <label>
+                Trạng thái
+                <select value={filter.state} onChange={(e) => update({ state: e.target.value })}>
+                  <option value="all">Tất cả</option>
+                  <option value="read">Đã đọc</option>
+                </select>
+              </label>
+            )}
+            <label>
+              Ưu tiên
+              <select value={filter.priority} onChange={(e) => update({ priority: e.target.value })}>
+                <option value="">Tất cả</option>
+                <option value="info">Thông tin</option>
+                <option value="action_required">Cần xử lý</option>
+                <option value="critical">Quan trọng</option>
+              </select>
+            </label>
+            <label>
+              Từ ngày
+              <input
+                type="datetime-local"
+                value={filter.from}
+                onChange={(e) => update({ from: e.target.value })}
+              />
+            </label>
+            <label>
+              Đến ngày
+              <input
+                type="datetime-local"
+                value={filter.to}
+                onChange={(e) => update({ to: e.target.value })}
+              />
+            </label>
+          </div>
+        )}
+        {error && (
+          <div className={css.error} role="alert">
+            {error}{' '}
+            <button type="button" onClick={() => void load()}>
+              Thử lại
+            </button>
+          </div>
+        )}
+        <section aria-label="Danh sách thông báo" className={css.feedList} aria-busy={loading}>
+          <ReviewNotices items={data.pending_reviews} />
+          {data.items.map((item) => (
+            <NotificationCard key={item.id} item={item} busy={!!busy} onChange={change} />
+          ))}
+          {!error && !data.items.length && !data.pending_reviews?.length && (
+            <p className={css.empty} role="status">
+              {loading
+                ? 'Đang tải…'
                 : filtered
                   ? 'Không có thông báo khớp với bộ lọc.'
-                  : 'Chưa có thông báo.'}
-          </p>
-        ) : null}
-      </section>
-      {data.next_cursor ? (
-        <button
-          type="button"
-          disabled={loading}
-          className="min-h-10 rounded-lg border border-border px-4 text-sm"
-          onClick={() => void load(data.next_cursor!)}
-        >
-          Tải thông báo cũ hơn
-        </button>
-      ) : null}
-      <details className="rounded-xl border border-border bg-panel p-4">
-        <summary className="cursor-pointer text-sm font-semibold">Tùy chọn nhận thông báo</summary>
-        <p className="my-3 text-xs text-muted-foreground">
-          Thông báo bảo mật luôn bật và chỉ gửi cho chủ tài khoản.
-        </p>
-        <div className="flex flex-wrap gap-4">
+                  : view === 'unread'
+                    ? 'Bạn đã đọc hết thông báo.'
+                    : view === 'archived'
+                      ? 'Chưa có thông báo lưu trữ.'
+                      : 'Bạn chưa có thông báo mới.'}
+            </p>
+          )}
+        </section>
+        {data.next_cursor && (
+          <button
+            type="button"
+            className={css.more}
+            disabled={loading}
+            onClick={() => void load(data.next_cursor!)}
+          >
+            Xem thêm thông báo
+          </button>
+        )}
+      </div>
+      <details className={css.preferences}>
+        <summary>Tùy chọn nhận thông báo</summary>
+        <div>
           {available.map((source) => (
-            <label key={source} className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <label key={source}>
               <input
                 type="checkbox"
-                disabled={!!busy || source === 'account'}
+                disabled={!prefsLoaded || !!busy || source === 'account'}
                 checked={
                   source === 'account' ||
                   preferences.find((row) => row.source_module === source && row.event_type === '*')
@@ -383,12 +367,15 @@ function NotificationInboxContent() {
                 onChange={(e) => void preference(source, e.target.checked)}
               />
               {notificationSourceLabels[source]}
-              {source === 'account' ? (
-                <span className="text-xs text-muted-foreground">· Bắt buộc</span>
-              ) : null}
+              {source === 'account' ? ' (bắt buộc)' : ''}
             </label>
           ))}
         </div>
+        {notice && (
+          <p role="status" className="px-4 pb-3 text-sm text-primary">
+            {notice}
+          </p>
+        )}
       </details>
     </section>
   );

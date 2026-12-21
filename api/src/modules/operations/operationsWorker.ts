@@ -10,6 +10,10 @@ import { loadSources, operationsActor } from './operationsSources';
 export interface OutboxLease { event_id: string; lease_token: string; attempts: number }
 class LeaseLost extends Error {}
 
+// An assignee can also be a dispatcher. Deliver each event once per person,
+// using the highest priority among the rules they actually qualify for.
+const priorityRank: Record<string, number> = { critical: 2, action_required: 1, info: 0 };
+
 /** No AI dependency. PostgreSQL owns delivery, retries, leases and recipient state. */
 @Injectable()
 export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
@@ -111,14 +115,19 @@ export class OperationsWorker implements OnModuleInit, OnModuleDestroy {
           slaValid=!!sla;
         }
         const useEmail = source && slaValid && ['contact','quote'].includes(source.module) && (await readMail(trx,true)).enabled;
+        const delivered = new Set<string>();
+        currentRules.sort((a,b) => priorityRank[b.priority] - priorityRank[a.priority] ||
+          Number(b.strategy === 'assignee') - Number(a.strategy === 'assignee'));
         if (source && slaValid) for (const rule of currentRules) {
           if (usesManagers(rule)) rule.recipient_ids = managerIds;
           const recipients: string[] = [];
           for (const actor of actors.values()) {
+            if (delivered.has(actor.id)) continue;
             if (event.type==='interaction_recorded' && !actor.permissions.includes(`${source.module}_interaction.read`)) continue;
             if (!canDeliverNotification(operationsActor(actor),source,event,rule)) continue;
             if (!isMandatoryAccountRule(rule)&&preferences.find(preference=>preference.admin_user_id===actor.id)?.enabled === false) continue;
             recipients.push(actor.id);
+            delivered.add(actor.id);
           }
           if (!recipients.length) continue;
           const priority=['sla_reminder','sla_escalated'].includes(event.type)&&['info','action_required','critical'].includes(event.payload.priority)?event.payload.priority:rule.priority;

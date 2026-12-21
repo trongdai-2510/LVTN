@@ -3,7 +3,7 @@ import { readMail, deliver } from './mailSettings';
 import { staffLetter } from './mailTemplates';
 import { KnexService } from '../../db/knex.service';
 import { lockEffectiveActors } from '../../common/permissions/effective-access';
-import { scopedNotifications } from './operationsInbox';
+import { retiredReminder, scopedNotifications } from './operationsInbox';
 import { operationsActor } from './operationsSources';
 
 const subjects: Record<string, string> = {
@@ -90,7 +90,7 @@ export class OperationsMail implements OnModuleInit, OnModuleDestroy {
           const permitted =
             user?.status === 'active' &&
             (await scopedNotifications(trx, operationsActor(user))
-              .join('business_event as event', 'event.id', 'n.event_id')
+              .whereRaw('not (?)', [retiredReminder(trx)])
               .where('n.id', job.notification_id)
               .whereNull('r.archived_at')
               .whereNull('c.deleted_at')
@@ -100,7 +100,7 @@ export class OperationsMail implements OnModuleInit, OnModuleDestroy {
                 'n.type',
                 'n.source_module',
                 'n.source_record_id',
-                trx.raw("event.payload->>'action' as action"),
+                trx.raw("trigger_event.payload->>'action' as action"),
               ));
           if (!permitted || !user) {
             await trx('operations_notification_recipient').where(key).update({ email_due: null });
