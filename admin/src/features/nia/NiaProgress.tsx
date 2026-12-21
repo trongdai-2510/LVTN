@@ -8,6 +8,8 @@ export function niaActivityLabel(flow:NiaWorkflow) {
   const active = flow.activity?.tool_name;
   if (active) return activities[active] ?? toolLabels[active] ?? 'Đang kiểm tra dữ liệu';
   const last = flow.evidence.at(-1);
+  if (last?.tool_name === 'content_get_draft' && flow.context?.work_source === 'page_content')
+    return 'Đã đọc trang. Đang đối chiếu nội dung với yêu cầu của bạn…';
   const label = last && toolLabels[last.tool_name];
   return label ? `Đang tổng hợp kết quả · ${label}` : 'Đang đọc yêu cầu…';
 }

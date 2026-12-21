@@ -105,7 +105,7 @@ assert.equal(taskIsCurrent(pdfTask, { items: [{ ...pdf, local_analysis: { model:
 assert.equal(taskIsCurrent(pdfTask, { items: [] }), false);
 console.log('PASS: PDF tasks target products directly and reject changed or missing file evidence');
 
-const { proposalTurn, questionLabel } = require(path.join(root, 'admin/src/features/nia/niaPresentation'));
+const { proposalTurn, questionLabel, workForTurn } = require(path.join(root, 'admin/src/features/nia/niaPresentation'));
 const pageResult = { page_content_id: 'page-1', updated_at: '2026-12-20T14:00:00Z' };
 const saveTurn = { id: 'save', evidence: [{ tool_name: 'content_save', data: pageResult }] };
 const lookupTurn = { id: 'lookup', evidence: [{ tool_name: 'product_search', data: {} }] };
@@ -116,3 +116,37 @@ assert.equal(proposalTurn({ id: 'p', result: pageResult }, [...turns, { ...saveT
 assert.equal(proposalTurn({ id: 'p', workflow_id: 'repeat', result: pageResult }, turns), 'repeat');
 assert.equal(questionLabel('Tìm thông tin: Đèn MPE'), 'Đèn MPE');
 console.log('PASS: a lookup never inherits a previous page receipt, even for ambiguous legacy saves');
+
+const { askNiaForWork, workQuestionLabel, mediaAssignmentRequest } = require(path.join(root, 'admin/src/features/operations/workGuidance'));
+const previousWindow = global.window;
+const permissions = ['page_content.read', 'import.read', 'file.read', 'product_group.read', 'product_variant.read', 'service.read', 'project.read', 'contact.read', 'quote.read'];
+try {
+  const events = new EventTarget();
+  global.window = events;
+  let request;
+  events.addEventListener('nia-work-request', event => { request = event.detail; });
+  for (const source_module of ['page_content', 'media', 'product_revision', 'import', 'contact', 'quote', 'project', 'service']) {
+    const item = { source_module, source_record_id: 'record-' + source_module, title: 'Thông tin thử nghiệm', route: '/work' };
+    askNiaForWork(item);
+    const { context, work, question } = request;
+    const flow = { context, work_context: work, evidence: [], status: 'completed' };
+    assert.equal(context.work_id, item.source_record_id);
+    assert.equal(workForTurn(flow, permissions), work);
+    assert.equal(workForTurn({ ...flow, work_context: null, status: 'running' }, permissions, work), work);
+    assert.equal(workForTurn({ ...flow, context: { resource: 'dashboard' } }, permissions), null);
+    assert.equal(workForTurn({ ...flow, context: { ...context, work_id: 'another' } }, permissions), null);
+    assert.equal(workForTurn(flow, []), null);
+    assert.equal(workForTurn({ ...flow, evidence: [{ required_permissions: ['revoked'] }] }, permissions), null);
+    assert.ok(!question.includes(item.title));
+    assert.ok(workQuestionLabel(question, work).includes(item.title));
+    assert.equal(workQuestionLabel('Giữ nguyên câu tự nhập', work), 'Giữ nguyên câu tự nhập');
+    if (source_module === 'media') assert.ok(workQuestionLabel(mediaAssignmentRequest, work).includes(item.title));
+    if (source_module === 'page_content') {
+      assert.ok(workQuestionLabel('Rà soát nội dung này, kiểm tra phần còn thiếu và chuẩn bị thay đổi có nguồn rõ ràng.', work).includes(item.title));
+    }
+  }
+} finally {
+  if (previousWindow === undefined) delete global.window;
+  else global.window = previousWindow;
+}
+console.log('PASS: NIA names the selected task across eight sources without relabeling free text or exposing unrelated records');

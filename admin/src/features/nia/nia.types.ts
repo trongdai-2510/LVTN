@@ -2,7 +2,7 @@ import type {WorkSource} from '@/features/operations/operations.types';
 export type NiaEvidence = { evidence_id: string; tool_name: string; read_at: string; kind: string; data: unknown; required_permissions: string[] };
 export type NiaContext={resource?:string;id?:string;work_source?:string;work_id?:string;read_only?:boolean};
 export type NiaMediaReply={workflow_id:string;item_id:string;answer:string;product_group_id?:string;product_variant_id?:string|null};
-export type NiaWorkContext={title:string;source_module:WorkSource;route:string;blocker_reason?:string|null;completion?:string;progress?:{total_files:number;processed_files:number;skipped_files:number}|null};
+export type NiaWorkContext={source_record_id?:string;source_status?:string;title:string;source_module:WorkSource;route:string;blocker_reason?:string|null;completion?:string;progress?:{total_files:number;processed_files:number;skipped_files:number}|null};
 export type NiaWorkRequest={key:string;question:string;context:NiaContext;work:NiaWorkContext};
 export type NiaWorkflow = { id: string; question: string; context?: NiaContext; work_context?:NiaWorkContext|null; activity?:{tool_name:string|null;completed:number}|null;status: string; error_code: string | null; needs_refresh: boolean;
   resumable?: boolean; usage?: {input_tokens:number;output_tokens:number}; unknown_reserved_tokens?:number;

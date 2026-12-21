@@ -13,7 +13,7 @@ import {endpoints} from '@/lib/api-endpoints';
 import styles from './nia.module.css';
 import {editableNiaResources} from './niaCapabilities';
 
-export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk,onNavigate}:{context:{resource?:string;id?:string};permissions:string[];onLookup:()=>void;onUpdate:()=>void;onAsk:(question:string)=>void;onNavigate?:()=>void}){
+export function NiaWorkdesk({context,workTitle,permissions,onLookup,onUpdate,onAsk,onNavigate}:{workTitle?:string;context:{resource?:string;id?:string};permissions:string[];onLookup:()=>void;onUpdate:()=>void;onAsk:(question:string)=>void;onNavigate?:()=>void}){
   const{data,loading,error}=useWorkOverview();
   const[batch,setBatch]=useState<{id:string;detail:MediaBatchDetail}|null>(null),[batchError,setBatchError]=useState(false);
   const canMedia=['file.read','product_group.read','product_variant.read'].every(code=>permissions.includes(code));
@@ -33,11 +33,11 @@ export function NiaWorkdesk({context,permissions,onLookup,onUpdate,onAsk,onNavig
   const ready=unresolved.filter(item=>item.status==='suggested'&&targetFromCandidates(item,'')).length;
   const contextLabels:Record<string,string>={product:'sản phẩm',variant:'biến thể sản phẩm',quote:'yêu cầu báo giá',contact:'yêu cầu liên hệ',customer:'khách hàng',import:'lô nhập Excel',file:'tệp',content:'bài viết',media:'lượt ảnh và tài liệu'};
   return <div className={styles.workdesk} aria-label="Bàn làm việc của NIA">
-    <div className={styles.deskIntro}><AssistantMascot state="idle" size={76} label="Robot Songbot, trợ lý NIA"/><div><span>TRỢ LÝ SONG THANH</span><h2>NIA có thể giúp gì?</h2><p>{context.id?`Đang hỗ trợ ${contextLabels[context.resource??'']??'nội dung'} bạn đang mở.`:'Chọn một việc hoặc nhắn yêu cầu cho NIA.'}</p></div></div>
+    <div className={styles.deskIntro}><AssistantMascot state="idle" size={76} label="Robot Songbot, trợ lý NIA"/><div><span>TRỢ LÝ SONG THANH</span><h2>NIA có thể giúp gì?</h2><p>{workTitle ? `Đang hỗ trợ “${workTitle}”.` : context.id?`Đang hỗ trợ ${contextLabels[context.resource??'']??'nội dung'} bạn đang mở.`:'Chọn một việc hoặc nhắn yêu cầu cho NIA.'}</p></div></div>
     {context.resource==='media'&&context.id&&canMedia&&<section className={styles.deskContext} aria-label="Lượt ảnh đang mở"><h3>Lượt ảnh đang mở</h3>{currentBatch?<><div className={styles.deskBatchStats}><span><strong>{ready}</strong>Đã nhận ra sản phẩm</span><span><strong>{unresolved.length-ready}</strong>Cần kiểm tra</span></div><Link href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Kiểm tra và gán cả lượt<ArrowRight size={16}/></Link><button type="button" onClick={()=>onAsk('Xem lượt tệp đang mở, chỉ ra các tệp chưa xác định được sản phẩm và việc tôi cần làm tiếp theo.')}>Nhờ NIA xem các tệp còn vướng</button></>:batchError?<p role="alert">Chưa đọc được lượt ảnh. <Link href={`/media?batch_id=${encodeURIComponent(context.id)}`}>Mở lại lượt ảnh</Link></p>:<p role="status">Đang xem lượt ảnh…</p>}</section>}
     <div className={styles.deskActions} aria-label="Chọn việc cùng NIA">
       <button type="button" onClick={onLookup}><Search size={20}/><span><strong>Tìm thông tin</strong><small>Sản phẩm, khách hàng và yêu cầu</small></span><ArrowRight size={16}/></button>
-      {canUpdate&&<button type="button" onClick={onUpdate}><Pencil size={20}/><span><strong>{contextEditable?'Sửa nội dung đang mở':'Chỉnh sửa nội dung'}</strong><small>Sản phẩm, trang nội dung và yêu cầu</small></span><ArrowRight size={16}/></button>}
+      {canUpdate&&<button type="button" onClick={onUpdate}><Pencil size={20}/><span><strong>{contextEditable && !workTitle ? 'Sửa nội dung đang mở' : 'Chỉnh sửa nội dung'}</strong><small>{contextEditable && workTitle ? workTitle : 'Sản phẩm, trang nội dung và yêu cầu'}</small></span><ArrowRight size={16}/></button>}
       {canMedia&&<Link onClick={onNavigate} href={context.resource==='media'&&context.id?`/media?batch_id=${encodeURIComponent(context.id)}`:'/media'}><FileImage size={20}/><span><strong>Gán ảnh và tài liệu</strong><small>Chọn tệp, kiểm tra sản phẩm rồi lưu</small></span><ArrowRight size={16}/></Link>}
     </div>
     <section className={styles.deskWork} aria-label="Công việc cần tiếp tục"><header><h3>Cần tiếp tục</h3><Link href="/work?view=mine">Việc của tôi{data?` · ${data.counts.mine}`:''}<ArrowRight size={14}/></Link></header>

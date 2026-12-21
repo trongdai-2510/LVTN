@@ -1,4 +1,6 @@
-import type { NiaProposal, NiaWorkflow } from './nia.types';
+import {canReadOperationsSource} from '../operations/operations.types';
+import {mediaBatchLabel} from '../mediaAssistant/mediaBatchLabel';
+import type { NiaProposal, NiaWorkflow, NiaWorkContext } from './nia.types';
 
 export type NiaResource = 'product' | 'variant' | 'contact' | 'quote' | 'customer' | 'import' | 'file' | 'content' | 'media' | 'audit' | 'project' | 'service';
 export type NiaRecord = { id: string; label: string; secondary?: string };
@@ -51,6 +53,28 @@ export function proposalTurn(proposal: NiaProposal, turns: NiaWorkflow[]) {
       : !data.change_id && !!result.updated_at && data.updated_at === result.updated_at;
   }));
   return matches.length === 1 ? matches[0].id : undefined;
+}
+
+export function workForTurn(flow: NiaWorkflow | undefined, permissions: string[], pending?: NiaWorkContext): NiaWorkContext | null {
+  if (!flow || flow.evidence.some(row => !row.required_permissions.every(code => permissions.includes(code)))) return null;
+  const { context } = flow;
+  // Only pin the requested record. A general search can read several unrelated tasks.
+  const work = flow.work_context ?? (flow.status === 'running' ? pending : null);
+  if (work && context?.work_id && context.work_source === work.source_module &&
+      context.work_id === work.source_record_id && canReadOperationsSource(permissions, work.source_module)) return work;
+  if (context?.resource === 'media' && context.id && flow.status === 'running' &&
+      pending?.source_module === 'media' && context.id === pending.source_record_id &&
+      canReadOperationsSource(permissions, 'media')) return pending;
+  if (context?.resource !== 'media' || !context.id || !canReadOperationsSource(permissions, 'media')) return null;
+  for (const source of flow.evidence) {
+    if (!['media_batch','media_apply_matches'].includes(source.tool_name)) continue;
+    const batch = (source.data as {batch?:{id:string;batch_name?:string;created_at?:string}} | null)?.batch;
+    if (batch?.id === context.id) {
+      const title = mediaBatchLabel({id: batch.id,batch_name:batch.batch_name ?? null,created_at:batch.created_at ?? '',import_batch_id:null,status:''});
+      return {title,source_module:'media',route:'/media?batch_id='+encodeURIComponent(batch.id)};
+    }
+  }
+  return null;
 }
 
 export function questionLabel(question:string){

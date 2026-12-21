@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { mediaAssignmentRequest } from '@/features/operations/workGuidance';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -446,8 +447,8 @@ export function MediaAssistantPage() {
             <button type="button" disabled={busy || restoringBatch || jobs.some(job => ['queued', 'running'].includes(job.status))}
               onClick={() => window.dispatchEvent(new CustomEvent('nia-work-request', { detail: {
                 key: crypto.randomUUID(), context: { resource: 'media', id: detail.batch.id },
-                work: { title: mediaBatchLabel(detail.batch), source_module: 'media', route: `/media?batch_id=${detail.batch.id}` },
-                question: 'Gán ảnh và tài liệu còn lại trong lượt này vào đúng sản phẩm. Không thêm tệp trùng, giữ nguyên ảnh chính. Hỏi tôi từng tệp thiếu mã hoặc có nhiều mã.'
+                work: { title: mediaBatchLabel(detail.batch), source_record_id: detail.batch.id, source_module: 'media', route: `/media?batch_id=${detail.batch.id}` },
+                question: mediaAssignmentRequest
               } }))} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">Nhờ NIA gán tệp</button></div>}
           {!allProcessed && <button type="button" disabled={busy || !['open', 'partially_applied'].includes(detail.batch.status)} onClick={() => void analyze()} className="min-h-11 rounded-lg border border-border px-3 text-sm disabled:opacity-50">Tìm lại theo tên tệp</button>}
           {canUseAi && unreadCount > 0 && <button type="button" disabled={busy || !localAi?.available} onClick={() => void analyzeManyLocally()} className="min-h-11 rounded-lg border border-border px-3 text-sm text-primary disabled:opacity-50">AI đọc {Math.min(unreadCount, 10)} tệp</button>}
