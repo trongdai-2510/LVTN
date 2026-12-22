@@ -1,6 +1,6 @@
-import { PERMISSIONS } from './permissions';
+import { MEDIA_READ_PERMISSIONS, PERMISSIONS, type PermissionRequirement } from './permissions';
 
-const routePermissions: Array<{ prefix: string; permission?: string }> = [
+const routePermissions: Array<{ prefix: string; permission?: PermissionRequirement }> = [
   { prefix: '/nia', permission: 'ai.use' },
   { prefix: '/home-page', permission: PERMISSIONS.homePageRead },
   { prefix: '/website-settings', permission: PERMISSIONS.websiteSettingsRead },
@@ -24,7 +24,7 @@ const routePermissions: Array<{ prefix: string; permission?: string }> = [
   { prefix: '/contacts', permission: PERMISSIONS.contactRead },
   { prefix: '/quotes', permission: PERMISSIONS.quoteRead },
   { prefix: '/import', permission: PERMISSIONS.importRead },
-  { prefix: '/media', permission: PERMISSIONS.productGroupRead },
+  { prefix: '/media', permission: MEDIA_READ_PERMISSIONS },
   { prefix: '/audit-logs', permission: PERMISSIONS.auditLogRead },
   { prefix: '/users', permission: PERMISSIONS.adminUserRead },
   { prefix: '/roles', permission: PERMISSIONS.adminRoleRead },

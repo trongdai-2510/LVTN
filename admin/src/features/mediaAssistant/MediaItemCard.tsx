@@ -64,7 +64,7 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
   const [addingTarget, setAddingTarget] = useState(false);
   const [targetNames, setTargetNames] = useState<Record<string, string>>(draft?.targetNames??{});
   const manuallyChosen = useRef(Boolean(draft));
-  const locked = item.status === 'applied'||readOnly;
+  const locked = item.status === 'applied' || readOnly || !canConfirm;
   const hasProductReview=Boolean(item.applied_result?.some(result=>result.revision_id));
   const needsProductReview=Boolean(item.applied_result?.some(result=>result.revision_id&&result.review_status!=='published'));
   const savedDecisionKey = JSON.stringify(item.decision);
@@ -115,7 +115,10 @@ export function MediaItemCard({ item, embedded = false, readOnly=false, draft, o
     <div className={styles.itemDestination}>
     {!locked&&<header className={styles.assignmentHeading}><span>Sản phẩm nhận tệp</span><h3>{attachments.length?'Kiểm tra sản phẩm trước khi lưu':isImage?'Ảnh này thuộc sản phẩm nào?':'Tài liệu này thuộc sản phẩm nào?'}</h3></header>}
     {locked&&item.status==='skipped'&&<p role="status" className="rounded-lg bg-muted p-3 text-sm">Đã bỏ qua tệp này. Tệp chưa được gán vào sản phẩm.</p>}
-    {locked&&item.status!=='skipped' && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-950" role="status">
+    {locked && item.status !== 'skipped' && item.status !== 'applied' && (
+      <p className="text-sm text-muted-foreground">Tệp chưa được gán vào sản phẩm.</p>
+    )}
+    {item.status === 'applied' && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-950" role="status">
       <strong className="block">{isDuplicateMedia(item)?'Tệp đã có trên sản phẩm, không thêm lại':hasProductReview?'Kết quả duyệt':'Đã gán tệp vào sản phẩm'}</strong>
       {item.applied_result?.length ? item.applied_result.map((result) => result.revision_id?<div key={result.record_id} className="mt-1">
         {result.review_status==='pending_review'?'Đã lưu đích gán ảnh; cần người có quyền đưa thay đổi lên website. ':result.review_status==='published'?'Đã thêm ảnh và hiển thị trên website. ':result.review_status==='rejected'?'Thay đổi gán ảnh đã được bỏ; ảnh trên website được giữ nguyên. ':'Chưa xác minh được trạng thái bản sửa. '}

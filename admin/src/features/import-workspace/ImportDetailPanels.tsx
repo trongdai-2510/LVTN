@@ -69,7 +69,7 @@ export function OverviewPanel({
         <Metric
           label="Xung đột mở"
           value={stats.open_conflict_count ?? batch.conflict_count}
-          tone="warning"
+          tone={Number(stats.open_conflict_count ?? batch.conflict_count) > 0 ? 'warning' : undefined}
         />
       </div>
 
@@ -973,9 +973,26 @@ export function ReadinessSummary({
   const blockers = getImportBlockers(readiness?.blockers);
   const applied = String(batch.status || '') === 'applied' || Boolean(batch.applied_at);
   const workflowGuide = getImportWorkflowGuide(batch, blockers, passes);
-  const hasDetailedBlockers = blockers.some(
-    (blocker) => !isWorkflowStatusOnlyBlocker(blocker)
-  );
+  const dataChecks = blockers.filter(blocker => !isWorkflowStatusOnlyBlocker(blocker));
+  const hasDetailedBlockers = dataChecks.length > 0;
+  const pending = dataChecks.find(blocker => blocker.code === 'IMPORT_PENDING_REVIEW_ROWS');
+  if (!applied && !conflictCount && pending && ['in_review', 'validated'].includes(String(batch.status))
+    && dataChecks.every(blocker => blocker === pending || blocker.code === 'IMPORT_NO_APPROVED_ROWS')) {
+    return (
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div>
+          <h2 className="font-semibold text-text">Chờ duyệt</h2>
+          <p className="text-sm text-muted-foreground">
+            {formatValue(pending.count)} mục cần kiểm tra, tính riêng nhóm sản phẩm và biến thể.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={onOpenGroups}>Xem nhóm sản phẩm</Button>
+          <Button type="button" variant="secondary" onClick={onOpenVariants}>Xem biến thể</Button>
+        </div>
+      </Card>
+    );
+  }
   const summaryItems = getImportReadinessSummaryItems(blockers);
   const primaryAction = showApplyAction
     ? {
@@ -1074,10 +1091,11 @@ export function ReadinessSummary({
     );
   }
 
+  const showWarning = !passes && !canTransitionToReady;
   return (
     <Card
       className={
-        passes ? 'border-blue-200 bg-blue-50' : 'border-amber-200 bg-amber-50'
+        showWarning ? 'border-amber-200 bg-amber-50' : 'border-blue-200 bg-blue-50'
       }
       data-import-not-ready-card="true"
     >
@@ -1086,12 +1104,12 @@ export function ReadinessSummary({
           <div
             className={cn(
               'flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border bg-panel',
-              passes
+              !showWarning
                 ? 'border-blue-200 text-blue-700'
                 : 'border-amber-200 text-amber-700'
             )}
           >
-            {passes ? (
+            {!showWarning ? (
               <ShieldCheck className="h-5 w-5" />
             ) : (
               <AlertTriangle className="h-5 w-5" />
@@ -1141,17 +1159,15 @@ export function ReadinessSummary({
           </div>
         ) : null}
 
-        {!passes ? (
+        {showWarning ? (
           <>
             <div className="rounded-sm border border-amber-200 bg-white/70 px-3 py-3 text-xs leading-5 text-amber-900">
               <p className="font-semibold">
                 Còn {formatValue(blockerCount)} vấn đề cần xử lý trước khi áp dụng.
               </p>
               <p className="mt-1 text-amber-800">
-                {canTransitionToReady
-                  ? 'Lô này đã qua kiểm tra dữ liệu. Hãy bấm Đặt sẵn sàng áp dụng để chuyển sang bước áp dụng.'
-                  : hasDetailedBlockers
-                  ? 'Mở phần kiểm tra sẵn sàng để xem từng dòng bị trùng, thiếu thông tin hoặc mất liên kết áp dụng.'
+                {hasDetailedBlockers
+                  ? 'Mở phần kiểm tra sẵn sàng để xem từng dòng cần xử lý.'
                   : 'Lô nhập chưa được chuyển sang trạng thái sẵn sàng áp dụng. Hoàn tất bước duyệt rồi chuyển lô sang trạng thái này trước khi áp dụng.'}
               </p>
             </div>

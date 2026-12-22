@@ -142,6 +142,17 @@ export const PERMISSIONS = {
   importApply: 'import.apply'
 } as const;
 
-export function hasPermission(permissions: string[], permission?: string) {
-  return !permission || permissions.includes(permission);
+export const MEDIA_READ_PERMISSIONS = [
+  PERMISSIONS.productGroupRead,
+  PERMISSIONS.productVariantRead,
+  PERMISSIONS.fileRead
+] as const;
+
+export type PermissionRequirement = string | readonly string[];
+
+export function hasPermission(permissions: string[], permission?: PermissionRequirement) {
+  if (!permission) return true;
+  return typeof permission === 'string'
+    ? permissions.includes(permission)
+    : permission.every(code => permissions.includes(code));
 }

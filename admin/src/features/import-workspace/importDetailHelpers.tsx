@@ -480,7 +480,7 @@ export function getImportBlockerPresentation(blocker: ImportBlocker) {
 
   if (code === 'IMPORT_PENDING_REVIEW_ROWS') {
     return {
-      message: `Còn ${formatValue(blocker.count ?? 0)} dòng cần duyệt trong dữ liệu tạm.`,
+      message: `Còn ${formatValue(blocker.count ?? 0)} mục cần duyệt trong dữ liệu tạm.`,
       hint: 'Mở nhóm sản phẩm tạm hoặc biến thể tạm để duyệt các dòng hợp lệ rồi thử lại.'
     };
   }
@@ -583,9 +583,7 @@ export function getImportWorkflowGuide(
   passes: boolean
 ) {
   const status = String(batch.status || '').toLowerCase();
-  const hasNonStatusBlockers = blockers.some(
-    (blocker) => blocker.code !== 'IMPORT_BATCH_STATUS_NOT_READY'
-  );
+  const dataChecks = blockers.filter(blocker => !isWorkflowStatusOnlyBlocker(blocker));
   const applied = status === 'applied' || Boolean(batch.applied_at);
 
   if (applied) {
@@ -621,14 +619,17 @@ export function getImportWorkflowGuide(
     };
   }
 
-  if (!passes && hasNonStatusBlockers) {
+  if (!passes && dataChecks.length) {
+    const issue = getImportBlockerPresentation(dataChecks.find(blocker =>
+      blocker.code !== 'IMPORT_PENDING_REVIEW_ROWS' && blocker.code !== 'IMPORT_NO_APPROVED_ROWS'
+    ) ?? dataChecks[0]);
     return {
       badgeTone: 'warning' as const,
       badgeLabel: 'Đang bị chặn',
       current: 'Chưa sẵn sàng áp dụng',
       next: status === 'validated' || status === 'in_review' ? 'Duyệt dữ liệu tạm' : 'Tiếp tục xử lý',
-      summary: 'Lô nhập đang có dữ liệu trùng, thiếu thông tin hoặc mất liên kết áp dụng.',
-      hint: 'Mở từng nhóm vấn đề bên dưới để biết dòng nào cần sửa và nên xử lý theo hướng nào.'
+      summary: issue.message,
+      hint: issue.hint
     };
   }
 
@@ -638,12 +639,8 @@ export function getImportWorkflowGuide(
       badgeLabel: 'Chưa sẵn sàng',
       current: 'Chưa sẵn sàng áp dụng',
       next: 'Đặt sẵn sàng áp dụng',
-      summary: hasNonStatusBlockers
-        ? 'Lô nhập chưa sẵn sàng áp dụng vì còn dữ liệu cần xử lý.'
-        : 'Lô này đã qua kiểm tra dữ liệu. Hãy bấm Đặt sẵn sàng áp dụng để chuyển sang bước áp dụng.',
-      hint: hasNonStatusBlockers
-        ? 'Hoàn tất các vấn đề dữ liệu bên dưới, sau đó chuyển lô sang trạng thái sẵn sàng áp dụng.'
-        : 'Lô nhập chưa được chuyển sang trạng thái sẵn sàng áp dụng. Hãy bấm Đặt sẵn sàng áp dụng để tiếp tục.'
+      summary: 'Lô này đã qua kiểm tra dữ liệu.',
+      hint: 'Bấm Đặt sẵn sàng áp dụng để tiếp tục.'
     };
   }
 

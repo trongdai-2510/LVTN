@@ -1,11 +1,11 @@
-import { PERMISSIONS } from '@/lib/permissions';
+import { MEDIA_READ_PERMISSIONS, PERMISSIONS, type PermissionRequirement } from '@/lib/permissions';
 
 export type QuickNavRoute = {
   label: string;
   href: string;
   group: string;
   keywords: string[];
-  permission?: string;
+  permission?: PermissionRequirement;
 };
 
 export const quickNavRoutes: QuickNavRoute[] = [
@@ -177,11 +177,11 @@ export const quickNavRoutes: QuickNavRoute[] = [
     permission: PERMISSIONS.importRead
   },
   {
-    label: 'Gán ảnh & tài liệu',
+    label: 'Ảnh & tài liệu',
     href: '/media',
     group: 'Nhập dữ liệu',
-    keywords: ['anh san pham', 'pdf', 'ghep anh', 'media', 'tro ly', 'hang loat'],
-    permission: PERMISSIONS.productGroupRead
+    keywords: ['anh san pham', 'pdf', 'gan anh', 'ghep anh', 'media', 'tro ly', 'hang loat'],
+    permission: MEDIA_READ_PERMISSIONS
   },
   {
     label: 'Nhật ký hệ thống',

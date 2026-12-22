@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useId, useRef, useState } from 'react';
+import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { prepareRecaptcha } from '../../../../shared/recaptcha';
 import { RecaptchaNotice } from '@/components/ui/RecaptchaNotice';
 import { Eye, EyeOff, Loader2 } from '@/components/icons';
@@ -13,8 +13,9 @@ import { authApi } from './auth.api';
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const email = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const [ready, setReady] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,14 +24,17 @@ export function LoginForm() {
   const passwordId = useId();
   const errorId = useId();
 
+  useEffect(() => { setReady(true); }, []);
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitLock.current) return;
+    if (!ready || submitLock.current || !email.current || !password.current) return;
     submitLock.current = true;
     setLoading(true);
     setError('');
     try {
-      await authApi.login(email, password);
+      // Autofill may populate both fields before React attaches its change handlers.
+      await authApi.login(email.current.value.trim(), password.current.value);
       const returnTo = searchParams.get('returnTo');
       router.replace(isSafeAdminReturnTo(returnTo) ? returnTo : '/dashboard');
     } catch (err) {
@@ -54,8 +58,8 @@ export function LoginForm() {
           autoFocus
           autoComplete="username"
           type="email"
-          value={email}
-          onChange={(event) => { setEmail(event.target.value); setError(''); }}
+          ref={email}
+          onChange={() => setError('')}
           disabled={loading}
           required
         />
@@ -72,8 +76,8 @@ export function LoginForm() {
             aria-invalid={error ? true : undefined}
             autoComplete="current-password"
             type={showPassword ? 'text' : 'password'}
-            value={password}
-            onChange={(event) => { setPassword(event.target.value); setError(''); }}
+            ref={password}
+            onChange={() => setError('')}
             disabled={loading}
             required
           />
@@ -89,7 +93,7 @@ export function LoginForm() {
         </div>
       </div>
       {error ? <p id={errorId} role="alert" className="text-sm text-red-700">{error}</p> : null}
-      <Button className="!mt-7 h-12 w-full rounded-md bg-[var(--login-brand)] text-base font-semibold hover:bg-[#003c92] focus:ring-[var(--login-brand)]" type="submit" disabled={loading}>
+      <Button className="!mt-7 h-12 w-full rounded-md bg-[var(--login-brand)] text-base font-semibold hover:bg-[#003c92] focus:ring-[var(--login-brand)]" type="submit" disabled={!ready || loading}>
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         {loading ? 'Đang đăng nhập…' : 'Đăng nhập'}
       </Button>

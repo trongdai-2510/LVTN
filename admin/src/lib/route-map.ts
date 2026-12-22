@@ -25,7 +25,7 @@ import {
   type LucideIcon
 } from '@/components/icons';
 
-import { PERMISSIONS, hasPermission } from './permissions';
+import { MEDIA_READ_PERMISSIONS, PERMISSIONS, hasPermission, type PermissionRequirement } from './permissions';
 
 
 
@@ -39,7 +39,7 @@ type SidebarItem = {
   label: string;
   href: string;
   icon: LucideIcon;
-  permission?: string;
+  permission?: PermissionRequirement;
   children?: SidebarChildItem[];
 };
 
@@ -220,9 +220,9 @@ export const sidebarGroups: SidebarGroup[] = [
         icon: UploadCloud
       },
       {
-        label: 'Gán ảnh & tài liệu',
+        label: 'Ảnh & tài liệu',
         href: '/media',
-        permission: PERMISSIONS.productGroupRead,
+        permission: MEDIA_READ_PERMISSIONS,
         icon: Sparkles
       }
     ]

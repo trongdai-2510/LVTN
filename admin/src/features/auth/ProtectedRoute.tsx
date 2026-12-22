@@ -6,11 +6,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AccessDeniedState } from '@/components/ui/AccessDeniedState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AdminShell } from '@/components/layout/AdminShell';
+import { hasPermission, type PermissionRequirement } from '@/lib/permissions';
 import { AuthRequestError, authStore } from './auth.store';
 import type { AuthState } from './auth.types';
 
 interface ProtectedRouteProps {
-  permission?: string;
+  permission?: PermissionRequirement;
   children: React.ReactNode;
 }
 
@@ -83,7 +84,7 @@ export function ProtectedRoute({ permission, children }: ProtectedRouteProps) {
   }, []);
 
   const allowed = useMemo(
-    () => !permission || state.permissions.includes(permission),
+    () => hasPermission(state.permissions, permission),
     [permission, state.permissions]
   );
 

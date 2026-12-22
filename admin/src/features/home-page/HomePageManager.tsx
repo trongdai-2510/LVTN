@@ -301,16 +301,20 @@ export function HomePageManager() {
                 Hủy thay đổi
               </Button>
             ) : null}
-            <Button
-              type="button"
-              size="sm"
-              disabled={!dirty || saving || !canUpdate}
-              onClick={handleSave}
-              className={cn(!dirty ? 'opacity-60' : '')}
-            >
-              <Save className="h-3.5 w-3.5" />
-              {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
-            </Button>
+            {canUpdate ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={!dirty || saving}
+                onClick={handleSave}
+                className={cn(!dirty ? 'opacity-60' : '')}
+              >
+                <Save className="h-3.5 w-3.5" />
+                {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </Button>
+            ) : (
+              <Badge tone="info">Chỉ xem</Badge>
+            )}
           </div>
         </div>
         {dirty ? (
@@ -320,8 +324,6 @@ export function HomePageManager() {
           </div>
         ) : null}
       </div>
-
-      {!canUpdate ? <ReadOnlyBanner>Bạn không có quyền chỉnh sửa trang chủ.</ReadOnlyBanner> : null}
 
       {error ? (
         <Card>

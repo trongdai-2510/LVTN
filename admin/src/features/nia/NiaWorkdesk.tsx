@@ -13,11 +13,12 @@ import {apiClient} from '@/lib/api-client';
 import {endpoints} from '@/lib/api-endpoints';
 import styles from './nia.module.css';
 import {editableNiaResources} from './niaCapabilities';
+import {hasPermission, MEDIA_READ_PERMISSIONS} from '@/lib/permissions';
 
 export function NiaWorkdesk({context,workTitle,permissions,onLookup,onUpdate,onReviewBatch,onNavigate}:{workTitle?:string;context:{resource?:string;id?:string};permissions:string[];onLookup:()=>void;onUpdate:()=>void;onReviewBatch:(batch:MediaBatchDetail['batch'])=>void;onNavigate?:()=>void}){
   const{data,loading,error}=useWorkOverview();
   const[batch,setBatch]=useState<{id:string;detail:MediaBatchDetail}|null>(null),[batchError,setBatchError]=useState(false);
-  const canMedia=['file.read','product_group.read','product_variant.read'].every(code=>permissions.includes(code));
+  const canMedia=hasPermission(permissions, MEDIA_READ_PERMISSIONS);
   const editable=editableNiaResources(permissions),canUpdate=editable.length>0;
   const contextEditable=Boolean(context.id&&editable.some(resource=>resource===context.resource));
   useEffect(()=>{
