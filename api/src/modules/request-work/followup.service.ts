@@ -862,6 +862,10 @@ export class FollowupService {
             if (actor.logic_user_id !== row.beneficiary)
               throw requestError('FOLLOWUP_FORBIDDEN', 'Nhân viên phụ trách đơn cần nộp minh chứng.', 403);
             if (!upload?.length) invalid('Chọn ảnh minh chứng giao hàng và thu tiền.');
+            const total = Number(row.amount) + Number(row.tax_amount ?? 0);
+            if (String(input.actual) !== String(total))
+              invalid('Số tiền trên chứng từ chưa khớp tổng thanh toán của đơn.');
+            details.actual = total;
             details.note = field(input.note, 'Nhập mã chứng từ hoặc nội dung đối chiếu.');
             update.stage = 'review';
             break;

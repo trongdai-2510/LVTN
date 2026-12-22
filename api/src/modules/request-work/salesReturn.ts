@@ -65,10 +65,9 @@ export async function ledger(trx: Knex.Transaction, row: Row, manager: boolean) 
     );
   const pending = cases.find((c) => c.kind === 'replace' && c.status === 'settling' && !c.settlement);
   const parts = cases.length
-    ? await trx('sales_return_item').whereIn(
-        'return_id',
-        cases.map((c) => c.id),
-      )
+    ? await trx('sales_return_item')
+        .whereIn('return_id', cases.map((c) => c.id))
+        .orderBy('item_id') // Same order as the received and accepted arrays in handleReturn.
     : [];
   const prior = cases.reduce((n, c) => n + Number(c.net ?? 0), 0);
   const bp = rateFor(policy, Number(row.amount));
@@ -134,6 +133,8 @@ export async function handleReturn(
       .where('approved_at', '>', row.paid_at)
       .first();
     if (!previous) invalid('Không có chênh lệch cần đối soát.');
+    if (String(input.actual) !== String(previous.adjustment))
+      invalid('Số tiền đối soát chưa khớp chênh lệch hoa hồng.');
     proof();
     await trx('sales_return').where({ id }).update({ reconciled_at: trx.fn.now() });
     return { details: { return_id: id, note, adjustment: previous.adjustment } };
@@ -275,6 +276,10 @@ export async function handleReturn(
         update.replacement_id = target.id;
         details.replacement = target.order_ref;
         details.difference = difference;
+      } else {
+        if (String(input.actual) !== String(current.gross))
+          invalid('Số tiền thực hoàn chưa khớp giá trị hàng trả.');
+        details.refunded = Number(current.gross);
       }
       update.settlement = code(input.reference);
       update.settled_at = trx.fn.now();

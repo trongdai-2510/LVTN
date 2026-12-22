@@ -79,7 +79,7 @@ function uniqueSheetName(value: string, usedNames: Set<string>, index: number) {
 }
 
 const MONEY =
-  /^(Số tiền|Giá trị đơn|Đã hoàn|Đối trừ đơn mới|Thu thêm khi đổi|Chờ hoàn|Chênh lệch chờ|Đơn giá|Giá bán|Doanh số|GTGT sau|Hoa hồng|Giảm hoa hồng|Đã chi|Chưa chi|Hàng trả trước thuế|Thành tiền|Tổng tiền)/;
+  /^(Số tiền|Giá trị đơn|Đã hoàn|Đối trừ đơn mới|Thu thêm khi đổi|Chờ hoàn|Chênh lệch (?:chờ|đã)|Đơn giá|Giá bán|Doanh số|GTGT sau|Hoa hồng|Giảm hoa hồng|Đã chi|Chưa chi|Hàng trả trước thuế|Thành tiền|Tổng tiền)/;
 const INPUT = /^(Căn cứ xác nhận|Thuế suất (xác nhận|đề xuất)|Mã phân loại đối chiếu)/;
 const IDENTITY =
   /^(Nhân viên$|Họ và tên|Khách hàng|Tên sản phẩm|Mã sản phẩm|Mã hàng đại diện|Tên thương hiệu|Tên danh mục|Tên tài liệu|Nhóm sản phẩm)/;

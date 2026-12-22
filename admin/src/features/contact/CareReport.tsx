@@ -36,6 +36,7 @@ type RecordItem = {
   offset_value: string;
   refund_due: string;
   variance: string;
+  reconciled: string;
   goods: string;
   tax: string;
   reduction: string;
@@ -317,6 +318,7 @@ function Drilldown({
                 'offset_value',
                 'refund_due',
                 'variance',
+                'reconciled',
               ].includes(metric) && (
                 <p>
                   {amount(
@@ -331,6 +333,7 @@ function Drilldown({
                           | 'offset_value'
                           | 'refund_due'
                           | 'variance'
+                          | 'reconciled'
                       ],
                     ),
                   )}
@@ -414,6 +417,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
     if (
       [
         'paid',
+        'reconciled',
         'tax',
         'reduction',
         'goods',
@@ -442,7 +446,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
       <button type="button" key={k} data-metric={k} disabled={!canOpen} onClick={() => open(k)}>
         <span>
           {labels[k]}
-          {(k === 'paid' || k === 'earned') && ' · ' + month.slice(5) + '/' + month.slice(0, 4)}
+          {(k === 'paid' || k === 'earned' || k === 'reconciled') && ' · ' + month.slice(5) + '/' + month.slice(0, 4)}
           {canOpen && <i aria-hidden="true">↗</i>}
         </span>
         <strong>{value}</strong>
@@ -566,6 +570,7 @@ export function CareReport({ initialMonth, initialStaff = '', reviewMode = false
                   </Link>}
               </div>
               {tile('earned')}{tile('reduction')}{tile('paid')}
+              {!!count('reconciled') && tile('reconciled')}
             </section>
           </div>
           {!!(count('refunded') || count('offset_value') || count('extra_paid')) && (

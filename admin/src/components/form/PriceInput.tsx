@@ -2,6 +2,26 @@
 import { useId, useState, useRef } from 'react';
 import { Input } from '@/components/ui/Input';
 
+// Display grouped VND on blur, but always submit the original digits in FormData.
+export function PaymentAmountInput({ onChange }: { onChange: () => void }) {
+  const [value, setValue] = useState('');
+  return (
+    <>
+      <PriceInput
+        value={value}
+        required
+        formatOnBlur
+        max={Number.MAX_SAFE_INTEGER}
+        onChange={(digits) => {
+          setValue(digits);
+          onChange();
+        }}
+      />
+      <input type="hidden" name="actual" value={value} />
+    </>
+  );
+}
+
 export function PriceInput({
   id,
   value,

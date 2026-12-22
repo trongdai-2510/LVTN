@@ -4,7 +4,7 @@ import { CustomerMail } from './CustomerMail';
 import { ReturnPanel, returnLabels, type Ledger } from './ReturnPanel';
 import { lineAmounts, type PriceBasis } from '../../../../shared/quotePricing.cjs';
 import { SalesSettings, type Tax } from './SalesSettings';
-import { PriceInput } from '@/components/form/PriceInput';
+import { PaymentAmountInput, PriceInput } from '@/components/form/PriceInput';
 import { MaterialField } from './MaterialField';
 import { adminPath } from '@/lib/admin-navigation';
 import { ChevronDown, Clock } from '@/components/icons';
@@ -16,6 +16,7 @@ import styles from './followup.module.css';
 const label: Record<string, string> = {
   ...stageLabels,
   ...returnLabels,
+  return_settle: 'Thanh toán đổi trả',
   price_accept: 'Duyệt giá',
   price_reject: 'Trả lại báo giá',
   consult: 'Lưu nội dung tư vấn',
@@ -134,6 +135,9 @@ type Entry = {
     return_id?: number;
     kind?: string;
     receipt?: string;
+    actual?: number;
+    refunded?: number;
+    adjustment?: string;
     proof?: boolean;
     note?: string;
     previous?: string;
@@ -415,6 +419,8 @@ export function FollowupPanel({
   const openReturn = data?.ledger?.cases.some((c) => !['closed', 'rejected'].includes(c.status));
   const waiting = data?.payout_after && Date.parse(data.payout_after) > Date.now();
   const payable = data?.net_commission ?? data?.commission;
+  const orderTotal = Number(data?.amount ?? 0) + Number(data?.tax_amount ?? 0);
+  const returnedTotal = data?.ledger?.cases.reduce((sum, c) => sum + Number(c.gross ?? 0), 0) ?? 0;
   const taxFor = (line: Line) => data?.taxes.find((t) => line.group && t.groups.includes(line.group));
   function requestedQuantity(line: Line) {
     const matches = defaults.filter((d) =>
@@ -621,6 +627,8 @@ export function FollowupPanel({
     if (!data || busy || stale || !choice) return;
     const form = new FormData(event.currentTarget);
     const body: Record<string, unknown> = { version: data.version, action: choice };
+    if (choice === 'submit' && form.get('actual') !== String(orderTotal))
+      return setError('Số tiền trên chứng từ chưa khớp tổng thanh toán của đơn.');
     for (const key of ['reference', 'note', 'kind']) if (form.has(key)) body[key] = form.get(key);
     if (['start_aftercare', 'schedule', 'reschedule'].includes(choice)) {
       const appointment = new Date(String(form.get('appointment')));
@@ -876,17 +884,21 @@ export function FollowupPanel({
               {data.order_ref && (
                 <div>
                   <dt>
-                    Đơn {data.order_ref} · {data.beneficiary_name}
+                    {returnedTotal > 0 ? 'Sau đổi trả · ' : 'Đơn '}{data.order_ref} · {data.beneficiary_name}
                   </dt>
-                  <dd>{money(Number(data.amount) + Number(data.tax_amount ?? 0))}</dd>
-                  <small>
-                    {data.tax_amount != null
-                      ? money(data.amount!) + ' tiền hàng + ' + money(data.tax_amount) + ' GTGT'
-                      : data.legacyTax
-                        ? money(data.legacyTax.net) + ' tiền hàng + ' + money(data.legacyTax.tax) +
-                          ' GTGT' + (data.legacyTax.reference ? ' · Hóa đơn ' + data.legacyTax.reference : '')
-                        : 'Đơn cũ · chưa tách thuế'}
-                  </small>
+                  <dd>{money(orderTotal - returnedTotal)}</dd>
+                  {returnedTotal > 0 ? (
+                    <small>Gốc {money(orderTotal)} · Đã giảm {money(returnedTotal)} gồm thuế</small>
+                  ) : (
+                    <small>
+                      {data.tax_amount != null
+                        ? money(data.amount!) + ' tiền hàng + ' + money(data.tax_amount) + ' GTGT'
+                        : data.legacyTax
+                          ? money(data.legacyTax.net) + ' tiền hàng + ' + money(data.legacyTax.tax) +
+                            ' GTGT' + (data.legacyTax.reference ? ' · Hóa đơn ' + data.legacyTax.reference : '')
+                          : 'Đơn cũ · chưa tách thuế'}
+                    </small>
+                  )}
                   {orderEntry?.details.kind && (
                     <small>
                       Xác nhận qua {orderEntry.details.kind} · {date(orderEntry.created_at)}
@@ -931,10 +943,12 @@ export function FollowupPanel({
                       Ban đầu {money(data.commission)} · {(data.rate_bp ?? 0) / 100}%
                     </small>
                   )}
-                  {!data.is_demo && !data.paid_at && waiting && (
+                  {!data.is_demo && !data.paid_at && Number(payable) > 0 && waiting && !openReturn && (
                     <small>Được chi từ {date(data.payout_after!)}</small>
                   )}
-                  {!data.paid_at && openReturn && <small>Tạm giữ khi đang đổi trả</small>}
+                  {!data.is_demo && !data.paid_at && Number(payable) > 0 && openReturn && (
+                    <small>Tạm giữ khi đang đổi trả</small>
+                  )}
                   {approval && (
                     <small className="block">
                       Duyệt bởi {approval.actor} · {date(approval.created_at)}
@@ -945,7 +959,7 @@ export function FollowupPanel({
                       Đã chi {money(data.paid_amount ?? data.commission)} · Phiếu {data.receipt} ·{' '}
                       {date(data.paid_at)}
                     </small>
-                  ) : !data.is_demo && Number(payable) > 0 ? (
+                  ) : !data.is_demo && Number(payable) > 0 && !openReturn && !waiting ? (
                     <CareStage stage="pending" />
                   ) : null}
                 </div>
@@ -979,7 +993,10 @@ export function FollowupPanel({
                 }} />
             )}
             {data.order_ref && orderEntry?.details.lines?.length ? (
-              <OrderLines requestedQuantity={requestedQuantity} lines={orderEntry.details.lines} />
+              <>
+                {returnedTotal > 0 && <strong>Chi tiết đơn gốc trước đổi trả</strong>}
+                <OrderLines requestedQuantity={requestedQuantity} lines={orderEntry.details.lines} />
+              </>
             ) : null}
             {data.ledger && data.commission != null && (data.ledger.cases.length > 0 || !data.manager) && (
               <ReturnPanel
@@ -1007,6 +1024,7 @@ export function FollowupPanel({
             {submission && (
               <div className={styles.proof}>
                 <strong>Minh chứng · {submission.actor}</strong>
+                {submission.details.actual != null && <p>Đã thanh toán · {money(submission.details.actual)}</p>}
                 <p>{submission.details.note}</p>
                 {proof ? (
                   <a href={proof} download="minh-chung.jpg" title="Tải ảnh minh chứng">
@@ -1169,7 +1187,7 @@ export function FollowupPanel({
                         choice === 'lost'
                           ? 'Ví dụ: Khách dừng dự án, đã xác nhận qua Zalo.'
                           : choice === 'submit'
-                            ? 'Ghi mã chứng từ và khoản tiền đã thu'
+                            ? 'Mã chứng từ và hình thức thanh toán'
                             : undefined
                       }
                     />
@@ -1462,6 +1480,13 @@ export function FollowupPanel({
                     {!data.assigned && <p>Phân công người phụ trách trước khi chốt đơn.</p>}
                   </>
                 )}
+                {choice === 'submit' && (
+                  <label>
+                    Tổng đã thanh toán, gồm cả đối trừ (đ)
+                    <PaymentAmountInput onChange={() => setError('')} />
+                    <small>Cần khớp {money(orderTotal)}</small>
+                  </label>
+                )}
                 {['lost', 'resolved', 'finish_aftercare', 'submit'].includes(choice) && (
                   <ProofField
                     key={choice}
@@ -1591,6 +1616,9 @@ export function FollowupPanel({
                       </small>
                       <p>
                         {e.details.return_id && 'DT-' + e.details.return_id + ' · '}
+                        {e.details.refunded != null && 'Hoàn khách ' + money(e.details.refunded) + ' · '}
+                        {e.action === 'return_reconcile' && e.details.adjustment != null && money(e.details.adjustment) + ' · '}
+                        {e.details.actual != null && 'Đã thanh toán ' + money(e.details.actual) + ' · '}
                         {e.details.note} {e.details.previous && date(e.details.previous)}{' '}
                         {e.details.previous && e.details.appointment && '→'}{' '}
                         {e.details.appointment && date(e.details.appointment)}
