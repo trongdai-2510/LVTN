@@ -3,11 +3,7 @@ import type { Knex } from 'knex';
 
 import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
-import {
-  lockActiveManagedFiles,
-  syncManagedFileUsage,
-  type FileUsageDatabase
-} from '../../common/files/file-usage-sync';
+import { lockActiveManagedFiles } from '../../common/files/file-usage-sync';
 import { applyUpdatedOnFilter } from '../../common/validation/date-filter';
 import { KnexService } from '../../db/knex.service';
 import {authorizeEffectiveActor} from '../../common/permissions/effective-access';
@@ -24,15 +20,9 @@ import {readProductSpecifications,replaceProductSpecifications,type ProductSpeci
 import {
   BRAND_TABLE,
   FILE_METADATA_TABLE,
-  FILE_USAGE_TABLE,
   PRODUCT_HIGHLIGHT_SPEC_TABLE,
   PRODUCT_CATEGORY_TABLE,
-  PRODUCT_GROUP_FILE_USAGE_ENTITY_TYPE,
-  PRODUCT_GROUP_OG_IMAGE_FIELD_NAME,
   PRODUCT_GROUP_TABLE,
-  PRODUCT_GROUP_THUMBNAIL_FIELD_NAME,
-  PRODUCT_IMAGE_GALLERY_ENTITY_TYPE,
-  PRODUCT_IMAGE_GALLERY_FIELD_NAME,
   PRODUCT_IMAGE_TABLE,
   PRODUCT_IMAGE_GALLERY_MAX_IMAGES,
   PRODUCT_SPEC_TABLE,
@@ -570,8 +560,6 @@ export class ProductGroupRepository {
         .returning('*');
 
       if(input.spec_groups!==undefined)await replaceProductSpecifications(trx,row.id,input.spec_groups);
-      await this.syncFileUsage(trx, row.id, PRODUCT_GROUP_THUMBNAIL_FIELD_NAME, null, row.thumbnail_file_id);
-      await this.syncFileUsage(trx, row.id, PRODUCT_GROUP_OG_IMAGE_FIELD_NAME, null, row.seo_og_image_file_id);
       return row;
     });
   }
@@ -633,8 +621,6 @@ export class ProductGroupRepository {
       if (Object.keys(patch).length > 0) {
         await trx(PRODUCT_GROUP_TABLE).where({ id }).whereNull('deleted_at').update(patch);
       }
-      await this.syncFileUsage(trx, id, PRODUCT_GROUP_THUMBNAIL_FIELD_NAME, existing.thumbnail_file_id, nextThumbnailId ?? null);
-      await this.syncFileUsage(trx, id, PRODUCT_GROUP_OG_IMAGE_FIELD_NAME, existing.seo_og_image_file_id, nextOgImageId ?? null);
       return { status: 'updated' };
     });
   }
@@ -683,8 +669,6 @@ export class ProductGroupRepository {
         .where({ id })
         .whereNull('deleted_at')
         .update({ deleted_at: trx.fn.now() });
-      await this.syncFileUsage(trx, id, PRODUCT_GROUP_THUMBNAIL_FIELD_NAME, existing.thumbnail_file_id ?? null, null);
-      await this.syncFileUsage(trx, id, PRODUCT_GROUP_OG_IMAGE_FIELD_NAME, existing.seo_og_image_file_id ?? null, null);
       return { status: 'updated' };
     });
   }
@@ -712,8 +696,6 @@ export class ProductGroupRepository {
         .where({ id })
         .whereNotNull('deleted_at')
         .update({ deleted_at: null });
-      await this.syncFileUsage(trx, id, PRODUCT_GROUP_THUMBNAIL_FIELD_NAME, null, existing.thumbnail_file_id ?? null);
-      await this.syncFileUsage(trx, id, PRODUCT_GROUP_OG_IMAGE_FIELD_NAME, null, existing.seo_og_image_file_id ?? null);
       return { status: 'updated' };
     });
   }
@@ -975,24 +957,6 @@ export class ProductGroupRepository {
     }
     const rows = await this.listVariantAttributeCandidates(productGroupId, null, sourceId);
     return rows[0] ?? null;
-  }
-
-  private async syncFileUsage(
-    db: FileUsageDatabase,
-    productGroupId: string,
-    fieldName: string,
-    previousFileId: string | null,
-    nextFileId: string | null
-  ): Promise<void> {
-    await syncManagedFileUsage(db, {
-      fileUsageTable: FILE_USAGE_TABLE,
-      fileMetadataTable: FILE_METADATA_TABLE,
-      entityType: PRODUCT_GROUP_FILE_USAGE_ENTITY_TYPE,
-      entityId: productGroupId,
-      fieldName,
-      previousFileId,
-      nextFileId
-    });
   }
 
   /** Lock all changed old/new image fields together before FK key-share locks
@@ -1411,7 +1375,6 @@ export class ProductGroupRepository {
         }).returning('id');
         imageId = created.id as string;
       }
-      await this.syncGalleryFileUsage(trx, imageId, null, input.fileId);
       await this.reopenGroupReview(trx, group, input.reopenReview);
       return { id: imageId, added: true };
     };
@@ -1423,7 +1386,7 @@ export class ProductGroupRepository {
    * - Soft-delete row hiện tại nếu không có trong input.
    * - Update sort_order/alt_text/variant_id cho row đã tồn tại (match theo file_id).
    * - Insert row mới cho file_id chưa từng có.
-   * - Đồng bộ file_usage để orphan detection chuẩn xác.
+   * - Trigger sync_gallery_file cập nhật file_usage trong cùng giao dịch.
    *
    * Input là full danh sách mới theo thứ tự admin muốn. sort_order = index.
    */
@@ -1515,7 +1478,6 @@ export class ProductGroupRepository {
             await trx(PRODUCT_IMAGE_TABLE)
               .where({ id: row.id })
               .update({ deleted_at: trx.fn.now() });
-            await this.syncGalleryFileUsage(trx, row.id, row.file_id, null);
           }
         }
       }
@@ -1540,7 +1502,6 @@ export class ProductGroupRepository {
             await trx(PRODUCT_IMAGE_TABLE)
               .where({ id: existingRows[i].id })
               .update({ deleted_at: trx.fn.now() });
-            await this.syncGalleryFileUsage(trx, existingRows[i].id, existingRows[i].file_id, null);
           }
 
           await trx(PRODUCT_IMAGE_TABLE)
@@ -1550,8 +1511,6 @@ export class ProductGroupRepository {
               product_variant_id: variantId,
               sort_order: index
             });
-          // Older galleries can predate file_usage; publication verifies every retained image.
-          await this.syncGalleryFileUsage(trx, primary.id, null, item.file_id);
         } else {
           // Check soft-deleted với cùng file_id để restore (giữ ID ổn định)
           const archived = (await trx(PRODUCT_IMAGE_TABLE)
@@ -1569,18 +1528,14 @@ export class ProductGroupRepository {
                 sort_order: index,
                 deleted_at: null
               });
-            await this.syncGalleryFileUsage(trx, archived.id, null, item.file_id);
           } else {
-            const [created] = (await trx(PRODUCT_IMAGE_TABLE)
-              .insert({
-                product_group_id: productGroupId,
-                product_variant_id: variantId,
-                file_id: item.file_id,
-                alt_text: altText,
-                sort_order: index
-              })
-              .returning(['id'])) as Array<{ id: string }>;
-            await this.syncGalleryFileUsage(trx, created.id, null, item.file_id);
+            await trx(PRODUCT_IMAGE_TABLE).insert({
+              product_group_id: productGroupId,
+              product_variant_id: variantId,
+              file_id: item.file_id,
+              alt_text: altText,
+              sort_order: index
+            });
           }
         }
       }
@@ -1588,55 +1543,6 @@ export class ProductGroupRepository {
     });
 
     return this.listProductImages(productGroupId);
-  }
-
-  private async syncGalleryFileUsage(
-    trx: Knex.Transaction,
-    productImageId: string,
-    previousFileId: string | null,
-    nextFileId: string | null
-  ): Promise<void> {
-    if (previousFileId && previousFileId !== nextFileId) {
-      await trx(FILE_USAGE_TABLE)
-        .where({
-          file_id: previousFileId,
-          entity_type: PRODUCT_IMAGE_GALLERY_ENTITY_TYPE,
-          entity_id: productImageId,
-          field_name: PRODUCT_IMAGE_GALLERY_FIELD_NAME
-        })
-        .whereNull('deleted_at')
-        .update({ deleted_at: trx.fn.now() });
-      await this.refreshFileOrphanInTrx(trx, previousFileId);
-    }
-    if (nextFileId && previousFileId !== nextFileId) {
-      const existing = await trx(FILE_USAGE_TABLE)
-        .where({
-          file_id: nextFileId,
-          entity_type: PRODUCT_IMAGE_GALLERY_ENTITY_TYPE,
-          entity_id: productImageId,
-          field_name: PRODUCT_IMAGE_GALLERY_FIELD_NAME
-        })
-        .first('id');
-      if (existing) {
-        await trx(FILE_USAGE_TABLE).where({ id: existing.id }).update({ deleted_at: null });
-      } else {
-        await trx(FILE_USAGE_TABLE).insert({
-          file_id: nextFileId,
-          entity_type: PRODUCT_IMAGE_GALLERY_ENTITY_TYPE,
-          entity_id: productImageId,
-          field_name: PRODUCT_IMAGE_GALLERY_FIELD_NAME
-        });
-      }
-      await this.refreshFileOrphanInTrx(trx, nextFileId);
-    }
-  }
-
-  private async refreshFileOrphanInTrx(trx: Knex.Transaction, fileId: string): Promise<void> {
-    const activeUsage = await trx(FILE_USAGE_TABLE)
-      .where({ file_id: fileId })
-      .whereNull('deleted_at')
-      .first('id');
-    await trx(FILE_METADATA_TABLE).where({ id: fileId }).update({ is_orphan: !activeUsage });
   }
 }
 

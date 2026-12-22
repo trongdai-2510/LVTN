@@ -335,15 +335,6 @@ export class ProductVariantService {
         details: { ...outcome.dependency_counts }
       });
     }
-    if (outcome.status === 'move_blocked') {
-      throw new AppError({
-        code: 'PRODUCT_VARIANT_MOVE_BLOCKED_BY_DOCUMENTS',
-        message:
-          'Product variant cannot move to another group while active technical documents still reference it.',
-        statusCode: HttpStatus.CONFLICT,
-        details: { active_documents: outcome.active_documents }
-      });
-    }
     throw this.conflict(
       outcome.status === 'archived'
         ? 'Product variant is archived.'

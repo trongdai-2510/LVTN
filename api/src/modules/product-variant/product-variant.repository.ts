@@ -7,10 +7,7 @@ import { AppError } from '../../common/errors/app-error';
 import { ErrorCodes } from '../../common/errors/error-codes';
 import { applyUpdatedOnFilter } from '../../common/validation/date-filter';
 import { KnexService } from '../../db/knex.service';
-import {
-  PRODUCT_HIGHLIGHT_SPEC_TABLE,
-  TECHNICAL_DOCUMENT_TABLE
-} from '../product-group/product-group.types';
+import { PRODUCT_HIGHLIGHT_SPEC_TABLE } from '../product-group/product-group.types';
 import {
   assertLockedProductGroupReadyForPublishedVariant,
   lockUsableProductGroupForChildMutation
@@ -20,9 +17,6 @@ import { readProductChildContext, mutateProductChild, type ProductChildSource } 
 import type { ChildRevisionScope, ProductChildEdit } from '../product-group/productChildRevisionPolicy';
 import {
   FILE_METADATA_TABLE,
-  FILE_USAGE_TABLE,
-  PRODUCT_IMAGE_FILE_USAGE_ENTITY_TYPE,
-  PRODUCT_IMAGE_FILE_USAGE_FIELD_NAME,
   PRODUCT_IMAGE_TABLE,
   PRODUCT_CATEGORY_TABLE,
   PRODUCT_GROUP_TABLE,
@@ -58,7 +52,6 @@ export type ProductVariantWriteOutcome =
   | { status: 'archived' }
   | { status: 'not_archived' }
   | { status: 'blocked'; dependency_counts: ProductVariantDependencyCounts }
-  | { status: 'move_blocked'; active_documents: number }
   | { status: 'stale'; current_updated_at: Date | string };
 
 @Injectable()
@@ -344,20 +337,6 @@ export class ProductVariantRepository {
       if ((input.publish_status ?? existing.publish_status) === 'published') {
         await assertLockedProductGroupReadyForPublishedVariant(trx, productGroup);
       }
-      if (
-        typeof input.product_group_id !== 'undefined' &&
-        input.product_group_id !== existing.product_group_id
-      ) {
-        const documentCountRow = await trx(TECHNICAL_DOCUMENT_TABLE)
-          .where({ product_variant_id: id })
-          .whereNull('deleted_at')
-          .count({ total: 'product_variant_id' })
-          .first();
-        const activeDocuments = Number(documentCountRow?.total ?? 0);
-        if (activeDocuments > 0) {
-          return { status: 'move_blocked', active_documents: activeDocuments };
-        }
-      }
       const patch: Record<string, unknown> = {};
       for (const field of [
         'product_group_id',
@@ -431,7 +410,6 @@ export class ProductVariantRepository {
         .where({ id: current.id })
         .whereNull('deleted_at')
         .update({ deleted_at: trx.fn.now() });
-      await this.syncProductImageFileUsage(trx, current.id, current.file_id, null);
       return;
     }
 
@@ -444,12 +422,6 @@ export class ProductVariantRepository {
           file_id: input.imageFileId,
           sort_order: 0
         });
-      await this.syncProductImageFileUsage(
-        trx,
-        current.id,
-        current.file_id,
-        input.imageFileId
-      );
       return;
     }
 
@@ -472,16 +444,10 @@ export class ProductVariantRepository {
           sort_order: 0,
           deleted_at: null
         });
-      await this.syncProductImageFileUsage(
-        trx,
-        archived.id,
-        null,
-        input.imageFileId
-      );
       return;
     }
 
-    const [created] = await trx(PRODUCT_IMAGE_TABLE)
+    await trx(PRODUCT_IMAGE_TABLE)
       .insert({
         product_group_id: input.productGroupId,
         product_variant_id: input.productVariantId,
@@ -489,15 +455,7 @@ export class ProductVariantRepository {
         alt_text: null,
         sort_order: 0,
         created_by: null
-      })
-      .returning<{ id: string }[]>(['id']);
-
-    await this.syncProductImageFileUsage(
-      trx,
-      created.id,
-      null,
-      input.imageFileId
-    );
+      });
   }
 
   async archive(id: string, expectedUpdatedAt?: string): Promise<ProductVariantWriteOutcome> {
@@ -714,56 +672,6 @@ export class ProductVariantRepository {
         'image_file_id'
       ]
     );
-  }
-
-  private async syncProductImageFileUsage(
-    trx: Knex.Transaction,
-    productImageId: string,
-    previousFileId: string | null,
-    nextFileId: string | null
-  ): Promise<void> {
-    if (previousFileId && previousFileId !== nextFileId) {
-      await trx(FILE_USAGE_TABLE)
-        .where({
-          file_id: previousFileId,
-          entity_type: PRODUCT_IMAGE_FILE_USAGE_ENTITY_TYPE,
-          entity_id: productImageId,
-          field_name: PRODUCT_IMAGE_FILE_USAGE_FIELD_NAME
-        })
-        .whereNull('deleted_at')
-        .update({ deleted_at: trx.fn.now() });
-      await this.refreshFileOrphanStatus(trx, previousFileId);
-    }
-
-    if (nextFileId && previousFileId !== nextFileId) {
-      const existing = await trx(FILE_USAGE_TABLE)
-        .where({
-          file_id: nextFileId,
-          entity_type: PRODUCT_IMAGE_FILE_USAGE_ENTITY_TYPE,
-          entity_id: productImageId,
-          field_name: PRODUCT_IMAGE_FILE_USAGE_FIELD_NAME
-        })
-        .first('id');
-      if (existing) {
-        await trx(FILE_USAGE_TABLE).where({ id: existing.id }).update({ deleted_at: null });
-      } else {
-        await trx(FILE_USAGE_TABLE).insert({
-          file_id: nextFileId,
-          entity_type: PRODUCT_IMAGE_FILE_USAGE_ENTITY_TYPE,
-          entity_id: productImageId,
-          field_name: PRODUCT_IMAGE_FILE_USAGE_FIELD_NAME
-        });
-      }
-      await this.refreshFileOrphanStatus(trx, nextFileId);
-    }
-  }
-
-  private async refreshFileOrphanStatus(trx: Knex.Transaction, fileId: string): Promise<void> {
-    const activeUsage = await trx(FILE_USAGE_TABLE)
-      .where({ file_id: fileId })
-      .whereNull('deleted_at')
-      .first('id');
-    await trx(FILE_METADATA_TABLE).where({ id: fileId }).update({ is_orphan: !activeUsage });
   }
 
   private async countRows(tableName: string, columnName: string, id: string): Promise<number> {

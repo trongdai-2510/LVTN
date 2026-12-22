@@ -606,6 +606,17 @@ export function formatAdminError(
     );
   }
 
+  if (normalized.code === 'PRODUCT_VARIANT_MOVE_BLOCKED_BY_QUOTE') {
+    return withTechnicalDetail(
+      {
+        title: 'Biến thể đã có trong báo giá',
+        message: 'Cần giữ nhóm sản phẩm gốc để đối chiếu các báo giá đã lập.',
+        suggestedAction: 'Tạo biến thể mới ở nhóm đích nếu cần bán riêng.'
+      },
+      normalized
+    );
+  }
+
   if (normalized.code === 'PRODUCT_VARIANT_MOVE_BLOCKED_BY_DOCUMENTS') {
     return withTechnicalDetail(
       {
@@ -613,7 +624,7 @@ export function formatAdminError(
         message:
           'Biến thể đang được tài liệu kỹ thuật sử dụng nên việc chuyển nhóm sẽ làm sai liên kết sản phẩm.',
         suggestedAction:
-          'Gỡ liên kết hoặc lưu trữ các tài liệu kỹ thuật của biến thể trước, sau đó thử chuyển nhóm lại.'
+          'Kiểm tra cả tài liệu đã lưu trữ. Gỡ liên kết biến thể trong tài liệu phù hợp trước khi chuyển nhóm.'
       },
       normalized
     );

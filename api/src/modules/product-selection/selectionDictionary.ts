@@ -10,10 +10,9 @@ export function selectionAttributeKey(categoryId:string,key:string):`x_${string}
  * number of variants. Older databases without selection tables remain safe. */
 export async function attachSelectionDictionary(query:Knex.QueryBuilder,db:Database,categoryColumn='g.category_id'){
   if(!await db.schema.hasTable('selection_category_config'))return;
-  query.select(db.raw(`(select jsonb_build_object('id',revision.id,'category_id',config.category_id,'version',revision.revision_no,'epoch',config.epoch::text,'attributes',coalesce(revision.profile->'attributes','[]'::jsonb))
+  query.select(db.raw(`(select jsonb_build_object('id',config.id,'category_id',config.category_id,'version',config.revision_no,'epoch',config.epoch::text,'attributes',coalesce(config.profile->'attributes','[]'::jsonb))
     from product_category category
-    join selection_category_config config on(config.category_id=category.id or config.category_id=category.parent_id)
-    join selection_config_revision revision on revision.id=config.published_revision_id and revision.status='published'
+    join selection_publication config on(config.category_id=category.id or config.category_id=category.parent_id)
     where category.id=?? and category.status='active' and category.deleted_at is null
       and (category.parent_id is null or exists(select 1 from product_category parent where parent.id=category.parent_id and parent.status='active' and parent.deleted_at is null))
     order by(config.category_id=category.id) desc limit 1) as selection_dictionary`,[categoryColumn]));

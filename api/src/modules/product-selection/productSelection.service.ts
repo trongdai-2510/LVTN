@@ -60,7 +60,7 @@ export class ProductSelectionService{
       if(guided&&candidates.total>2000)fail('SELECTION_SCOPE_TOO_LARGE','Có hơn 2.000 cấu hình. Hãy chọn danh mục cụ thể hơn hoặc tìm theo model để đối chiếu đầy đủ.',422);
       const items:Omit<ResultItem,'thumbnail_file'>[]=[],rows=candidates.rows as Array<Candidate&{thumbnail_file_id:string|null}>,counts={pass:0,unknown:0,fail:0};
       const descendantIds=[...new Set(rows.map(row=>row.category_id))].filter(id=>id!==categoryId);
-      const overrideRows=guided&&descendantIds.length?await trx('selection_category_config as c').join('selection_config_revision as r','r.id','c.published_revision_id').whereIn('c.category_id',descendantIds).where('r.status','published').select('c.category_id'):[];
+      const overrideRows=guided&&descendantIds.length?await trx('selection_publication').whereIn('category_id',descendantIds).select('category_id'):[];
       const overriddenCategories=new Set(overrideRows.map(row=>row.category_id));
       for(let start=0;start<rows.length;start+=50){
         const batch=rows.slice(start,start+50),snapshots=await technical.snapshotMany(batch.flatMap(row=>row.product_variant_id?[row.product_variant_id]:[]),trx);

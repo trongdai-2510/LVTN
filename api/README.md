@@ -25,6 +25,12 @@ API mặc định chạy tại `http://localhost:4000`. Hai endpoint kiểm tra 
 
 ## Dữ liệu và migration
 
+- Khi nâng cấp bản đang dùng, dừng API và các tiến trình ghi, sao lưu PostgreSQL và kiểm tra khôi phục trên DB riêng. Chạy `npm.cmd run migrate:latest` trong thư mục `api` trước khi khởi động mã mới. Chạy `npm.cmd run db:check` sau khi build và `npm.cmd run audit:role-boundaries` để kiểm tra phân quyền.
+- Bốn migration `20261221` giữ các tên cũ của ghi chú và thông số dưới dạng view có thể ghi. `request_internal_note` chỉ thuộc một phiếu. `specification_group` chỉ thuộc một nhóm sản phẩm hoặc một biến thể. `specification_item` giữ giá trị thông số. Các view kiểm tra đúng phạm vi khi ghi.
+- `selection_publication` lấy bản đã duyệt theo danh mục và kỳ công bố. Khi duyệt, cần cập nhật trạng thái phiên bản và tăng `epoch` trong cùng giao dịch. Quan hệ cha con, kỳ thuế trước và nguồn khôi phục có kiểm tra vòng lặp.
+- PostgreSQL tự đồng bộ ảnh sản phẩm với `file_usage` khi thêm, thay, lưu trữ hoặc khôi phục ảnh. Chỉ sửa liên kết trên `product_group` và `product_image`. Không dùng thao tác dọn tệp để sửa sai liên kết.
+- Nếu cần quay lại mã cũ, kiểm tra các migration trong batch trước khi rollback và chạy lại phiên bản API tương ứng. Rollback giữ các liên kết ảnh đã sửa để bảo vệ ảnh đang dùng. Muốn khôi phục đúng trạng thái trước nâng cấp, dùng bản sao lưu đã kiểm tra và đối chiếu các thay đổi phát sinh sau đó.
+
 - `migrations/` là chuỗi thay đổi schema có thứ tự.
 - `seeds/` chứa dữ liệu nền và tài khoản quản trị khởi tạo.
 - `database/ddl/schema.sql` là schema nền lịch sử và ledger Knex tương ứng, không chứa dữ liệu kinh doanh. Chỉ khôi phục vào database trống; luôn chạy migration mới sau snapshot. Không dùng số migration của snapshot để kết luận môi trường hiện tại đã cập nhật.

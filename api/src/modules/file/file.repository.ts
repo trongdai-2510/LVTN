@@ -334,6 +334,14 @@ export class FileRepository {
       if (activeUsageCount > 0) {
         return { status: 'blocked', active_usage_count: activeUsageCount };
       }
+      // Check direct links too, even when an old import missed the usage ledger.
+      const productUsage = await trx('product_file_reference')
+        .where({ file_id: id })
+        .count({ total: '*' })
+        .first();
+      if (Number(productUsage?.total)) {
+        return { status: 'blocked', active_usage_count: Number(productUsage?.total) };
+      }
 
       await trx(FILE_METADATA_TABLE)
         .where({ id })
